@@ -36,6 +36,15 @@ const SettingsAbout = lazy(() =>
 const SettingsPrivacy = lazy(() =>
   import('../features/settings/SettingsPrivacy').then((m) => ({ default: m.SettingsPrivacy })),
 )
+const SettingsEquipment = lazy(() =>
+  import('../features/settings/SettingsEquipment').then((m) => ({ default: m.SettingsEquipment })),
+)
+const ExercisesScreen = lazy(() =>
+  import('../features/exercises/ExercisesScreen').then((m) => ({ default: m.ExercisesScreen })),
+)
+const ExerciseDetail = lazy(() =>
+  import('../features/exercises/ExerciseDetail').then((m) => ({ default: m.ExerciseDetail })),
+)
 
 /** Routes that work before onboarding (restore from backup, privacy info). */
 function allowedBeforeOnboarding(r: Route): boolean {
@@ -52,6 +61,10 @@ function Screen({ route }: { route: Route }): ReactNode {
       return <Home />
     case 'onboarding':
       return <Onboarding />
+    case 'exercises':
+      return <ExercisesScreen />
+    case 'exercise':
+      return <ExerciseDetail id={route.id} />
     case 'settings':
       return <Settings />
     case 'settings-section':
@@ -68,6 +81,8 @@ function Screen({ route }: { route: Route }): ReactNode {
           return <SettingsAbout />
         case 'privacy':
           return <SettingsPrivacy />
+        case 'equipment':
+          return <SettingsEquipment />
         default:
           return <NotFound />
       }

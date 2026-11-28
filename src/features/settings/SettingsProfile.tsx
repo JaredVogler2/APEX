@@ -142,7 +142,7 @@ export function SettingsProfile() {
             ]}
           />
         </Field>
-        <Field label="Supportive gear">
+        <Field label="Supportive gear" hint="Raw allows a belt and knee sleeves.">
           <Segmented
             label="Gear"
             value={st.gear}

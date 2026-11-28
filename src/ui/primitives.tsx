@@ -402,7 +402,7 @@ export function Segmented<T extends string>({
             aria-checked={active}
             onClick={() => onChange(o.value)}
             className={cx(
-              'flex-1 rounded-xl px-2 font-semibold transition-colors',
+              'min-w-0 flex-1 rounded-xl px-1.5 py-1 font-semibold leading-tight break-words transition-colors [overflow-wrap:anywhere]',
               size === 'sm' ? 'min-h-9 text-[13px]' : 'min-h-11 text-[15px]',
               active ? 'bg-surface text-text shadow-sm' : 'text-text-2 hover:text-text',
             )}

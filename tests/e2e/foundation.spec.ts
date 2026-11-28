@@ -79,13 +79,11 @@ test.describe('foundation', () => {
   test('a corrupted import is rejected and changes nothing', async ({ page }) => {
     await onboardSkipping(page)
     await page.goto('/settings/data')
-    await page
-      .getByTestId('import-file')
-      .setInputFiles({
-        name: 'bad.json',
-        mimeType: 'application/json',
-        buffer: Buffer.from('{"format":"apex-export","__proto__":{"polluted":true}}'),
-      })
+    await page.getByTestId('import-file').setInputFiles({
+      name: 'bad.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from('{"format":"apex-export","__proto__":{"polluted":true}}'),
+    })
     await expect(page.getByRole('alert').filter({ hasText: 'Import rejected' })).toBeVisible()
     expect(await page.evaluate(() => (({}) as Record<string, unknown>)['polluted'])).toBeUndefined()
   })
@@ -120,26 +118,53 @@ test.describe('foundation', () => {
     await expect(page.getByRole('heading', { name: /Get stronger/ })).toBeVisible()
   })
 
+  const LAYOUT_PATHS = [
+    '/',
+    '/settings',
+    '/settings/data',
+    '/settings/profile',
+    '/settings/goals',
+    '/settings/display',
+    '/settings/equipment',
+    '/exercises',
+    '/exercises/bench-press',
+    '/exercises/copenhagen-plank',
+  ]
+
   for (const width of [320, 375, 430]) {
     test(`no horizontal overflow at ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 800 })
       await page.goto('/')
       await expectNoHorizontalOverflow(page)
       await onboardSkipping(page)
-      for (const path of [
-        '/',
-        '/settings',
-        '/settings/data',
-        '/settings/profile',
-        '/settings/goals',
-        '/settings/display',
-      ]) {
+      for (const path of LAYOUT_PATHS) {
         await page.goto(path)
         await page.waitForLoadState('networkidle')
-        await expectNoHorizontalOverflow(page)
+        await expectNoHorizontalOverflow(page, path)
       }
     })
   }
+
+  test.describe('with a wide fallback font', () => {
+    // CI runners render system-ui with wider fonts (e.g. DejaVu Sans) than many desktops; layouts
+    // must not depend on narrow glyphs. bypassCSP is needed only to inject the test stylesheet.
+    test.use({ bypassCSP: true })
+    test('no horizontal overflow at 320px', async ({ page }) => {
+      const wide =
+        "*, *::before, *::after { font-family: 'DejaVu Sans', 'Verdana', sans-serif !important; }"
+      await page.setViewportSize({ width: 320, height: 800 })
+      await page.goto('/')
+      await page.addStyleTag({ content: wide })
+      await expectNoHorizontalOverflow(page, 'welcome')
+      await onboardSkipping(page)
+      for (const path of LAYOUT_PATHS) {
+        await page.goto(path)
+        await page.addStyleTag({ content: wide })
+        await page.waitForLoadState('networkidle')
+        await expectNoHorizontalOverflow(page, path)
+      }
+    })
+  })
 
   test('accessibility: welcome, home and settings have no serious axe violations', async ({
     page,

@@ -28,10 +28,35 @@ export async function onboardWithLifts(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { name: 'Today', level: 1 })).toBeVisible()
 }
 
-/** Asserts the page has no horizontal overflow at the current viewport. */
-export async function expectNoHorizontalOverflow(page: Page): Promise<void> {
-  const overflow = await page.evaluate(
-    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-  )
-  expect(overflow, 'horizontal overflow in px').toBeLessThanOrEqual(0)
+/** Asserts the page has no horizontal overflow; names the widest offending elements if it does. */
+export async function expectNoHorizontalOverflow(page: Page, where = page.url()): Promise<void> {
+  const report = await page.evaluate(() => {
+    const vw = document.documentElement.clientWidth
+    const overflow = document.documentElement.scrollWidth - vw
+    const offenders: string[] = []
+    if (overflow > 0) {
+      const bad = Array.from(document.body.querySelectorAll<HTMLElement>('*')).filter((el) => {
+        const r = el.getBoundingClientRect()
+        return (
+          r.right > vw + 0.5 &&
+          r.width > 0 &&
+          getComputedStyle(el).position !== 'fixed' &&
+          !el.closest('nav, [aria-live]')
+        )
+      })
+      // Keep the innermost offenders (elements that do not contain another offender).
+      for (const el of bad.filter((e) => !bad.some((o) => o !== e && e.contains(o))).slice(0, 6)) {
+        const r = el.getBoundingClientRect()
+        const label = (el.getAttribute('aria-label') ?? el.textContent ?? '').trim().slice(0, 40)
+        offenders.push(
+          `${el.tagName.toLowerCase()}.${(el.className || '').toString().split(' ').slice(0, 3).join('.')} right=${Math.round(r.right)} "${label}"`,
+        )
+      }
+    }
+    return { overflow, offenders }
+  })
+  expect(
+    report.overflow,
+    `horizontal overflow at ${where}: ${report.offenders.join(' | ')}`,
+  ).toBeLessThanOrEqual(0)
 }
