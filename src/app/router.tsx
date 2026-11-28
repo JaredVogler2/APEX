@@ -22,6 +22,7 @@ export type Route =
   | { name: 'exercises' }
   | { name: 'exercise'; id: string }
   | { name: 'progress' }
+  | { name: 'muscle-map' }
   | { name: 'lift'; key: string }
   | { name: 'body' }
   | { name: 'plateau' }
@@ -84,6 +85,7 @@ export function parseRoute(pathname: string): Route {
       break
     case 'progress':
       if (b === undefined) return { name: 'progress' }
+      if (b === 'muscles' && c === undefined) return { name: 'muscle-map' }
       if (b === 'body') return { name: 'body' }
       if (b === 'plateau') return { name: 'plateau' }
       if (b === 'lift' && c !== undefined) {
@@ -136,6 +138,8 @@ export function href(route: Route): string {
       return `/exercises/${e(route.id)}`
     case 'progress':
       return '/progress'
+    case 'muscle-map':
+      return '/progress/muscles'
     case 'lift':
       return `/progress/lift/${e(route.key)}`
     case 'body':

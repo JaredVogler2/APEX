@@ -100,6 +100,7 @@ export function ResilienceScreen() {
       <div className="mt-4">
         <BodyMapPanel
           defaultMode="focus"
+          areas={areas}
           focusList={
         <section aria-labelledby="areas-h">
           <h2 id="areas-h" className="sr-only">Areas</h2>

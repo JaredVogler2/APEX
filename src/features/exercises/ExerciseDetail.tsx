@@ -180,9 +180,9 @@ export function ExerciseDetail({ id }: { id: string }) {
       <SectionTitle>How to</SectionTitle>
       <AssetSlot
         slot={`exercise-${e.id}`}
-        alt={`${e.name} demonstration`}
-        label="Demonstration image"
-        className="mb-3"
+        alt={`Illustration of the ${e.name}`}
+        ratio="4 / 5"
+        className="mx-auto mb-3 max-w-72 object-contain bg-surface-2"
       />
       <Card className="space-y-2 text-[15px]">
         <p>{e.action}</p>

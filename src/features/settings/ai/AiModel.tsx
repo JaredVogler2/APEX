@@ -4,7 +4,7 @@ import { listModels, testConnection } from '../../../ai/client'
 import { asAiError, type AiError } from '../../../ai/errors'
 import { MODEL_ID_RE } from '../../../ai/origins'
 import { ANTHROPIC_MODELS, type Readiness } from '../../../ai/readiness'
-import { DEPTH_INFO, RECOMMENDED_TIER_MODELS, TIER_INFO } from '../../../ai/routing'
+import { DEFAULT_ANTHROPIC_MODEL, DEPTH_INFO, RECOMMENDED_TIER_MODELS, TIER_INFO, modelForTier } from '../../../ai/routing'
 import { saveAiConfig, type AiConfig } from '../../../ai/store'
 import type { Depth, ModelOption } from '../../../ai/types'
 import { Button } from '../../../ui/Button'
@@ -179,23 +179,23 @@ export function AiModel({ config }: { config: AiConfig }) {
 
 const TIERS = ['live', 'analyst', 'strategist'] as const
 
-/** Optional model per request tier. Off (main model everywhere) until the athlete chooses. */
+/** Optional model overrides per request tier. */
 function TierModels({ config }: { config: AiConfig }) {
   const save = useAiSave()
   const ids = useId()
   const custom = TIERS.some((t) => config.tierModels[t] !== null)
-  const suggested = TIERS.every((t) => config.tierModels[t] === RECOMMENDED_TIER_MODELS[t])
+  const costSaving =
+    !config.fallbacks && TIERS.every((t) => modelForTier(config, t) === RECOMMENDED_TIER_MODELS[t])
   const mainName = ANTHROPIC_MODELS.find((m) => m.id === config.model)?.name ?? config.model
   return (
-    <details className="mt-3 rounded-[22px] border border-line bg-surface" open={custom}>
+    <details className="mt-3 rounded-[22px] border border-line bg-surface" open={!costSaving && custom}>
       <summary className="flex min-h-12 cursor-pointer items-center gap-2 px-4 text-[15px] font-semibold">
         <span className="flex-1">Model per question type</span>
-        <span className="text-[13px] font-normal text-text-2">{custom ? 'Custom' : 'Off'}</span>
+        <span className="text-[13px] font-normal text-text-2">{costSaving ? 'Cost-saving' : custom ? 'Custom' : 'Main model'}</span>
       </summary>
       <div className="space-y-3 px-4 pb-4">
         <p className="text-[13px] text-text-2">
-          Optional. Use a lighter model for quick questions and a stronger one for deep reviews.
-          Types left unset use your main model ({mainName}). APEX never changes these on its own.
+          Set a model for each kind of question. Types left unset use your main model ({mainName}).
         </p>
         {TIERS.map((t) => {
           const value = config.tierModels[t] ?? ''
@@ -227,10 +227,16 @@ function TierModels({ config }: { config: AiConfig }) {
         <div className="flex flex-wrap gap-2">
           <Button
             size="sm"
-            disabled={suggested}
-            onClick={() => void save({ tierModels: { ...RECOMMENDED_TIER_MODELS } })}
+            disabled={costSaving}
+            onClick={() =>
+              void save({
+                model: DEFAULT_ANTHROPIC_MODEL,
+                tierModels: { live: RECOMMENDED_TIER_MODELS.live, analyst: null, strategist: null },
+                fallbacks: false,
+              })
+            }
           >
-            Use suggested: Haiku · Sonnet · Opus
+            Use cost-saving models
           </Button>
           <Button
             size="sm"
@@ -244,8 +250,8 @@ function TierModels({ config }: { config: AiConfig }) {
           </Button>
         </div>
         <p className="text-[12px] text-text-3">
-          Suggested split: Haiku 5.5 for in-workout answers, Sonnet 5.5 for analysis, Opus 5.5 for
-          deep planning. Spending limits apply to every model. Prices as of {PRICING_AS_OF}.
+          Haiku 5.5 answers quick questions. Sonnet 5.5 handles reviews, projections and plans.
+          This preset turns off provider model retries. Prices as of {PRICING_AS_OF}.
         </p>
       </div>
     </details>

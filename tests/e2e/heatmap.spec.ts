@@ -67,9 +67,17 @@ test.describe('body heat map', () => {
   test('with training history: strength heat map, red/yellow/green balance, weakest areas, tap for reasons', async ({ page }) => {
     await loadDemo(page)
     await page.goto('/progress')
+    const mapLink = page.getByRole('link', { name: /Muscle map/ })
+    await expect(mapLink).toBeInViewport()
+    await mapLink.click()
+    await expect(page.getByRole('heading', { name: 'Muscle map', level: 1 })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Progress', exact: true }).filter({ visible: true })).toHaveAttribute('aria-current', 'page')
     const panel = page.getByRole('region', { name: 'Body heat map' })
     const figure = panel.getByTestId('body-figure')
-    // Progress opens on the strength heat map.
+    const balanceTab = panel.getByRole('radio', { name: 'Muscle balance' })
+    await expect(balanceTab).toHaveAttribute('aria-checked', 'true')
+    await balanceTab.focus()
+    await page.keyboard.press('ArrowLeft')
     await expect(panel.getByRole('radio', { name: 'Strength heat map' })).toHaveAttribute('aria-checked', 'true')
     await expect(panel.getByRole('heading', { name: 'Where your training lands' })).toBeVisible()
     await expect(panel.getByTestId('heat-legend')).toBeVisible()
@@ -83,16 +91,39 @@ test.describe('body heat map', () => {
     expect(tones.every((t) => ['green', 'yellow', 'red', 'none'].includes(t ?? ''))).toBe(true)
     await expect(panel.getByTestId('balance-legend')).toContainText('Weak spot')
 
+    for (const name of ['Male', 'Female']) {
+      await panel.getByRole('radio', { name, exact: true }).click()
+      await expect(figure).toHaveAttribute('data-figure', name.toLowerCase())
+      const atlas = figure.locator('image')
+      const source = await atlas.getAttribute('href')
+      expect(source).toContain(`${name.toLowerCase()}-`)
+      expect(await page.evaluate(async (url) => {
+        if (!url) return 0
+        const image = new Image()
+        image.src = url
+        await image.decode()
+        return image.naturalWidth
+      }, source)).toBe(640)
+      const regionIds = await figure.locator('[data-region]').evaluateAll((paths) =>
+        paths.map((path) => path.getAttribute('data-region')),
+      )
+      expect(new Set(regionIds).size).toBe(17)
+    }
+
     // Weakest areas with cropped thumbnails; tapping one shows why.
     const weakest = panel.getByTestId('weakest-areas')
     await expect(weakest.getByRole('button')).not.toHaveCount(0)
     await expect(weakest.getByTestId('body-thumb').first()).toBeVisible()
     await weakest.getByRole('button').first().click()
-    await expect(panel.getByText(/ · (Weak spot|Check)$/).first()).toBeVisible()
+    const detail = panel.getByRole('dialog')
+    await expect(detail.getByText(/^(Weak spot|Check)$/)).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(weakest.getByRole('button').first()).toBeFocused()
 
     // Tapping a muscle on the figure shows why it has its colour.
     await figure.locator('[data-region="chest"]').first().click()
-    await expect(panel.getByText(/^Chest · /)).toBeVisible()
+    await expect(panel.getByRole('dialog', { name: 'Chest' })).toBeVisible()
+    await page.keyboard.press('Escape')
     // The full list is the accessible equivalent.
     await panel.getByText('All muscles').click()
     const row = panel.getByRole('list', { name: 'Muscle balance by region' }).getByRole('button', { name: /Quads/ })

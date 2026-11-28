@@ -70,11 +70,13 @@ export function modelForTier(
   return config.tierModels?.[tier] ?? config.model
 }
 
-/** Recommended per-tier models (a starting point the athlete applies explicitly). */
+export const DEFAULT_ANTHROPIC_MODEL = 'claude-sonnet-5-5'
+
+/** Cost-saving model choices for quick questions, analysis and planning. */
 export const RECOMMENDED_TIER_MODELS: Record<Tier, string> = {
   live: 'claude-haiku-5-5',
-  analyst: 'claude-sonnet-5-5',
-  strategist: 'claude-opus-5-5',
+  analyst: DEFAULT_ANTHROPIC_MODEL,
+  strategist: DEFAULT_ANTHROPIC_MODEL,
 }
 
 export const TIER_INFO: Record<Tier, { label: string; description: string }> = {

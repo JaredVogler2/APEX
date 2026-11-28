@@ -263,31 +263,3 @@ export function art(figure: Figure): Record<View, ViewArt> {
 export function focusPoint(figure: Figure, x: number, y: number): [number, number] {
   return figure === 'female' ? toFemale(x, y) : toBase(x, y)
 }
-
-/** Bounding box of a region's shapes in one view (both sides), for thumbnails. */
-export function regionBox(figure: Figure, view: View, id: BodyRegionId): { x: number; y: number; w: number; h: number } | null {
-  const shapes = art(figure)[view].regions.filter((r) => r.id === id)
-  if (!shapes.length) return null
-  let minX = Infinity
-  let minY = Infinity
-  let maxX = -Infinity
-  let maxY = -Infinity
-  for (const r of shapes) {
-    const nums = (r.d.match(/-?\d*\.?\d+/g) ?? []).map(Number)
-    for (let i = 0; i + 1 < nums.length; i += 2) {
-      const xs = r.mirror ? [nums[i]!, 200 - nums[i]!] : [nums[i]!]
-      for (const x of xs) {
-        minX = Math.min(minX, x)
-        maxX = Math.max(maxX, x)
-      }
-      minY = Math.min(minY, nums[i + 1]!)
-      maxY = Math.max(maxY, nums[i + 1]!)
-    }
-  }
-  return { x: minX, y: minY, w: maxX - minX, h: maxY - minY }
-}
-
-/** The view where a region is most visible (front unless it only exists on the back). */
-export function viewOf(figure: Figure, id: BodyRegionId): View {
-  return art(figure).front.regions.some((r) => r.id === id) ? 'front' : 'back'
-}

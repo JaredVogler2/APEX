@@ -4,6 +4,32 @@ Resume instructions for a fresh session: read `CLAUDE.md`, this file, then the n
 prompt in `prompts/`. Run `npx -y npm@11.6.2 ci` (npm 10 cannot install this lockfile — see
 ADR 0010), then `npm run verify` and `npm run e2e`.
 
+## Vercel and anatomy update (2026-11-28)
+
+- The Vercel header gate compares parsed configuration values so formatting changes made during
+  deployment do not block a build. Changes to the generated security policy still fail the gate.
+- Muscle Balance and Strength Heat Map use generated grayscale anatomy plates with traced
+  muscle regions, live colour, and tappable front and rear views.
+
+## Mobile and coach review (2026-11-28)
+
+- Added the dedicated Progress → Muscle map screen, keyboard navigation and tappable region details.
+- Added original WebP artwork for onboarding and the squat, bench press and conventional deadlift.
+- New AI settings use Haiku 5.5 for quick questions and Sonnet 5.5 for analysis and planning.
+  Existing setups can opt into these models from Settings.
+- `npm run verify` passed with 411 unit tests across 47 files. The production dependency audit found
+  zero vulnerabilities.
+- Chromium passed 14 focused artwork and heat-map checks across mobile and desktop. The wider run
+  found loading placeholders growing beyond the viewport at 320 px. After switching the animation
+  to opacity, the production build, secret scan and four focused mobile checks passed, covering the
+  wide-font layout, coach keyboard and accessibility behaviour, and the offline workout journey.
+  The full browser matrix was interrupted in favour of these targeted retests.
+- WebKit 26.6 with iPhone 13 emulation confirmed startup, both figure variants and region details.
+  With the service worker controlling the page, stopping the local preview server confirmed
+  offline logging, rest-timer reload and continued logging.
+- A physical iPhone pass and a live Anthropic evaluation remain release checks.
+  See [the mobile review](MOBILE_REVIEW.md) for priorities across the app.
+
 ## Stage status
 | Stage | Status | Notes |
 | --- | --- | --- |
@@ -162,8 +188,9 @@ ADR 0010), then `npm run verify` and `npm run e2e`.
   workout is never interrupted; the Coach tab keeps conversations, memory and free text. The
   session review's "Review with the coach" now runs in place too (the old pending hand-off was
   removed).
-- Per-tier models are opt-in: the default stays the main model (Claude Opus 5.5) for every tier
-  until the creator chooses; the suggested split is one tap away in Settings.
+- New Anthropic setups use Claude Haiku 5.5 for live questions and Claude Sonnet 5.5 for analysis
+  and planning, with provider fallback disabled. Saved configurations retain their choices and
+  can apply the cost-saving preset in Settings.
 - The AI runs only on an explicit tap (CLAUDE.md "no automatic sends"; stage 13 forbids automatic
   paid requests on launch, set completion or weekly events). Always-on insight comes from the
   on-device engine; "Review everything" gives a one-tap cross-data AI review. An opt-in automatic
@@ -173,10 +200,8 @@ official Anthropic SDK behind an APEX-owned outbound boundary; 0014: coach agent
 Key: Vite + React SPA, Dexie + Zod,
 canonical kg + entered values, demo DB isolation, custom SW, single-source CSP allowlist,
 gateway-preferred AI transport, SVG charts, pure deterministic domain, npm 11 lockfile.
-- Images: the creator will have final images and illustrations produced separately (ChatGPT /
-  Codex) after the build. Ship clearly marked placeholders and a hand-off guide (`docs/ASSETS.md`)
-  instead of detailed artwork; keep functional SVG the app depends on (body heat-map regions) as
-  stand-in art.
+- Artwork: ChatGPT-generated welcome and three competition-lift illustrations, plus responsive
+  vector anatomy refined with Codex. See `docs/ASSETS.md` for asset slots and addition criteria.
 
 ## Feature flags
 - `AVAILABLE_TRAIN_FEATURES.planner` = true (stage 07), `.resilience` = true (stage 05).
@@ -188,16 +213,14 @@ gateway-preferred AI transport, SVG charts, pure deterministic domain, npm 11 lo
 - AI is not a build flag: it is a per-device setting, off by default (`apex-ai` config `enabled`).
 
 ## Known limitations
-- Safari/WebKit not testable in this container (no Playwright WebKit); physical iPhone testing
-  outstanding.
+- Automated cross-platform regression projects use Chromium. The mobile review added a WebKit
+  smoke pass. Physical iPhone testing remains open.
 - Tissue exposure is a qualitative proxy from catalog tags (not tendon force or strain); upper-limb
   tendon evidence is sparse and labelled as such.
 - Symptom thresholds are conservative product rules, not a clinical protocol; APEX never diagnoses
   or prescribes rehab / return-to-sport timelines.
-- Coach model choice: optional per-tier models exist (stage 13) but default to the main model
-  (Claude Opus 5.5) everywhere; the suggested split (quick answers → Haiku 5.5, analysis → Sonnet
-  5.5, deep planning → Opus 5.5) is pending the creator's decision and, ideally, a small
-  authorized eval. Per-tier choices apply to Anthropic connections only.
+- Coach quality for the new Haiku/Sonnet routing needs an authorized evaluation. Per-tier choices
+  apply to Anthropic connections.
 - AI: verified against intercepted responses and the installed SDK, not against the live Anthropic
   API (no authorized credential). Gateways and local models need the deployer to add their origin
   to `deploy/csp.json` and redeploy. Session spend resets on reload (the monthly ledger persists).
@@ -208,7 +231,7 @@ gateway-preferred AI transport, SVG charts, pure deterministic domain, npm 11 lo
 - Physical iPhone (Safari + installed PWA) pass of onboarding, a full workout, offline, backup/restore.
 - With the creator's authorization: one live provider check per offered AI mode, and a small eval
   over the coach intents (schema validity, verified-citation rate, proposal validity, latency, cost);
-  then decide the per-tier model defaults.
+  then evaluate the cheaper per-tier model defaults.
 - Optional features: QR/NFC equipment tags; on-device video technique analysis (locally hosted pose
   models, validation first).
 - Housekeeping: one-time repository-wide Prettier normalization (not enforced in CI today); startup

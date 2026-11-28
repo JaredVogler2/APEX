@@ -317,7 +317,11 @@
 .skeleton {
   background: var(--surface-2);
   border-radius: 12px;
-  animation: apex-pulse 1.4s ease-in-out infinite;
+  animation: apex-skeleton-pulse 1.4s ease-in-out infinite alternate;
+}
+@keyframes apex-skeleton-pulse {
+  from { opacity: 0.55; }
+  to { opacity: 1; }
 }
 
 /* Pulsing ring for flagged areas on the tissue map; still for reduced-motion users. */

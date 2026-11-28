@@ -9,7 +9,6 @@ import { fromKg, type MassUnit } from '../../domain/units/mass'
 import { BodyMap } from '../../ui/BodyMap'
 import { BarChart, Sparkline } from '../../ui/charts'
 import { Icon } from '../../ui/Icon'
-import { BodyMapPanel } from '../body/BodyMapPanel'
 import { usePlateau } from '../../app/usePlateau'
 import { STATUS_LABEL, type PlateauStatus } from '../../domain/plateau/engine'
 import { Badge, Card, EmptyState, PageHeader, SectionTitle, Skeleton } from '../../ui/primitives'
@@ -42,6 +41,17 @@ export function Progress() {
           />
         }
       />
+      <Link
+        to={{ name: 'muscle-map' }}
+        className="card mt-2 flex min-h-14 items-center gap-3 p-3.5"
+      >
+        <Icon name="activity" size={21} className="shrink-0 text-accent-ink" />
+        <span className="min-w-0 flex-1">
+          <span className="block font-semibold">Muscle map</span>
+          <span className="block text-[13px] text-text-2">See training balance and weekly sets by muscle.</span>
+        </span>
+        <Icon name="chevronRight" size={18} className="shrink-0 text-text-3" />
+      </Link>
       {!dash ? (
         <div className="space-y-3">
           <Skeleton className="h-40" />
@@ -149,10 +159,6 @@ export function Progress() {
           </div>
           <div>
             <TrainingLoad dash={dash} />
-          </div>
-          <div className="lg:col-span-2">
-            <SectionTitle>Muscle balance &amp; weak spots</SectionTitle>
-            <BodyMapPanel defaultMode="heat" />
           </div>
         </div>
       )}

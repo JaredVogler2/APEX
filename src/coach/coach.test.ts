@@ -324,6 +324,7 @@ describe('coach agent loop', () => {
 
   it('budget reservations cover the remaining tool-loop calls', async () => {
     const t = aiDeps(() => ({ toolCalls: [{ id: 'tu_b', name: 'get_program', input: {} }] }), {
+      model: 'claude-opus-5-5',
       limits: { ...DEFAULT_AI_CONFIG.limits, perCallUsd: 0.5, perSessionUsd: 0.6, perMonthUsd: 10 },
     })
     await t.ready()

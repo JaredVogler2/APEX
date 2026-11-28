@@ -98,6 +98,9 @@ Environment: `ANTHROPIC_API_KEY`, `APEX_ALLOWED_ORIGIN`, `APEX_TOKEN_SECRET` (re
 `APEX_PATH_PREFIX`, `APEX_ALLOWED_MODELS`, `APEX_MAX_OUTPUT_TOKENS`, `APEX_MAX_BODY_BYTES`
 (optional). Store secrets in your platform's secret store — never in source or in APEX.
 
+The new cost-saving routing needs both `claude-haiku-5-5` and `claude-sonnet-5-5`. Include both
+when configuring `APEX_ALLOWED_MODELS` and include any additional models selected by the athlete.
+
 ### Manual setup (nothing is provisioned automatically)
 
 1. Pick a host that is **not** the APEX deployment: Cloudflare Workers (`export default` entry,

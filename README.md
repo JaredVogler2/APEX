@@ -87,8 +87,10 @@ Credentials are kept in memory by default (optional passphrase-encrypted persist
 endpoint). You choose which data categories may be shared, see a preview, confirm the destination
 and worst-case cost before the first request, and set per-request/session/month spending limits.
 The AI explains and proposes; deterministic code does all math and safety checks, and nothing
-changes without your confirmation. A gateway or local model origin must be added to
-`deploy/csp.json` (then `npm run headers:generate`) and redeployed. Details: [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
+changes without your confirmation. New Anthropic configurations use Haiku 5.5 for quick
+answers and Sonnet 5.5 for reviews, projections and plans. To apply the same routing to a saved
+connection, open Settings → AI coach → Model per question type → Use cost-saving models.
+A gateway or local model origin must be added to `deploy/csp.json` (then `npm run headers:generate`) and redeployed. Details: [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
 
 ## Restrictions and safety
 APEX is not medical advice and does not diagnose. Red-flag symptoms (sudden pop, major weakness,

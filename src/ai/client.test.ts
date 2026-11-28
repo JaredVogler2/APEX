@@ -165,7 +165,7 @@ describe('AI request pipeline', () => {
       purpose: 'coach',
       status: 'ok',
       estimated: false,
-      model: 'claude-opus-5-5',
+      model: 'claude-sonnet-5-5',
     })
     expect(JSON.stringify(t.records[0])).not.toContain('bench')
     expect(sessionSpend().usd).toBeCloseTo(res.costUsd!, 9)

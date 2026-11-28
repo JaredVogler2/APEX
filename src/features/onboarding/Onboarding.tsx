@@ -166,29 +166,27 @@ export function Onboarding() {
       <div className="mx-auto flex min-h-dvh max-w-md flex-col px-5 pb-8 pt-[max(2.5rem,env(safe-area-inset-top))]">
         <div className="flex flex-1 flex-col justify-center">
           <Wordmark />
-          {/* Hero art only on taller screens so the first screen never needs scrolling. */}
           <AssetSlot
             slot="onboarding-hero"
-            alt="Athlete training with APEX"
-            label="Welcome illustration"
+            alt="Strength athlete gripping a loaded barbell"
             ratio="2 / 1"
-            className="mt-6 hidden [@media(min-height:900px)]:flex"
+            className="mt-4 hidden max-h-36 [@media(min-height:800px)]:block"
           />
-          <h1 className="mt-8 text-[34px] font-bold leading-[1.1]">
+          <h1 className="mt-5 text-[34px] font-bold leading-[1.1]">
             Get stronger in the time you actually have.
           </h1>
           <p className="mt-3 text-[17px] text-text-2">
             An adaptive strength coach that lives on your device.
           </p>
-          <ul className="mt-7 space-y-4">
+          <ul className="mt-5 space-y-3">
             <Feature icon="timer" title="Plans that fit 50 minutes">
-              Warm-up, setup, rest and transitions included — never squeezed out.
+              Includes warm-ups, setup and rest.
             </Feature>
             <Feature icon="heartPulse" title="Tendon work built in">
-              Short, targeted conditioning tracked alongside your lifts.
+              Track targeted conditioning alongside your lifts.
             </Feature>
             <Feature icon="lock" title="Private by default">
-              No account. Training data stays in this browser unless you export it.
+              Start without an account and train offline.
             </Feature>
           </ul>
         </div>

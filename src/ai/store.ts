@@ -10,6 +10,7 @@ import { EnvelopeSchema, type Envelope } from '../data/crypto'
 import { AI_DB_NAME } from '../data/storage'
 import { MODEL_ID_RE } from './origins'
 import { monthKey } from './budget'
+import { DEFAULT_ANTHROPIC_MODEL, RECOMMENDED_TIER_MODELS } from './routing'
 
 export { AI_DB_NAME }
 
@@ -81,10 +82,10 @@ export const DEFAULT_AI_CONFIG: AiConfig = {
   provider: 'anthropic',
   mode: 'gateway',
   endpoint: '',
-  model: 'claude-opus-5-5',
+  model: DEFAULT_ANTHROPIC_MODEL,
   depth: 'balanced',
-  tierModels: { live: null, analyst: null, strategist: null },
-  fallbacks: true,
+  tierModels: { live: RECOMMENDED_TIER_MODELS.live, analyst: null, strategist: null },
+  fallbacks: false,
   consent: { training: false, recovery: false, profile: false, notes: false, media: false },
   limits: { perCallUsd: 0.5, perSessionUsd: 2, perMonthUsd: 10, maxOutputTokens: 8000 },
   customPrice: null,

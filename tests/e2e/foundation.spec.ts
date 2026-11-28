@@ -47,7 +47,7 @@ test.describe('foundation', () => {
     await page.reload()
     await expect(page.getByRole('heading', { name: /Get stronger/ })).toBeVisible()
     await onboardSkipping(page)
-    await expect(page.getByText('Offline — everything still works')).toBeVisible()
+    await expect(page.getByText('Offline · Workouts and on-device coaching available')).toBeVisible()
     // Deep link navigation offline is served by the app shell.
     await page.goto('/settings/display')
     await expect(page.getByRole('heading', { name: 'Display & timer' })).toBeVisible()

@@ -60,9 +60,9 @@ export const ANTHROPIC_MODELS: readonly { id: string; name: string; note: string
   {
     id: 'claude-opus-5-5',
     name: 'Claude Opus 5.5',
-    note: 'Default · strong reasoning for coaching',
+    note: 'Higher-cost option for complex analysis',
   },
-  { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', note: 'Faster, about half the price' },
+  { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', note: 'Default for reviews and planning' },
   { id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', note: 'Fastest and cheapest' },
   { id: 'claude-fable-5-2', name: 'Claude Fable 5.2', note: 'Most capable, highest price' },
 ]

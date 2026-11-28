@@ -1,35 +1,31 @@
-# Image and artwork hand-off guide
+# APEX artwork
 
-The creator will have final images and illustrations produced separately (e.g. with ChatGPT or
-Codex) after the build. Until then APEX ships clearly labelled placeholders and simple original
-vector art. This guide lists every visual asset, where it lives, its size and format, and how to
-replace it without breaking anything.
+APEX ships original ChatGPT-generated artwork for the welcome screen and the three competition
+lifts. The muscle maps use shaded anatomy plates generated with ChatGPT. Codex traced their muscle
+regions for live colour and selection. Icons and charts retain their existing vector rendering.
 
-## How image slots work
+| Shipped slot | Artwork | Dimensions |
+| --- | --- | --- |
+| `onboarding-hero` | Strength athlete setting up at a loaded barbell | 1120 × 560 |
+| `exercise-back-squat` | Bottom position of a barbell squat | 526 × 600 |
+| `exercise-bench-press` | Barbell bench press at lockout | 568 × 600 |
+| `exercise-deadlift` | Starting position of a conventional deadlift | 521 × 600 |
 
-- Component: `src/ui/AssetSlot.tsx`. Each slot has an ID and renders a dashed placeholder labelled
-  "Image placeholder" (with `data-asset-slot="<id>"` and `data-asset-placeholder` attributes, so a
-  tool can find every slot in the running app).
-- To replace a placeholder, add a file named `<slot-id>.<ext>` to `src/assets/images/`
-  (`.avif`, `.webp`, `.png`, `.jpg`, `.jpeg` or `.svg`) and rebuild. No code change: the build
-  picks it up and the placeholder disappears for that slot only.
-- Files are served from the app's own origin (CSP `img-src 'self'`) and cached for offline use, so
-  keep them small: aim for ≤ 150 kB each (WebP/AVIF at 2× display size). Never hotlink remote
-  images — the security policy blocks them and they would leak usage to a third party.
-- Write meaningful artwork only: no text baked into images (it can't be translated or read by
-  screen readers), no real people's likenesses or trademarks, no copied third-party artwork.
-- Images must read on both the light and dark themes (backgrounds `#f2f5f9` light, `#05080d`
-  dark; accents blue `#2563eb` / `#7fb0ff`). Transparent backgrounds work best.
+The four WebP files total about 78 KiB. They are served on the same origin and cached for offline use.
+The welcome image appears at viewport heights of at least 800 px. Exercises without a dedicated
+illustration show the existing muscle diagram and technique cues.
 
-## Slots
+## Adding exercise artwork
 
-| Slot ID                  | Where                                                              | Aspect | Suggested size | Alt text (already wired)        |
-| ------------------------ | ------------------------------------------------------------------ | ------ | -------------- | ------------------------------- |
-| `onboarding-hero`        | Welcome screen above the headline (shown on screens ≥ 900 px tall) | 2 : 1  | 1200 × 600     | “Athlete training with APEX”    |
-| `exercise-<exercise id>` | Exercise detail → “How to”, one per exercise                       | 16 : 9 | 1280 × 720     | “<Exercise name> demonstration” |
+- Add a file named `exercise-<id>.<ext>` to `src/assets/images/`. Supported formats are AVIF,
+  WebP, PNG, JPEG and SVG.
+- Use a near-portrait composition for the exercise detail slot and verify the full equipment and
+  contact points are visible. Check the movement against the catalog cues before shipping.
+- Keep the image under 150 KB. Use a clean background with daylight and dark-theme contrast.
+- Keep instructional copy in the UI so screen readers can access it and translation can preserve it.
+- Rebuild and verify the resulting local asset and offline cache.
 
-Exercise slot IDs (from `src/domain/catalog/seed.ts`; custom exercises fall back to the
-placeholder):
+Catalog slot IDs from `src/domain/catalog/seed.ts`
 
 | Slot ID                                 | Exercise                            |
 | --------------------------------------- | ----------------------------------- |
@@ -123,7 +119,7 @@ placeholder):
 Demonstration images should show the movement's key position (or a two-frame start → finish
 strip) with neutral lighting, a plain background, and the working side visible.
 
-## Vector art already in the app (stand-ins; replace with care)
+## Vector artwork
 
 ### Brand mark and app icons
 
@@ -135,19 +131,17 @@ strip) with neutral lighting, a plain background, and the working side visible.
 - Product identity rules (CLAUDE.md, ADR 0011): “APEX — by jaredvogler.com”, local assets only,
   creator link only on an intentional tap.
 
-### Body heat-map figures (interactive — keep the region contract)
+### Interactive anatomy atlas
 
-- Files: `src/features/body/anatomy.ts` (geometry) rendered by `src/features/body/BodyHeatMap.tsx`.
-- Four views: male/female × front/back, each drawn in a 200 × 440 design box.
-- Every muscle region is its own path with a region ID used for colouring and tapping:
-  `abs`, `adductors`, `biceps`, `calves`, `chest`, `forearms`, `front-delts`, `glutes`,
-  `hamstrings`, `lats`, `lower-back`, `quads`, `rear-delts`, `side-delts`, `triceps`,
-  `upper-back`, `upper-traps` (left/right sides share an ID; mirrored paths are allowed).
-- A replacement must be SVG with one closed path (or group) per region per side, carrying the same
-  IDs, plus non-interactive body/outline/detail layers. Thumbnails in “Weakest areas” are crops of
-  each region's bounding box, so regions must sit where they anatomically belong.
-- Region colours come from theme tokens (`--heat-*`, `--hm-*`, `--body-*` in
-  `src/styles/index.css`); artwork should not hard-code fills for regions.
+- `src/features/body/atlas/` contains the male and female grayscale WebP art and matching region
+  paths. Each 640 × 640 plate places the anterior view on the left and the posterior view on the
+  right. The art and both sets of paths share the same coordinates.
+- `AnatomyAtlas.tsx` tints the shaded art with live Muscle Balance or Strength Heat Map values,
+  adds a pattern to weak spots and crops the ranked-area thumbnails from the same plate. Keep
+  `data-region` IDs aligned with `BODY_REGIONS` in `src/domain/body/muscleBalance.ts`.
+- The separate tendon-focus view uses the original vector silhouette and tendon coordinates in
+  `src/features/body/anatomy.ts`. The atlas and tendon view share the figure choice.
+- The illustrations orient training regions. The underlying data comes from recorded sets.
 
 ### Exercise muscle map
 
@@ -165,7 +159,7 @@ strip) with neutral lighting, a plain background, and the working side visible.
 
 ## Checklist for the hand-off
 
-1. Produce files for the slots above (any subset; missing ones keep their placeholder).
+1. Produce files for the slots above and verify each exercise pose.
 2. Drop them in `src/assets/images/` with exact slot names.
 3. For brand or figure changes, edit the SVG sources listed above and keep the ID contracts.
 4. Run `npm run verify` and `npm run e2e` (the heat-map tests check region IDs, contrast and taps).

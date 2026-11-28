@@ -421,18 +421,29 @@ describe('per-tier models', () => {
     expect(modelForTier({ ...c, provider: 'openai-compatible' }, 'live')).toBe(
       DEFAULT_AI_CONFIG.model,
     )
-    expect(modelSummary(DEFAULT_AI_CONFIG)).toBe('Opus 5.5')
+    expect(modelSummary(DEFAULT_AI_CONFIG)).toBe('Haiku 5.5 · Sonnet 5.5')
     expect(modelSummary({ ...DEFAULT_AI_CONFIG, tierModels: { ...RECOMMENDED_TIER_MODELS } })).toBe(
-      'Haiku 5.5 · Sonnet 5.5 · Opus 5.5',
+      'Haiku 5.5 · Sonnet 5.5',
     )
   })
 
-  it('defaults to the main model everywhere, and older saved settings keep working', () => {
-    expect(DEFAULT_AI_CONFIG.tierModels).toEqual({ live: null, analyst: null, strategist: null })
-    const { tierModels: _omit, ...old } = { ...DEFAULT_AI_CONFIG, enabled: true, endpoint: GATEWAY }
+  it('uses the cheaper models by default and preserves older saved model choices', () => {
+    expect(modelForTier(DEFAULT_AI_CONFIG, 'live')).toBe('claude-haiku-5-5')
+    expect(modelForTier(DEFAULT_AI_CONFIG, 'analyst')).toBe('claude-sonnet-5-5')
+    expect(modelForTier(DEFAULT_AI_CONFIG, 'strategist')).toBe('claude-sonnet-5-5')
+    expect(DEFAULT_AI_CONFIG.fallbacks).toBe(false)
+    const { tierModels: _omit, ...old } = {
+      ...DEFAULT_AI_CONFIG,
+      model: 'claude-opus-5-5',
+      fallbacks: true,
+      enabled: true,
+      endpoint: GATEWAY,
+    }
     const parsed = AiConfigSchema.parse(old)
     expect(parsed.enabled).toBe(true)
     expect(parsed.tierModels).toEqual({ live: null, analyst: null, strategist: null })
+    expect(parsed.fallbacks).toBe(true)
+    expect(modelForTier(parsed, 'live')).toBe('claude-opus-5-5')
     expect(
       AiConfigSchema.safeParse({
         ...old,
@@ -444,7 +455,7 @@ describe('per-tier models', () => {
   it('a quick in-workout question is sent to the quick model and priced at its rate', async () => {
     const { db } = await demo()
     const env = await buildCoachEnv(db, { now: NOW, tz: 'UTC', consent: TRAINING, demo: true })
-    const t = deps({ tierModels: { live: 'claude-haiku-5-5', analyst: null, strategist: null } })
+    const t = deps()
     await t.ready()
     const call: IntentCall = { id: 'technique-cues', params: { exerciseId: 'bench-press' } }
     expect(intentDef(call.id).tier).toBe('live')

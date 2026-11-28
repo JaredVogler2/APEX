@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from 'react'
 import { ANTHROPIC_API_ORIGIN, checkEndpoint, deploymentAllowlist } from '../../../ai/origins'
+import { DEFAULT_ANTHROPIC_MODEL } from '../../../ai/routing'
 import type { AiConfig } from '../../../ai/store'
 import { Button } from '../../../ui/Button'
 import { Icon, type IconName } from '../../../ui/Icon'
@@ -46,7 +47,7 @@ export function kindOf(c: AiConfig): Kind {
 function patchFor(kind: Kind, c: AiConfig): Partial<AiConfig> {
   const toAnthropic = {
     provider: 'anthropic' as const,
-    model: c.provider === 'anthropic' ? c.model : 'claude-opus-5-5',
+    model: c.provider === 'anthropic' ? c.model : DEFAULT_ANTHROPIC_MODEL,
   }
   const toCompat = {
     provider: 'openai-compatible' as const,

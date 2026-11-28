@@ -62,6 +62,9 @@ const History = lazy(() =>
 const SessionRunner = lazy(() =>
   import('../features/session/SessionRunner').then((m) => ({ default: m.SessionRunner })),
 )
+const MuscleMap = lazy(() =>
+  import('../features/progress/MuscleMapScreen').then((m) => ({ default: m.MuscleMapScreen })),
+)
 const Progress = lazy(() =>
   import('../features/progress/Progress').then((m) => ({ default: m.Progress })),
 )
@@ -119,6 +122,8 @@ function Screen({ route }: { route: Route }): ReactNode {
       return <SessionReview id={route.id} />
     case 'progress':
       return <Progress />
+    case 'muscle-map':
+      return <MuscleMap />
     case 'coach':
       return <CoachScreen />
     case 'coach-thread':
@@ -204,7 +209,8 @@ function UpdatePrompt({ workoutActive }: { workoutActive: boolean }) {
   )
 }
 
-function ActiveWorkoutBar({ session, now }: { session: SessionRecord; now: number }) {
+function ActiveWorkoutBar({ session }: { session: SessionRecord }) {
+  const now = useNow(1000)
   return (
     <div className="fixed inset-x-0 bottom-[calc(var(--nav-h)+env(safe-area-inset-bottom))] z-30 px-3 pb-2 lg:bottom-4 lg:pl-64">
       <Link
@@ -232,7 +238,6 @@ function Shell() {
   const { db, mode, connectionProblem, switchMode } = useDb()
   const online = useOnline()
   const active = useLiveQuery(() => getActiveSession(db), [db])
-  const now = useNow(1000)
   const [theme] = useSetting(SETTINGS.theme)
   const [motion] = useSetting(SETTINGS.reducedMotion)
   useApplyTheme(theme, motion)
@@ -285,7 +290,7 @@ function Shell() {
           className="flex items-center justify-center gap-1.5 bg-surface-2 py-1 text-[12px] font-semibold text-text-2"
           role="status"
         >
-          <Icon name="wifiOff" size={13} /> Offline — everything still works
+          <Icon name="wifiOff" size={13} /> Offline · Workouts and on-device coaching available
         </div>
       ) : null}
       {connectionProblem ? (
@@ -316,7 +321,7 @@ function Shell() {
           APEX — by <CreatorLink />
         </footer>
       ) : null}
-      {showNav && active ? <ActiveWorkoutBar session={active} now={now} /> : null}
+      {showNav && active ? <ActiveWorkoutBar session={active} /> : null}
       {showNav ? <BottomNav active={tab} /> : null}
       {showNav ? <Sidebar active={tab} routeName={route.name} /> : null}
       <UpdatePrompt workoutActive={!!active} />

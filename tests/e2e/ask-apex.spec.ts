@@ -280,9 +280,7 @@ test.describe('Ask APEX', () => {
     await page.getByRole('button', { name: 'Use for this session' }).click()
     await page.getByRole('switch', { name: 'Training summaries' }).click()
     await expect(page.getByTestId('ai-checklist')).toContainText('Ready to use')
-    await page.getByText('Model per question type').click()
-    await page.getByRole('button', { name: /Use suggested/ }).click()
-    await expect(page.getByTestId('ai-status')).toContainText('Haiku 5.5 · Sonnet 5.5 · Opus 5.5')
+    await expect(page.getByTestId('ai-status')).toContainText('Haiku 5.5 · Sonnet 5.5')
 
     await nav(page, 'Home')
     await expect(page.getByTestId('for-you')).toBeVisible()
@@ -294,7 +292,7 @@ test.describe('Ask APEX', () => {
 
     await page.getByRole('button', { name: 'Ask APEX', exact: true }).click()
     await expect(panel(page).getByTestId('ask-status')).toContainText(
-      'Direct to Anthropic · Haiku 5.5 · Sonnet 5.5 · Opus 5.5',
+      'Direct to Anthropic · Haiku 5.5 · Sonnet 5.5',
     )
     await panel(page)
       .getByRole('button', { name: /Technique cues/ })
