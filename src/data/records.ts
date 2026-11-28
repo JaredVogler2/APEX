@@ -26,5 +26,7 @@ export type {
   LiftGroup,
   EquipmentKind,
   RedFlags,
+  Template,
+  SlotDraft,
 } from './schema'
 export type { Session as SessionRecord } from './schema'

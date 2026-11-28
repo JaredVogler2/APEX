@@ -24,6 +24,7 @@ import type {
   Setting,
   Slot,
   Symptom,
+  Template,
 } from './records'
 
 export type DbMode = 'real' | 'demo'
@@ -48,7 +49,10 @@ export const SCHEMA_V1 = {
   settings: 'key',
 } as const
 
-export const CURRENT_SCHEMA_VERSION = 1
+/** v2 (stage 03): saved workout templates. Additive; no data transformation needed. */
+export const SCHEMA_V2 = { ...SCHEMA_V1, templates: 'id, name' } as const
+
+export const CURRENT_SCHEMA_VERSION = 2
 
 export class ApexDB extends Dexie {
   profiles!: EntityTable<Profile, 'id'>
@@ -66,6 +70,7 @@ export class ApexDB extends Dexie {
   restrictions!: EntityTable<Restriction, 'id'>
   auditEvents!: EntityTable<AuditEvent, 'id'>
   settings!: Table<Setting, string>
+  templates!: EntityTable<Template, 'id'>
 
   readonly mode: DbMode
 
@@ -73,6 +78,7 @@ export class ApexDB extends Dexie {
     super(name)
     this.mode = mode
     this.version(1).stores(SCHEMA_V1)
+    this.version(2).stores(SCHEMA_V2)
   }
 }
 
@@ -93,6 +99,7 @@ export const DATA_TABLES = [
   'restrictions',
   'auditEvents',
   'settings',
+  'templates',
 ] as const
 export type DataTable = (typeof DATA_TABLES)[number]
 

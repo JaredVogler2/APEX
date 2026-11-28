@@ -532,3 +532,26 @@ export const CustomExerciseSchema = z.object({
   deletedAt: EpochSchema.nullable(),
 })
 export type CustomExercise = z.infer<typeof CustomExerciseSchema>
+
+// ---------------------------------------------------------------------------------------------
+// Saved workout templates (schema v2)
+// ---------------------------------------------------------------------------------------------
+export const SlotDraftSchema = z.object({
+  exerciseId: IdSchema,
+  equipmentId: IdSchema.nullable(),
+  role: z.enum(['main', 'secondary', 'accessory', 'resilience']),
+  prescription: z.array(PlannedSetSchema).max(40),
+  supersetGroup: z.string().max(8).nullable(),
+  rationale: ShortText.optional(),
+})
+export type SlotDraft = z.infer<typeof SlotDraftSchema>
+
+export const TemplateSchema = z.object({
+  ...meta,
+  ...soft,
+  name: ShortText.min(1),
+  slots: z.array(SlotDraftSchema).min(1).max(30),
+  timeBudgetMin: z.number().int().min(5).max(240).nullable(),
+  note: LongText.optional(),
+})
+export type Template = z.infer<typeof TemplateSchema>

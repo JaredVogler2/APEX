@@ -19,6 +19,7 @@ export function Stepper({
   size = 'lg',
   allowNull = false,
   testId,
+  onStep,
 }: {
   value: number | null
   onChange: (v: number | null) => void
@@ -31,6 +32,8 @@ export function Stepper({
   size?: 'md' | 'lg'
   allowNull?: boolean
   testId?: string
+  /** Custom stepping (e.g. next loadable plate total or next dumbbell). */
+  onStep?: (dir: 1 | -1) => number
 }) {
   const id = useId()
   const [text, setText] = useState(value === null ? '' : String(value))
@@ -40,6 +43,10 @@ export function Stepper({
 
   const clamp = (n: number) => Math.min(max, Math.max(min, n))
   const bump = (dir: 1 | -1) => {
+    if (onStep) {
+      onChange(clamp(onStep(dir)))
+      return
+    }
     const base = value ?? (dir > 0 ? min - step : min)
     const next = clamp(cleanFloat(Math.round((base + dir * step) / step) * step))
     onChange(next)

@@ -1,0 +1,315 @@
+import { describe, expect, it } from 'vitest'
+import { onboardedDb } from '../../test/fixtures'
+import { newId } from '../../domain/ids/ids'
+import {
+  addSlot,
+  adjustRestTimer,
+  deleteSession,
+  deleteSet,
+  draftsFromSession,
+  endSession,
+  getActiveSession,
+  logSet,
+  pauseSession,
+  restoreSession,
+  restoreSet,
+  resumeSession,
+  sessionBundle,
+  skipSlot,
+  startSession,
+  substituteSlot,
+  updateSet,
+  type LogSetInput,
+} from './sessions'
+import type { PlannedSet } from '../records'
+
+const work = (reps: number, lbs: number | null, rest = 180): PlannedSet => ({
+  setType: 'working',
+  targetReps: reps,
+  targetRepsMax: null,
+  targetLoadKg: lbs === null ? null : lbs * 0.45359237,
+  targetRir: 2,
+  targetDurationSec: null,
+  restSec: rest,
+  tempo: null,
+  side: 'both',
+})
+
+async function setup() {
+  const env = await onboardedDb()
+  const session = await startSession(env.ctx, {
+    kind: 'freeform',
+    title: 'Test session',
+    timeBudgetMin: 50,
+    slots: [
+      {
+        exerciseId: 'bench-press',
+        equipmentId: null,
+        role: 'main',
+        prescription: [work(5, 225), work(5, 225)],
+        supersetGroup: null,
+      },
+      {
+        exerciseId: 'copenhagen-plank',
+        equipmentId: null,
+        role: 'resilience',
+        prescription: [
+          {
+            ...work(0, null, 60),
+            setType: 'timed',
+            targetReps: null,
+            targetDurationSec: 20,
+            side: 'left',
+          },
+        ],
+        supersetGroup: null,
+      },
+    ],
+  })
+  const bundle = (await sessionBundle(env.db, session.id))!
+  return { ...env, session, bundle }
+}
+
+function benchSet(sessionId: string, slotId: string, over: Partial<LogSetInput> = {}): LogSetInput {
+  return {
+    opId: newId(),
+    sessionId,
+    slotId,
+    exerciseId: 'bench-press',
+    equipmentId: null,
+    setType: 'working',
+    side: 'both',
+    entered: { value: 225, unit: 'lb' },
+    reps: 5,
+    durationSec: null,
+    durationMeasured: false,
+    rir: 2,
+    rpe: null,
+    restAfterSec: 180,
+    standard: { pause: 'paused', gear: 'raw' },
+    ...over,
+  }
+}
+
+describe('sessions', () => {
+  it('starts one in-progress session at a time', async () => {
+    const { ctx, session, db } = await setup()
+    expect((await getActiveSession(db))?.id).toBe(session.id)
+    await expect(
+      startSession(ctx, { kind: 'freeform', title: 'x', timeBudgetMin: 50, slots: [] }),
+    ).rejects.toMatchObject({ code: 'state' })
+  })
+
+  it('rejects unknown exercises', async () => {
+    const { ctx } = await onboardedDb()
+    await expect(
+      startSession(ctx, {
+        kind: 'freeform',
+        title: 'x',
+        timeBudgetMin: 50,
+        slots: [
+          {
+            exerciseId: 'no-such-lift',
+            equipmentId: null,
+            role: 'main',
+            prescription: [],
+            supersetGroup: null,
+          },
+        ],
+      }),
+    ).rejects.toMatchObject({ code: 'reference' })
+  })
+
+  it('logs sets idempotently (duplicate tap) and starts a deadline rest timer', async () => {
+    const { ctx, clock, session, bundle, db } = await setup()
+    const input = benchSet(session.id, bundle.slots[0]!.id)
+    const a = await logSet(ctx, input)
+    const b = await logSet(ctx, input)
+    expect(a.duplicate).toBe(false)
+    expect(b.duplicate).toBe(true)
+    expect(b.set.id).toBe(a.set.id)
+    expect(await db.sets.count()).toBe(1)
+    const s = (await db.sessions.get(session.id))!
+    expect(s.restTimer?.deadlineAt).toBe(clock.now() + 180_000)
+    expect(a.set.loadKg).toBeCloseTo(102.0582833, 6)
+    expect(a.set.entered).toEqual({ value: 225, unit: 'lb' })
+    expect(a.set.restBeforeSec).toBeNull() // never inferred without a measured start
+  })
+
+  it('marks a slot done when its planned sets are logged, and active after the first', async () => {
+    const { ctx, clock, session, bundle, db } = await setup()
+    const slotId = bundle.slots[0]!.id
+    await logSet(ctx, benchSet(session.id, slotId))
+    expect((await db.slots.get(slotId))!.status).toBe('active')
+    clock.advance(200_000)
+    await logSet(ctx, benchSet(session.id, slotId))
+    expect((await db.slots.get(slotId))!.status).toBe('done')
+  })
+
+  it('records timed holds with measured duration and no reps', async () => {
+    const { ctx, session, bundle } = await setup()
+    const r = await logSet(ctx, {
+      opId: newId(),
+      sessionId: session.id,
+      slotId: bundle.slots[1]!.id,
+      exerciseId: 'copenhagen-plank',
+      equipmentId: null,
+      setType: 'timed',
+      side: 'left',
+      entered: null,
+      reps: null,
+      durationSec: 22.4,
+      durationMeasured: true,
+      rir: null,
+      rpe: null,
+      restAfterSec: 60,
+    })
+    expect(r.set).toMatchObject({
+      reps: null,
+      durationSec: 22.4,
+      durationMeasured: true,
+      loadKg: null,
+      side: 'left',
+      loadConvention: 'none',
+    })
+  })
+
+  it('validates impossible input (RIR vs RPE conflict, timed set without duration)', async () => {
+    const { ctx, session, bundle } = await setup()
+    await expect(
+      logSet(ctx, benchSet(session.id, bundle.slots[0]!.id, { rir: 3, rpe: 10 })),
+    ).rejects.toMatchObject({ code: 'validation' })
+    await expect(
+      logSet(
+        ctx,
+        benchSet(session.id, bundle.slots[0]!.id, {
+          setType: 'timed',
+          reps: null,
+          durationSec: null,
+        }),
+      ),
+    ).rejects.toMatchObject({ code: 'validation' })
+  })
+
+  it('edits, deletes and undoes sets without corrupting slot status', async () => {
+    const { ctx, clock, session, bundle, db } = await setup()
+    const slotId = bundle.slots[0]!.id
+    const a = await logSet(ctx, benchSet(session.id, slotId))
+    clock.advance(1000)
+    await logSet(ctx, benchSet(session.id, slotId))
+    const edited = await updateSet(
+      ctx,
+      a.set.id,
+      { reps: 4, entered: { value: 230, unit: 'lb' } },
+      a.set.rev,
+    )
+    expect(edited.reps).toBe(4)
+    expect(edited.loadKg).toBeCloseTo(230 * 0.45359237, 9)
+    await expect(updateSet(ctx, a.set.id, { reps: 3 }, a.set.rev)).rejects.toMatchObject({
+      code: 'conflict',
+    })
+    await deleteSet(ctx, a.set.id)
+    expect((await db.slots.get(slotId))!.status).toBe('active')
+    await restoreSet(ctx, a.set.id)
+    expect((await db.slots.get(slotId))!.status).toBe('done')
+    const audit = await db.auditEvents
+      .where('[entity+entityId]')
+      .equals(['set', a.set.id])
+      .toArray()
+    expect(audit.map((x) => x.action)).toEqual(['create', 'update', 'delete', 'restore'])
+  })
+
+  it('substitutes an exercise, keeping the original as skipped and clearing loads', async () => {
+    const { ctx, session, bundle, db } = await setup()
+    const next = await substituteSlot(ctx, bundle.slots[0]!.id, 'db-bench', 'equipment-busy')
+    const fresh = (await sessionBundle(db, session.id))!
+    expect(fresh.slots.map((s) => [s.exerciseId, s.status])).toEqual([
+      ['bench-press', 'skipped'],
+      ['db-bench', 'pending'],
+      ['copenhagen-plank', 'pending'],
+    ])
+    expect(next.substitutedFrom).toBe(bundle.slots[0]!.id)
+    expect(next.prescription.every((p) => p.targetLoadKg === null)).toBe(true)
+    expect((await db.sessions.get(session.id))!.activeSlotId).toBe(next.id)
+  })
+
+  it('adds exercises mid-session and skips with a reason', async () => {
+    const { ctx, session, bundle, db } = await setup()
+    const added = await addSlot(
+      ctx,
+      session.id,
+      {
+        exerciseId: 'face-pull',
+        equipmentId: null,
+        role: 'accessory',
+        prescription: [work(12, null, 60)],
+        supersetGroup: null,
+      },
+      { position: 1 },
+    )
+    expect(added.addedMidSession).toBe(true)
+    await skipSlot(ctx, bundle.slots[1]!.id, 'time')
+    const fresh = (await sessionBundle(db, session.id))!
+    expect(fresh.slots.map((s) => s.exerciseId)).toEqual([
+      'bench-press',
+      'face-pull',
+      'copenhagen-plank',
+    ])
+    expect(fresh.slots[2]!.skipReason).toBe('time')
+  })
+
+  it('pauses, adjusts the timer and ends early with reasons on unfinished work', async () => {
+    const { ctx, clock, session, bundle, db } = await setup()
+    await logSet(ctx, benchSet(session.id, bundle.slots[0]!.id))
+    await adjustRestTimer(ctx, session.id, 15)
+    expect((await db.sessions.get(session.id))!.restTimer!.durationSec).toBe(195)
+    await pauseSession(ctx, session.id)
+    clock.advance(60_000)
+    await resumeSession(ctx, session.id)
+    const s = (await db.sessions.get(session.id))!
+    expect(s.pauses).toEqual([{ start: s.pauses[0]!.start, end: s.pauses[0]!.start + 60_000 }])
+    const ended = await endSession(ctx, session.id, {
+      reason: 'time',
+      nextSessionNote: 'Start with bench',
+    })
+    expect(ended.status).toBe('completed')
+    expect(ended.nextSessionNote).toBe('Start with bench')
+    const fresh = (await sessionBundle(db, session.id))!
+    expect(fresh.slots.map((x) => [x.status, x.skipReason])).toEqual([
+      ['done', null],
+      ['skipped', 'time'],
+    ])
+    await expect(logSet(ctx, benchSet(session.id, bundle.slots[0]!.id))).rejects.toMatchObject({
+      code: 'state',
+    })
+  })
+
+  it('ending with no sets marks the session abandoned', async () => {
+    const { ctx, session } = await setup()
+    expect((await endSession(ctx, session.id, { reason: 'other' })).status).toBe('abandoned')
+  })
+
+  it('soft-deletes and restores a session with its sets', async () => {
+    const { ctx, session, bundle, db } = await setup()
+    await logSet(ctx, benchSet(session.id, bundle.slots[0]!.id))
+    await endSession(ctx, session.id, { reason: 'completed' })
+    await deleteSession(ctx, session.id)
+    expect((await db.sets.toArray()).every((s) => s.deletedAt !== null)).toBe(true)
+    await restoreSession(ctx, session.id)
+    expect((await sessionBundle(db, session.id))!.sets).toHaveLength(1)
+  })
+
+  it('repeats a previous session from what was actually performed', async () => {
+    const { ctx, clock, session, bundle } = await setup()
+    await logSet(
+      ctx,
+      benchSet(session.id, bundle.slots[0]!.id, { reps: 6, entered: { value: 230, unit: 'lb' } }),
+    )
+    clock.advance(1000)
+    await endSession(ctx, session.id, { reason: 'completed' })
+    const drafts = draftsFromSession((await sessionBundle(ctx.db, session.id))!)
+    expect(drafts).toHaveLength(1)
+    expect(drafts[0]!.prescription[0]).toMatchObject({ targetReps: 6, setType: 'working' })
+    expect(drafts[0]!.prescription[0]!.targetLoadKg).toBeCloseTo(230 * 0.45359237, 9)
+  })
+})

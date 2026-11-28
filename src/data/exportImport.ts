@@ -26,6 +26,7 @@ import {
   SettingSchema,
   SlotSchema,
   SymptomSchema,
+  TemplateSchema,
 } from './schema'
 import type { BodyMetric, SetLog } from './records'
 
@@ -53,6 +54,7 @@ export const TABLE_SCHEMAS: Record<DataTable, z.ZodType> = {
   restrictions: RestrictionSchema,
   auditEvents: AuditEventSchema,
   settings: SettingSchema,
+  templates: TemplateSchema,
 }
 
 const PRIMARY_KEY: Partial<Record<DataTable, string>> = { settings: 'key' }
@@ -262,8 +264,10 @@ export function migrateTables(
       'This file was made by a newer version of APEX. Update the app, then import again.',
     )
   }
-  // v1 is the first published schema: nothing to migrate yet. Future: `if (fromVersion < 2) …`.
-  return tables
+  const out = { ...tables }
+  // v1 → v2: templates table added (absent in v1 files → empty).
+  if (fromVersion < 2 && !out.templates) out.templates = []
+  return out
 }
 
 export interface TablePreview {

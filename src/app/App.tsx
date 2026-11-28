@@ -2,7 +2,13 @@ import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { DbProvider, useDb, useProfile, useSetting } from './db-context'
 import { ErrorBoundary } from './ErrorBoundary'
 import { BottomNav, tabForRoute } from './BottomNav'
-import { navigate, useRoute, type Route } from './router'
+import { Link, navigate, useRoute, type Route } from './router'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { useNow } from './useNow'
+import { getActiveSession } from '../data/repositories/sessions'
+import type { SessionRecord } from '../data/records'
+import { activeElapsedSec } from '../domain/session/state'
+import { formatDuration } from '../domain/time/time'
 import { useApplyTheme } from './theme'
 import { useOnline } from './useOnline'
 import { applyUpdate, subscribeUpdate, type UpdateState } from './pwa'
@@ -45,6 +51,18 @@ const ExercisesScreen = lazy(() =>
 const ExerciseDetail = lazy(() =>
   import('../features/exercises/ExerciseDetail').then((m) => ({ default: m.ExerciseDetail })),
 )
+const TrainScreen = lazy(() =>
+  import('../features/train/TrainScreen').then((m) => ({ default: m.TrainScreen })),
+)
+const History = lazy(() =>
+  import('../features/train/History').then((m) => ({ default: m.History })),
+)
+const SessionRunner = lazy(() =>
+  import('../features/session/SessionRunner').then((m) => ({ default: m.SessionRunner })),
+)
+const SessionReview = lazy(() =>
+  import('../features/session/SessionReview').then((m) => ({ default: m.SessionReview })),
+)
 
 /** Routes that work before onboarding (restore from backup, privacy info). */
 function allowedBeforeOnboarding(r: Route): boolean {
@@ -61,6 +79,14 @@ function Screen({ route }: { route: Route }): ReactNode {
       return <Home />
     case 'onboarding':
       return <Onboarding />
+    case 'train':
+      return <TrainScreen />
+    case 'history':
+      return <History />
+    case 'session':
+      return <SessionRunner id={route.id} />
+    case 'session-review':
+      return <SessionReview id={route.id} />
     case 'exercises':
       return <ExercisesScreen />
     case 'exercise':
@@ -106,10 +132,11 @@ function Loading() {
   )
 }
 
-function UpdatePrompt() {
+/** Offers an update only when no workout is in progress (never reloads mid-workout). */
+function UpdatePrompt({ workoutActive }: { workoutActive: boolean }) {
   const [state, setState] = useState<UpdateState>({ updateReady: false, offlineReady: false })
   useEffect(() => subscribeUpdate(setState), [])
-  if (!state.updateReady) return null
+  if (!state.updateReady || workoutActive) return null
   return (
     <div className="fixed inset-x-0 top-0 z-50 px-3 pt-[max(0.5rem,env(safe-area-inset-top))]">
       <div className="mx-auto flex max-w-xl items-center gap-3 rounded-2xl bg-text px-4 py-2.5 text-bg shadow-xl">
@@ -123,11 +150,35 @@ function UpdatePrompt() {
   )
 }
 
+function ActiveWorkoutBar({ session, now }: { session: SessionRecord; now: number }) {
+  return (
+    <div className="fixed inset-x-0 bottom-[calc(var(--nav-h)+env(safe-area-inset-bottom))] z-30 px-3 pb-2">
+      <Link
+        to={{ name: 'session', id: session.id }}
+        className="mx-auto flex max-w-xl items-center gap-3 rounded-2xl bg-text px-4 py-2.5 text-bg shadow-xl"
+        aria-label={`Workout in progress: ${session.title}. Resume`}
+      >
+        <span className="relative flex size-2.5">
+          <span className="absolute inline-flex size-full animate-ping rounded-full bg-accent opacity-75" />
+          <span className="relative inline-flex size-2.5 rounded-full bg-accent" />
+        </span>
+        <span className="min-w-0 flex-1 truncate text-[15px] font-semibold">{session.title}</span>
+        <span className="num text-[14px] opacity-80">
+          {formatDuration(activeElapsedSec(session.startedAt, session.pauses, now))}
+        </span>
+        <span className="text-[14px] font-bold text-accent">Resume</span>
+      </Link>
+    </div>
+  )
+}
+
 function Shell() {
   const route = useRoute()
   const profile = useProfile()
-  const { mode, connectionProblem, switchMode } = useDb()
+  const { db, mode, connectionProblem, switchMode } = useDb()
   const online = useOnline()
+  const active = useLiveQuery(() => getActiveSession(db), [db])
+  const now = useNow(1000)
   const [theme] = useSetting(SETTINGS.theme)
   const [motion] = useSetting(SETTINGS.reducedMotion)
   useApplyTheme(theme, motion)
@@ -149,7 +200,15 @@ function Shell() {
     route.name !== 'session'
 
   return (
-    <div className={showNav ? 'pb-[calc(var(--nav-h)+env(safe-area-inset-bottom)+16px)]' : ''}>
+    <div
+      className={
+        showNav
+          ? active
+            ? 'pb-[calc(var(--nav-h)+env(safe-area-inset-bottom)+84px)]'
+            : 'pb-[calc(var(--nav-h)+env(safe-area-inset-bottom)+16px)]'
+          : ''
+      }
+    >
       <a
         href="#main"
         className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[60] focus:rounded-xl focus:bg-surface focus:px-4 focus:py-2"
@@ -198,8 +257,9 @@ function Shell() {
           </Suspense>
         </ErrorBoundary>
       </main>
+      {showNav && active ? <ActiveWorkoutBar session={active} now={now} /> : null}
       {showNav ? <BottomNav active={tab} /> : null}
-      <UpdatePrompt />
+      <UpdatePrompt workoutActive={!!active} />
     </div>
   )
 }
