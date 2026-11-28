@@ -600,6 +600,23 @@ export const InterventionSchema = z.object({
 })
 export type Intervention = z.infer<typeof InterventionSchema>
 
+/** A weekly program (v5). Changing it creates a new version; old versions are kept (superseded). */
+export const ProgramSchema = z.object({
+  ...meta,
+  ...soft,
+  templateId: z.string().max(40),
+  name: ShortText,
+  daysPerWeek: z.number().int().min(2).max(4),
+  minutesPerSession: z.number().int().min(15).max(180),
+  startedOn: LocalDateSchema,
+  status: z.enum(['active', 'superseded', 'archived']),
+  version: z.number().int().min(1).max(10_000),
+  parentId: IdSchema.nullable(),
+  createdBy: z.enum(['user', 'planner', 'coach-proposal']),
+  changeNote: ShortText.nullable(),
+})
+export type Program = z.infer<typeof ProgramSchema>
+
 export const TemplateSchema = z.object({
   ...meta,
   ...soft,

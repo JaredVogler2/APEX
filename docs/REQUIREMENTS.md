@@ -61,8 +61,11 @@ Status legend: ✅ implemented + tested · 🟡 partial (see note) · ⏳ planne
 | S06.3 | 06 | Ranked conservative, reversible interventions; never progress load under symptoms/restrictions | `report.test.ts` safety cases; one active change per lift (`interventions.test.ts`) | ✅ |
 | S06.4 | 06 | UI: status, why flagged, linked sets, evidence, recommended test + review date, accept/reject | `plateau.spec.ts` (seeded stalled history: accept / stop / not now / deload, axe, 320 px) | ✅ |
 | S06.5 | 06 | Offline deterministic recommendations + typed diagnostic context for the LLM | `toDiagnosticContext` (numbers, labels, record IDs; no free text) | ✅ |
-| S07.1 | 07 | Fixtures for 20/30/50/75 min, unknown baseline, unavailable bench, missed reps, symptoms, low readiness, short sessions, progress, plateau | planner tests | ⏳ |
-| S07.2 | 07 | Time accounting, no duplicate exposure, safety precedence; offline | planner tests | ⏳ |
+| S07.1 | 07 | Fixtures for 20/30/50/75 min, unknown baseline, unavailable bench, missed reps, symptoms, low readiness, short sessions, progress, plateau | `planner.test.ts` (27 tests) | ✅ |
+| S07.2 | 07 | Time accounting, no duplicate exposure, safety precedence; offline | `planner.test.ts` (time model equality, unique exercises per template day, blocked/urgent/hold cases); pure + local data only | ✅ |
+| S07.3 | 07 | Program/block model, templates, progression policies, versioned plans | `templates.ts`, `progression.ts`, schema v5 `programs` (`programs.test.ts`, migration test) | ✅ |
+| S07.4 | 07 | In-session adaptation with reasons; consequential changes confirmed; safety never bypassed | `adapt.ts` tests; runner `AdaptNotice` (apply only on tap); `plan.spec.ts` missed-set flow | ✅ |
+| S07.5 | 07 | Weekly review: adherence, planned vs actual, missed days not stacked | `weekly.ts` tests; Plan screen "This week" | ✅ |
 | S08.1 | 08 | Real documented adapter + mock adapter tests | transport tests | ⏳ |
 | S08.2 | 08 | Network interception: no key/training data to Vercel | e2e privacy | ⏳ |
 | S08.3 | 08 | Secrets absent from exports/storage/logs; vault round-trip | vault tests | ⏳ |

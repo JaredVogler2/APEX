@@ -1,0 +1,248 @@
+import { describe, expect, it } from 'vitest'
+import { allExercises, getExercise } from '../catalog/catalog'
+import type { Inventory } from '../catalog/graph'
+import { checkExercise, evaluateSafety, type SymptomLike } from '../resilience/safety'
+import { estimateSession } from '../timing/timeModel'
+import { adaptSession } from './adapt'
+import { planSession, type PlannerInput } from './generate'
+import { topTarget } from './progression'
+import { SCHEMES, templateById } from './templates'
+import { weekReview, type ProgramSessionLike } from './weekly'
+
+const AS_OF = '2026-11-28'
+const FULL: Inventory = { kinds: new Set(['barbell', 'plates', 'rack', 'bench', 'dumbbells', 'cable', 'machine-selectorized', 'machine-plate-loaded', 'bodyweight-station', 'band']) as Inventory['kinds'] }
+const NO_FLAGS = { suddenPop: false, severeWeakness: false, lossOfFunction: false, numbness: false, rapidSwelling: false, worsening: false, systemic: false }
+const SY = (region: SymptomLike['region'], pain: number, over: Partial<SymptomLike> = {}): SymptomLike => ({ id: `s-${region}-${pain}`, at: Date.parse(`${AS_OF}T08:00:00Z`), localDate: AS_OF, region, pain, quality: 'ache', morningStiffnessMin: null, redFlags: NO_FLAGS, deletedAt: null, ...over })
+
+const base = (over: Partial<PlannerInput> = {}): PlannerInput => ({
+  template: templateById('apex-3')!,
+  dayKey: 'A',
+  weekIndex: 0,
+  budgetMin: 50,
+  pool: allExercises(),
+  inventory: FULL,
+  constraints: evaluateSafety([], [], AS_OF),
+  exposure: new Map(),
+  lifts: { bench: { e1rmKg: 120, baseline: null }, squat: { e1rmKg: 160, baseline: null }, deadlift: { e1rmKg: 190, baseline: null } },
+  lastSet: () => null,
+  exerciseE1rm: () => null,
+  incrementKg: () => 2.5,
+  barKg: (id) => (getExercise(id)?.equipment.includes('barbell') ? 20 : null),
+  interventions: [],
+  readiness: 'normal',
+  ...over,
+})
+
+const mainTop = (p: ReturnType<typeof planSession>, id: string) => p.slots.find((s) => s.exerciseId === id)?.prescription.find((x) => x.setType === 'top' || x.setType === 'working')
+
+describe('planner — time budgets', () => {
+  it.each([20, 30, 50, 75])('%i minutes: fits the budget or says why not; rests are never cut', (min) => {
+    const p = planSession(base({ budgetMin: min }))
+    if (p.feasible) expect(p.estimate.total).toBeLessThanOrEqual(min * 60)
+    else expect(p.warnings.join(' ')).toMatch(/rests are never cut/)
+    // Main lift always first, never dropped for time.
+    expect(p.slots[0]!.exerciseId).toBe('bench-press')
+    for (const s of p.slots) {
+      const ex = getExercise(s.exerciseId)!
+      for (const set of s.prescription.filter((x) => x.setType !== 'warmup')) expect(set.restSec).toBeGreaterThanOrEqual(Math.min(...ex.typical.restSec) - 60)
+    }
+  })
+
+  it('more time never means less work; less time trims optional work first', () => {
+    const counts = [20, 30, 50, 75].map((m) => planSession(base({ budgetMin: m })))
+    const sets = counts.map((p) => p.slots.reduce((t, s) => t + s.prescription.length, 0))
+    for (let i = 1; i < sets.length; i++) expect(sets[i]!).toBeGreaterThanOrEqual(sets[i - 1]!)
+    const p30 = counts[1]!
+    expect(p30.trimmed.length).toBeGreaterThan(0)
+    expect(p30.trimmed[0]!.reason).toMatch(/optional|accessory|tendon/)
+  })
+
+  it('tendon work outranks optional accessories: one item stays longest', () => {
+    for (const min of [30, 40, 45, 50, 60]) {
+      const p = planSession(base({ budgetMin: min }))
+      const reasons = p.trimmed.map((t) => t.reason)
+      const lastTendon = reasons.indexOf('Time: optional tendon work left out')
+      const accessory = reasons.indexOf('Time: optional accessory left out')
+      if (lastTendon !== -1 && accessory !== -1) expect(lastTendon).toBeGreaterThan(accessory)
+      if (accessory !== -1 && lastTendon === -1) expect(p.slots.some((x) => x.role === 'resilience')).toBe(true)
+    }
+  })
+
+  it('time accounting matches the session time model, including warm-ups', () => {
+    const p = planSession(base({ budgetMin: 75 }))
+    const items = p.slots.map((s) => {
+      const ex = getExercise(s.exerciseId)!
+      return { setupSec: ex.typical.setupSec, secPerRep: ex.typical.secPerRep, sets: s.prescription.map((x) => ({ reps: x.targetReps ?? ex.typical.repRange[0], durationSec: x.targetDurationSec, restSec: x.restSec, tempo: x.tempo })) }
+    })
+    expect(p.estimate).toEqual(estimateSession(items))
+    expect(p.slots[0]!.prescription.filter((x) => x.setType === 'warmup').length).toBeGreaterThanOrEqual(3)
+  })
+
+  it('a very short budget keeps the main lift and reports infeasibility instead of compressing', () => {
+    const p = planSession(base({ budgetMin: 12 }))
+    expect(p.feasible).toBe(false)
+    expect(p.slots.map((s) => s.exerciseId)).toEqual(['bench-press'])
+    const work = p.slots[0]!.prescription.filter((x) => x.setType === 'backoff')
+    expect(work.length).toBe(1)
+  })
+})
+
+describe('planner — inputs and safety', () => {
+  it('unknown baseline: no invented loads, a clear instruction instead', () => {
+    const p = planSession(base({ lifts: {} }))
+    const top = mainTop(p, 'bench-press')!
+    expect(top.targetLoadKg).toBeNull()
+    expect(p.slots[0]!.rationale).toMatch(/No history on this lift yet/)
+    expect(p.slots[0]!.prescription.some((x) => x.setType === 'warmup')).toBe(false)
+  })
+
+  it('a user-confirmed baseline is used (rounded down) when there is no history', () => {
+    const p = planSession(base({ lifts: { bench: { e1rmKg: null, baseline: { loadKg: 100, reps: 5 } } } }))
+    // Baseline 100 × 5 → e1RM 116.7; heavy top triple at RIR 2 = 116.7 / (1 + 5/30) = 100.0
+    expect(mainTop(p, 'bench-press')!.targetLoadKg).toBe(100)
+    expect(p.slots[0]!.rationale).not.toMatch(/No history/)
+  })
+
+  it('no bench available: bench work is swapped for an available alternative with a reason', () => {
+    const inv: Inventory = { kinds: new Set(['barbell', 'plates', 'rack', 'dumbbells', 'cable', 'bodyweight-station']) as Inventory['kinds'] }
+    const p = planSession(base({ inventory: inv }))
+    expect(p.slots.map((s) => s.exerciseId)).not.toContain('bench-press')
+    expect(p.warnings.some((w) => /Bench press → .*equipment not available/.test(w))).toBe(true)
+    expect(p.slots[0]!.substitutedFor).toBe('bench-press')
+  })
+
+  it('symptoms take precedence: nothing planned loads a paused area; urgent pauses everything', () => {
+    const elbowStop = evaluateSafety([SY('elbow', 6, { quality: 'sharp' })], [], AS_OF)
+    const p = planSession(base({ constraints: elbowStop }))
+    for (const s of p.slots) expect(checkExercise(getExercise(s.exerciseId)!, elbowStop).mode).not.toBe('blocked')
+    expect(p.warnings.some((w) => /Bench press/.test(w))).toBe(true)
+    const urgent = evaluateSafety([SY('chest', 0, { redFlags: { ...NO_FLAGS, systemic: true } })], [], AS_OF)
+    const u = planSession(base({ constraints: urgent }))
+    expect(u.blocked).toBe(true)
+    expect(u.slots).toEqual([])
+  })
+
+  it('a hold (no-progression restriction) never increases load, even after an easy session', () => {
+    const hold = evaluateSafety([], [{ id: 'r', regions: [], exerciseIds: ['back-squat'], patterns: [], rule: 'no-progression', maxLoadKg: null, startsOn: '2026-11-01', reviewOn: null, active: true, origin: 'clinician', deletedAt: null }], AS_OF)
+    expect(checkExercise(getExercise('back-squat')!, hold).mode).toBe('hold')
+    const easy = { loadKg: 100, reps: 5, rir: 4, missed: false }
+    const free = planSession(base({ budgetMin: 75, lastSet: (id) => (id === 'back-squat' ? easy : null) }))
+    const held = planSession(base({ budgetMin: 75, constraints: hold, lastSet: (id) => (id === 'back-squat' ? easy : null) }))
+    expect(mainTop(free, 'back-squat')!.targetLoadKg!).toBeGreaterThan(100)
+    expect(mainTop(held, 'back-squat')!.targetLoadKg!).toBeLessThanOrEqual(100)
+    expect(held.slots.find((s) => s.exerciseId === 'back-squat')!.rationale).toMatch(/No increase today/)
+  })
+
+  it('low readiness: lighter, more reserve, one fewer back-off', () => {
+    const normal = planSession(base({ budgetMin: 75 }))
+    const low = planSession(base({ budgetMin: 75, readiness: 'low' }))
+    const n = normal.slots[0]!.prescription
+    const l = low.slots[0]!.prescription
+    expect(l.find((x) => x.setType === 'top')!.targetLoadKg!).toBeLessThan(n.find((x) => x.setType === 'top')!.targetLoadKg!)
+    expect(l.find((x) => x.setType === 'top')!.targetRir!).toBe(n.find((x) => x.setType === 'top')!.targetRir! + 1)
+    expect(l.filter((x) => x.setType === 'backoff').length).toBe(n.filter((x) => x.setType === 'backoff').length - 1)
+  })
+
+  it('no exercise is planned twice in a session (duplicate exposure)', () => {
+    for (const t of ['novice-3', 'apex-3', 'apex-4', 'advanced-4']) {
+      const tpl = templateById(t)!
+      for (const d of tpl.days) {
+        const ids = planSession(base({ template: tpl, dayKey: d.key, budgetMin: 75 })).slots.map((s) => s.exerciseId)
+        expect(new Set(ids).size).toBe(ids.length)
+      }
+    }
+  })
+
+  it('is deterministic', () => {
+    expect(planSession(base())).toEqual(planSession(base()))
+  })
+})
+
+describe('planner — progression, plateau changes and review weeks', () => {
+  it('progress: linear adds the smallest jump after a smooth session; a miss holds', () => {
+    const tpl = templateById('novice-3')!
+    const smooth = planSession(base({ template: tpl, lastSet: (id) => (id === 'bench-press' ? { loadKg: 80, reps: 5, rir: 3, missed: false } : null) }))
+    expect(mainTop(smooth, 'bench-press')!.targetLoadKg).toBe(82.5)
+    const missed = planSession(base({ template: tpl, lastSet: (id) => (id === 'bench-press' ? { loadKg: 80, reps: 4, rir: 0, missed: true } : null) }))
+    expect(mainTop(missed, 'bench-press')!.targetLoadKg).toBe(80)
+  })
+
+  it('missed reps on a top set: about 5% lighter next time (top-set strategy)', () => {
+    const t = topTarget({ strategy: 'top-set-backoff', scheme: SCHEMES.heavy, e1rmKg: 120, baseline: null, last: { loadKg: 105, reps: 2, rir: 0, missed: true }, incrementKg: 2.5, hold: false, maxLoadKg: null, readinessLow: false, phase: 'build' })
+    expect(t.loadKg!).toBeLessThanOrEqual(105 * 0.95)
+    expect(t.reasons.join(' ')).toMatch(/Missed reps/)
+  })
+
+  it('increases are capped at +5% over the last comparable top set', () => {
+    const t = topTarget({ strategy: 'top-set-backoff', scheme: SCHEMES.heavy, e1rmKg: 150, baseline: null, last: { loadKg: 100, reps: 3, rir: 2, missed: false }, incrementKg: 2.5, hold: false, maxLoadKg: null, readinessLow: false, phase: 'build' })
+    expect(t.loadKg!).toBeLessThanOrEqual(105)
+  })
+
+  it('accepted plateau changes: variation replaces the secondary bench work; add-backoff adds a set', () => {
+    const p = planSession(base({ dayKey: 'B', budgetMin: 75, interventions: [{ liftKey: 'bench', kind: 'variation', exerciseId: 'close-grip-bench' }] }))
+    expect(p.slots.map((s) => s.exerciseId)).toContain('close-grip-bench')
+    expect(p.slots.map((s) => s.exerciseId)).not.toContain('paused-bench')
+    const more = planSession(base({ budgetMin: 75, interventions: [{ liftKey: 'bench', kind: 'add-backoff', exerciseId: null }] }))
+    const normal = planSession(base({ budgetMin: 75 }))
+    expect(more.slots[0]!.prescription.filter((x) => x.setType === 'backoff').length).toBe(normal.slots[0]!.prescription.filter((x) => x.setType === 'backoff').length + 1)
+  })
+
+  it('review week: fewer sets, more reserve', () => {
+    const build = planSession(base({ budgetMin: 75, weekIndex: 0 }))
+    const review = planSession(base({ budgetMin: 75, weekIndex: 3 }))
+    expect(review.phase).toBe('review')
+    expect(review.slots[0]!.prescription.filter((x) => x.setType === 'backoff').length).toBeLessThan(build.slots[0]!.prescription.filter((x) => x.setType === 'backoff').length)
+    expect(review.notes.join(' ')).toMatch(/review week/)
+  })
+})
+
+describe('in-session adaptation', () => {
+  const rx = planSession(base({ budgetMin: 75 })).slots[0]!.prescription
+  const remaining = [{ slotId: 'acc', name: 'Triceps pushdown', optional: true, estSec: 360 }]
+  const common = { role: 'main' as const, prescription: rx, remaining, elapsedSec: 600, budgetSec: 3000, remainingSec: 1800, incrementKg: 2.5, safety: 'ok' as const }
+  const top = rx.find((x) => x.setType === 'top')!
+
+  it('pain stops the exercise and suppresses every other suggestion', () => {
+    const a = adaptSession({ ...common, logged: [{ setType: 'top', reps: 3, loadKg: top.targetLoadKg, rir: 2, completed: true, painScore: 5 }] })
+    expect(a).toEqual([expect.objectContaining({ kind: 'stop-exercise' })])
+  })
+
+  it('a missed or much harder top set lowers the remaining sets ~5% (needs confirmation)', () => {
+    const missed = adaptSession({ ...common, logged: [{ setType: 'top', reps: 2, loadKg: top.targetLoadKg, rir: 0, completed: true, painScore: null }] })
+    expect(missed[0]).toMatchObject({ kind: 'reduce-load', pct: 5, consequential: true })
+  })
+
+  it('a much easier top set allows one small increment — but not under a hold', () => {
+    const easy = adaptSession({ ...common, logged: [{ setType: 'top', reps: 3, loadKg: top.targetLoadKg, rir: 4, completed: true, painScore: null }] })
+    expect(easy[0]).toMatchObject({ kind: 'increase-load', kg: 2.5 })
+    expect(adaptSession({ ...common, safety: 'hold', logged: [{ setType: 'top', reps: 3, loadKg: top.targetLoadKg, rir: 4, completed: true, painScore: null }] })).toEqual([])
+  })
+
+  it('running over: drop optional work, never rests', () => {
+    const a = adaptSession({ ...common, elapsedSec: 2400, remainingSec: 1500, logged: [] })
+    expect(a).toEqual([expect.objectContaining({ kind: 'drop-slot', slotId: 'acc' })])
+  })
+})
+
+describe('weekly review', () => {
+  const tpl = templateById('apex-3')!
+  const S = (id: string, title: string, localDate: string): ProgramSessionLike => ({ id, programId: 'p1', title, localDate, status: 'completed', startedAt: Date.parse(`${localDate}T18:00:00Z`), endedAt: Date.parse(`${localDate}T18:48:00Z`), pauses: [], planEstimateSec: 2900, deletedAt: null })
+
+  it('continues from the last completed day; missed days are not stacked', () => {
+    // Week of Nov 23: only day A done (Mon). Day B was missed; next is still B.
+    const r = weekReview(tpl, { id: 'p1', startedOn: '2026-11-02' }, [S('a', tpl.days[0]!.label, '2026-11-23')], AS_OF)
+    expect(r.nextDay.key).toBe('B')
+    expect(r.done).toBe(1)
+    expect(r.days.map((d) => d.status)).toEqual(['done', 'next', 'later'])
+    expect(r.message).toMatch(/aren’t doubled up/)
+    expect(r.sessions[0]).toMatchObject({ plannedMin: 48, actualMin: 48 })
+  })
+
+  it('block week and adherence history', () => {
+    const r = weekReview(tpl, { id: 'p1', startedOn: '2026-11-02' }, [S('a', tpl.days[0]!.label, '2026-11-09'), S('b', tpl.days[1]!.label, '2026-11-11'), S('c', tpl.days[2]!.label, '2026-11-13')], AS_OF)
+    expect(r.blockWeek).toBe(4)
+    expect(r.phase).toBe('review')
+    expect(r.adherence.find((w) => w.weekStart === '2026-11-09')).toMatchObject({ done: 3, target: 3 })
+    expect(r.nextDay.key).toBe('A')
+  })
+})

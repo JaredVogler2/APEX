@@ -128,10 +128,12 @@ category; individually deletable; included in exports (user-controlled), exclude
 `no-progression`/`max-load`/`rom-limit`), `maxLoadKg?`, `note?`, `startsOn`, `reviewOn?`,
 `active`. Clinician restrictions are entered by the user; APEX never diagnoses.
 
-### `programs`
-`name`, `templateId`, `version`, `parentId?` (previous version), `status` (`active`/
-`superseded`/`archived`/`draft`), `startedOn`, `blocks[]` (phase, weeks, day templates, slot
-specs, progression policies), `weekIndex`, `createdBy` (`user`/`planner`/`coach-proposal`).
+### `programs` (v5, stage 07)
+`templateId` (code-defined template: days, slot specs, schemes, progression policy), `name`,
+`daysPerWeek`, `minutesPerSession`, `startedOn` (week index and 4-week block phase derive from
+it), `status` (`active`/`superseded`/`archived`), `version`, `parentId?` (previous version),
+`createdBy` (`user`/`planner`/`coach-proposal`), `changeNote?`. Sessions started from a plan
+carry `programId`, the day label as `title` and `planEstimateSec` for planned-vs-actual.
 
 ### `interventions` (v4, stage 06)
 Plateau changes and planned deloads: `liftKey` (`bench`/`squat`/`deadlift`/`all`), `kind`
@@ -186,6 +188,7 @@ the vault after confirmation.
 - v2 → v3: `bodyComps` table; `profiles.heightCm = null` on existing profiles (same pure
   `upgradeProfileV3` used by the IndexedDB upgrade and by import of v1/v2 files).
 - v3 → v4 (stage 06): `interventions` table (additive).
+- v4 → v5 (stage 07): `programs` table (additive).
 
 Dexie `version(n).stores(...).upgrade(fn)`. Rules: never drop user data silently; each upgrade has a
 test that opens a frozen fixture of the previous version and verifies the result; import of an

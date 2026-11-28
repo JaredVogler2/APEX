@@ -18,6 +18,7 @@ import {
   sessionBundle,
   setActiveSlot,
   setSlotEquipment,
+  skipSlot,
   updateSlotPrescription,
   type LogSetInput,
 } from '../../data/repositories/sessions'
@@ -56,6 +57,9 @@ import { SessionMenu } from './SessionMenu'
 import { SetDetailsSheet } from './SetDetailsSheet'
 import { useWorkoutLock } from './useWorkoutLock'
 import { ResilienceExtras } from './ResilienceExtras'
+import { AdaptNotice } from './AdaptNotice'
+import { adaptSession, type Adjustment } from '../../domain/planner/adapt'
+import { estimateItem } from '../../domain/timing/timeModel'
 import { useResilience } from '../../app/useResilience'
 import { checkExercise, type SafetyConstraints } from '../../domain/resilience/safety'
 
@@ -298,6 +302,37 @@ export function SessionRunner({ id }: { id: string }) {
   const projected = elapsed + remaining
   const budgetSec = session.timeBudgetMin * 60
   const readOnly = lock.state !== 'held'
+
+  async function applyAdjustment(a: Adjustment) {
+    if (!activeSlot || !ex) return
+    try {
+      if (a.kind === 'stop-exercise') {
+        await skipSlot(ctx(), activeSlot.id, 'pain')
+        toast({ message: 'Exercise stopped. Logged with reason "pain".' })
+        return
+      }
+      if (a.kind === 'drop-slot') {
+        await skipSlot(ctx(), a.slotId, 'time')
+        toast({ message: 'Skipped to stay on time.' })
+        return
+      }
+      const inc = unitPref === 'lb' ? (ex.increments?.lb ?? 5) * 0.45359237 : (ex.increments?.kg ?? 2.5)
+      const done = sets.filter((x) => x.slotId === activeSlot.id && x.deletedAt === null).length
+      const next = activeSlot.prescription.map((p, i) => {
+        if (i < done || p.setType === 'warmup' || p.targetLoadKg === null) return p
+        if (a.kind === 'reduce-load') return { ...p, targetLoadKg: Math.max(0, Math.floor((p.targetLoadKg * (1 - a.pct / 100)) / inc + 1e-9) * inc) }
+        return p.setType === 'backoff' ? { ...p, targetLoadKg: p.targetLoadKg + a.kg } : p
+      })
+      await updateSlotPrescription(ctx(), activeSlot.id, next)
+      if (draft?.load != null && loading) {
+        const newLoad = a.kind === 'reduce-load' ? loading.roundDown(draft.load * (1 - a.pct / 100)) : draft.load + toUnit(a.kg, loading.unit)
+        setDraft({ ...draft, load: Math.max(0, newLoad) })
+      }
+      toast({ message: a.kind === 'reduce-load' ? 'Remaining sets lowered.' : 'Back-offs nudged up.', tone: 'good' })
+    } catch (e) {
+      toast({ message: e instanceof RepoError ? e.userMessage : 'Could not apply.', tone: 'bad' })
+    }
+  }
 
   async function doLog() {
     if (!activeSlot || !ex || !draft || !loading || !session) return
@@ -631,6 +666,33 @@ export function SessionRunner({ id }: { id: string }) {
         )}
 
         {ex && resilience ? <SafetyNotice ex={ex} constraints={resilience.constraints} onSwap={() => setSheet('swap')} /> : null}
+        {ex && activeSlot && resilience && !readOnly && progress && progress.logged > 0 ? (
+          <AdaptNotice
+            key={`${activeSlot.id}:${progress.logged}`}
+            adjustments={adaptSession({
+              role: activeSlot.role,
+              prescription: activeSlot.prescription,
+              logged: sets.filter((x) => x.slotId === activeSlot.id && x.deletedAt === null).map((x) => ({ setType: x.setType, reps: x.reps, loadKg: x.loadKg, rir: x.rir ?? (x.rpe !== null ? 10 - x.rpe : null), completed: x.completed, painScore: x.painScore })),
+              remaining: slots
+                .filter((x) => x.id !== activeSlot.id && x.status !== 'skipped' && x.status !== 'done')
+                .map((x) => {
+                  const e2 = getExercise(x.exerciseId)
+                  return {
+                    slotId: x.id,
+                    name: e2?.name ?? x.exerciseId,
+                    optional: x.role === 'accessory' || x.role === 'resilience',
+                    estSec: e2 ? estimateItem({ setupSec: e2.typical.setupSec, secPerRep: e2.typical.secPerRep, sets: x.prescription.map((p) => ({ reps: p.targetReps ?? e2.typical.repRange[0], durationSec: p.targetDurationSec, restSec: p.restSec, tempo: p.tempo })) }).total : 0,
+                  }
+                }),
+              elapsedSec: elapsed,
+              budgetSec,
+              remainingSec: remaining,
+              incrementKg: unitPref === 'lb' ? (ex.increments?.lb ?? 5) * 0.45359237 : (ex.increments?.kg ?? 2.5),
+              safety: checkExercise(ex, resilience.constraints).mode,
+            })}
+            onApply={(a) => applyAdjustment(a)}
+          />
+        ) : null}
         {ex && activeSlot ? <ResilienceExtras key={activeSlot.id} ex={ex} tempo={planned?.tempo ?? ex.resilience?.tempo ?? null} reps={planned?.targetReps ?? null} sessionId={session.id} /> : null}
 
         {showWarmupOffer && draft?.load && loading ? (

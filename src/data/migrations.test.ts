@@ -67,6 +67,7 @@ describe('schema migrations', () => {
     await db.open()
     expect(db.verno).toBe(CURRENT_SCHEMA_VERSION)
     expect(await db.interventions.count()).toBe(0)
+    expect(await db.programs.count()).toBe(0)
     const p = await db.profiles.get(PROFILE_ID)
     expect(p).toMatchObject({ heightCm: null, dotsCategory: 'male' })
     // The migrated record still validates on the next write.
@@ -84,6 +85,7 @@ describe('schema migrations', () => {
     expect(out.bodyComps).toEqual([])
     expect(out.profiles).toEqual([{ id: 'profile', unitSystem: 'kg', heightCm: null }])
     expect(out.interventions).toEqual([])
+    expect(out.programs).toEqual([])
     // A current file keeps its height.
     expect(migrateTables({ profiles: [{ id: 'profile', heightCm: 170 }] }, 3).profiles).toEqual([{ id: 'profile', heightCm: 170 }])
   })

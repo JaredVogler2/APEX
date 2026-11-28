@@ -16,6 +16,7 @@ import {
   BodyMetricSchema,
   BodyCompSchema,
   InterventionSchema,
+  ProgramSchema,
   CustomExerciseSchema,
   EquipmentSchema,
   ExercisePrefSchema,
@@ -59,6 +60,7 @@ export const TABLE_SCHEMAS: Record<DataTable, z.ZodType> = {
   templates: TemplateSchema,
   bodyComps: BodyCompSchema,
   interventions: InterventionSchema,
+  programs: ProgramSchema,
 }
 
 const PRIMARY_KEY: Partial<Record<DataTable, string>> = { settings: 'key' }
@@ -281,6 +283,8 @@ export function migrateTables(
   }
   // v3 → v4: interventions table added.
   if (fromVersion < 4 && !out.interventions) out.interventions = []
+  // v4 → v5: programs table added.
+  if (fromVersion < 5 && !out.programs) out.programs = []
   return out
 }
 

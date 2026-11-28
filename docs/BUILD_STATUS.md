@@ -14,7 +14,7 @@ ADR 0010), then `npm run verify` and `npm run e2e`.
 | 04 analytics | ✅ complete | e1RM (Epley/Brzycki/mean, configurable window, singles never inflated, RIR-adjusted shown separately); comparable series per session; Theil–Sen trends with minimum data + interval; forecast as hedged ranges only; goal status / 1,000 lb club (confirmed singles meeting saved standards, rolling vs same-day totals, estimates separate, planning targets that protect the bench goal); body-mass EWMA trend; DOTS (verified against OpenPowerlifting coefficients); weekly hard sets, muscle exposure proxy, intensity distribution, volume per comparable key, consistency streak; analytics Web Worker with revision-memoized client; Home dashboard (mockup-inspired), Progress, lift detail (actual vs estimate chart + table fallback, trend, forecast, best sets by reps), body weight screen, deterministic offline Coach insights; desktop sidebar layout. |
 | 05 resilience | ✅ complete | Tissue exposure proxy (each set counted once per tissue, weighted high 1 / moderate 0.6 / low 0.3, warm-ups ¼, unilateral sides ½; targeted conditioning reported as part of the total; measured vs estimated time under tension kept apart); rolling 7-day vs prior-28-day status (in usual range / building / sharp increase / lower than usual / gap 2+ weeks / no recent data — neutral labels); symptom check-ins (before/during/after/next-day/general, pain 0–10, quality, morning stiffness, 7 warning signs, note; local only; permanent delete); conservative safety gates (monitor / caution → hold loads / stop → pause area until a calm follow-up / urgent → pause all training and seek care; clinician-review prompt for persistent symptoms); clinician or self-set restrictions (avoid, no increases, max load, review dates); next-day check-in prompts; 5–8 min conditioning suggestions that skip constrained tissues and advanced work; Resilience view (original body map, area list with exposure bars, last exercise, gaps, suggestions, isometric timer, tempo guide, recent check-ins, restrictions); Home resilience card; runner integration (tempo boxes with optional sound/vibration pacing, one-tap symptom chips for conditioning work, cause-specific safety banners, safety-aware swap that only offers alternatives avoiding the flagged area and offers "skip it today" logged as pain); optional joint angle / ROM notes on sets. Typed `exposure` + `constraints` exposed via `useResilience()` for the planner and coach. |
 | 06 plateau | ✅ complete | Deterministic engine per comparable series (Theil–Sen + interval, MAD noise, week-to-week bests for multi-session weeks, recent vs baseline, same-load-more-reps, off-day detection, execution-change restart, planned and unplanned deload handling, symptom context, confidence/coverage, configurable thresholds); evidence-linked hypotheses (8 explanations with for/against/missing/safe check); ranked conservative interventions with safety filtering, past rejections and one active change per lift; schema v4 `interventions` (accept / not now / stop / outcome at review; planned deload weeks); Plateau check screen, status badges on Progress and lift detail; typed `DiagnosticContext` for the coach. |
-| 07 planner | ⏳ | |
+| 07 planner | ✅ complete | Pure deterministic planner: templates (novice linear / double progression, APEX 3- and 4-day top-set + back-off with bench 2–3×/week, advanced undulating), 4-week blocks with a review week, RIR-based progression (one increment or ≤ +5%, miss → −5%, holds), safety and equipment precedence (swap or skip, urgent pauses all), accepted plateau changes applied, conditioning ≤ 6 min, time fitting by the session time model with transparent trimming (tendon work outranks optional accessories; rests and warm-ups never cut; infeasible → shorter-session advice), deterministic ties. Versioned `programs` (schema v5). Plan screen: plan setup/change with version history, day and time choice (20/30/50/75/custom), "feeling run down", plan preview with loads, rationale, estimate breakdown, what was left out and why, warnings; weekly review (adherence, planned vs actual, missed days continue without stacking). Runner: in-session suggestions (pain → stop; miss/harder → −5%; easy top set → one increment; over time → skip optional) applied only on tap. |
 | 08 AI transport | ⏳ | |
 | 09 coach | ⏳ | |
 | 10 lab | ⏳ optional | |
@@ -33,6 +33,12 @@ ADR 0010), then `npm run verify` and `npm run e2e`.
   weakest areas, axe and contrast.
 
 ## Tests actually run
+### Stage 07 (2026-11-28)
+- `npx vitest run src/domain/planner src/data/repositories/programs.test.ts src/data/migrations.test.ts` — planner 27 tests (budgets 20/30/50/75 incl. infeasible 12 min, time-model equality, tendon-before-accessory trimming, unknown baseline, baseline rounding, no bench, symptoms/urgent, hold, low readiness, duplicates across all templates, determinism, linear/missed/cap progression, plateau variation/add-backoff, review week, adaptation, weekly review); programs versioning; v4→v5 migration.
+- Full run: `npm run verify` pass (31 files, 236 unit tests); `npx playwright test` 105 pass, 1 skipped by design.
+- `npx playwright test tests/e2e/plan.spec.ts` — 6 pass (new athlete without invented loads + plan setup/versioning; budgets trim and report; axe; start planned session → missed top set → apply −5%).
+- Visual review: plan screen at 50 and 20 min (light/dark).
+
 ### Stage 06 (2026-11-28)
 - `npm run verify` — pass; `npx vitest run` 29 files, 208 tests; adds `engine.test.ts` (13 synthetic-history scenarios), `report.test.ts` (hypotheses, ranking, safety, rejections/active, stable/insufficient guard, deterministic context), `interventions.test.ts` (one change per lift, rejection touches no training data, deloads), v3→v4 migration.
 - `npx playwright test` — 97 pass, 1 skipped by design; `plateau.spec.ts` 6 pass (new athlete: no guessing; seeded stalled bench: why/causes/evidence, not now → different first option, accept → active change → stop, planned deload → not judged, axe, 320 px; progress + lift detail status links).
@@ -77,7 +83,7 @@ isolation, custom SW, single-source CSP allowlist, gateway-preferred AI transpor
 pure deterministic domain, npm 11 lockfile.
 
 ## Feature flags
-_(none yet)_
+- `AVAILABLE_TRAIN_FEATURES.planner` = true (stage 07), `.resilience` = true (stage 05).
 
 ## Known limitations
 - Safari/WebKit not testable in this container (no Playwright WebKit); physical iPhone testing
@@ -88,4 +94,5 @@ _(none yet)_
   or prescribes rehab / return-to-sport timelines.
 
 ## Next tasks
-- Stage 07 planner (consume `useResilience()` constraints; enable `AVAILABLE_TRAIN_FEATURES.planner`), 08 transport, 09 coach, 10–11 flagged, 13 seamless AI + branding completion, 12 release validation.
+- Stage 08 secure AI transport (load the claude-api skill first): provider adapters, gateway-first, BYOK only where officially supported, session-memory vault + optional passphrase persistence, explicit consent and minimum context, budgets.
+- Then 09 coach, 10–11 flagged, 13 seamless AI + branding completion, 12 release validation.

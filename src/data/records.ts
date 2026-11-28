@@ -4,6 +4,7 @@ export type {
   BodyMetric,
   BodyComp,
   Intervention,
+  Program,
   CustomExercise,
   Equipment,
   ExercisePref,
