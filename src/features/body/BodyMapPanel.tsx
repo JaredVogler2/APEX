@@ -8,7 +8,7 @@ import { fromKg } from '../../domain/units/mass'
 import { cx } from '../../ui/cx'
 import { Icon } from '../../ui/Icon'
 import { Sheet } from '../../ui/Sheet'
-import type { Figure } from './anatomy'
+import type { Figure } from './atlas/artwork'
 import { BodyHeatMap, type BodyHeatMode } from './BodyHeatMap'
 
 const SWATCH: Record<BalanceTone, string> = {
@@ -140,7 +140,7 @@ export function BodyMapPanel({ defaultMode, modes = defaultMode === 'focus' ? ['
         ? ok
           ? `Average weekly sets over the last ${balance!.weeksUsed} full weeks. Primary muscles count 1 set and secondary muscles count ½.`
           : 'Log two or more weeks of training to see where your work lands.'
-        : 'Tendon and connective-tissue load in the last 7 days, relative to your busiest area.'
+        : 'Estimated tendon and connective-tissue load over the last 7 days, compared with your most-loaded area.'
 
   return (
     <section aria-label="Body heat map" className="space-y-3">
@@ -193,7 +193,7 @@ export function BodyMapPanel({ defaultMode, modes = defaultMode === 'focus' ? ['
             <div className="mt-3 space-y-1.5" data-testid="focus-legend">
               <div className="flex items-center gap-2 text-[12px] text-text-2">
                 <span>Less</span>
-                <span className="h-2.5 flex-1 rounded-full bg-gradient-to-r from-[var(--heat-1)] via-[var(--heat-2)] to-[var(--heat-3)] shadow-[inset_0_0_0_1px_var(--body-outline)]" aria-hidden />
+                <span className="h-2.5 flex-1 rounded-full bg-gradient-to-r from-[#d3e7fa] to-[#174fc5] shadow-[inset_0_0_0_1px_var(--body-outline)]" aria-hidden />
                 <span>More</span>
               </div>
               <p className="text-[12px] text-text-3">

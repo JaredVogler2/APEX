@@ -32,9 +32,8 @@ Two first-class themes: **Midnight** (dark) and **Daylight** (light); System fol
 | `--info` | `#4338ca` | `#a5b4fc` | estimates, neutral info |
 | `--body-panel` / `--body-base` / `--body-outline` | `#eef2f7` / `#cfd6df` / `#4a5568` | `#0f1824` / `#5a687e` / `#c3d0e2` | body heat map panel, silhouette, outline (outline ≥ 3:1 vs panel, page and body — e2e-checked) |
 | `--heat-green` / `-yellow` / `-red` | `#15803d` / `#e0a800` / `#dc2626` | `#34d399` / `#fbbf24` / `#f87171` | muscle balance (red is also hatched; legend + list carry the text) |
-| `--body-hair` | `#3b4250` | `#20262f` | female figure hair |
 | `--hm-0` → `--hm-4` | `#dbe7f7` → `#10308a` | `#3b4a63` → `#e0f2fe` | strength heat map ramp (deeper/brighter = more weekly sets) |
-| `--heat-1` → `-3` | `#93c5fd` → `#2563eb` → `#172554` | `#1d4ed8` → `#22d3ee` → `#f0f9ff` | tendon-focus heat ramp (darkens on light, glows on dark); `--heat-flag` dashed rings for symptom flags |
+| Tendon Focus palette | `#d3e7fa` → `#174fc5` | `#d3e7fa` → `#174fc5` | Relative load on the traced attachment paths. Dashed outlines use `--heat-flag` to show symptoms. |
 
 Type: system UI stack (no web fonts); italic heavy wordmark; numerals in tabular figures.
 Radius 12/16/20/24 px; spacing on a 4 px grid; motion 120–220 ms, off under reduced motion.

@@ -41,6 +41,9 @@ test.describe('resilience', () => {
     await expect(page.getByRole('alert').getByText('Stop loading the elbow')).toBeVisible()
     await expect(page.getByText('Elbow · 0/10')).toBeVisible()
     await expect(page.getByText(/warning signs noted/)).toBeVisible()
+    const flagged = page.getByTestId('body-figure').locator('[data-tendon="elbow"][data-flagged="true"]')
+    await expect(flagged.locator('path[stroke-dasharray]')).toHaveCount(4)
+
 
     // The runner flags bench (heavy triceps-tendon load) but not squat.
     await startLift(page, 'Bench', 'Bench press')

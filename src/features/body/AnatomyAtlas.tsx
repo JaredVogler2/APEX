@@ -1,10 +1,8 @@
 import { useId } from 'react'
 import type { BalanceTone, BodyRegionId } from '../../domain/body/muscleBalance'
-import type { Figure } from './anatomy'
+import { FIGURE_ARTWORK, type Figure } from './atlas/artwork'
 import maleRegions from './atlas/male.json'
 import femaleRegions from './atlas/female.json'
-import maleArtwork from './atlas/male.webp'
-import femaleArtwork from './atlas/female.webp'
 
 interface Shape {
   id: string
@@ -28,8 +26,8 @@ interface AnatomyAtlasProps {
 }
 
 const ATLAS = {
-  male: { ...maleRegions, image: maleArtwork },
-  female: { ...femaleRegions, image: femaleArtwork },
+  male: maleRegions,
+  female: femaleRegions,
 }
 
 function cropFor(shapes: Shape[]) {
@@ -78,7 +76,7 @@ export function AnatomyAtlas({
           <path d="M0 0V5" stroke="white" strokeOpacity="0.35" strokeWidth="1.2" />
         </pattern>
       </defs>
-      <image href={atlas.image} width="640" height="640" />
+      <image href={FIGURE_ARTWORK[figure]} width="640" height="640" />
       {shapes.map((shape, index) => {
         const region = shape.id as BodyRegionId
         const { fill, tone } = colorFor(region)

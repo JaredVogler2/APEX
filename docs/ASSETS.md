@@ -139,8 +139,9 @@ strip) with neutral lighting, a plain background, and the working side visible.
 - `AnatomyAtlas.tsx` tints the shaded art with live Muscle Balance or Strength Heat Map values,
   adds a pattern to weak spots and crops the ranked-area thumbnails from the same plate. Keep
   `data-region` IDs aligned with `BODY_REGIONS` in `src/domain/body/muscleBalance.ts`.
-- The separate tendon-focus view uses the original vector silhouette and tendon coordinates in
-  `src/features/body/anatomy.ts`. The atlas and tendon view share the figure choice.
+- Tendon Focus reuses the shaded plates. Its attachment paths are aligned independently for each
+  figure in `src/features/body/atlas/tendons.ts`. The blue shading represents relative area load
+  from training logs, and a dashed outline marks a symptom flag.
 - The illustrations orient training regions. The underlying data comes from recorded sets.
 
 ### Exercise muscle map
