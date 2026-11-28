@@ -94,7 +94,7 @@ Status legend: ✅ implemented + tested · 🟡 partial (see note) · ⏳ planne
 | S11.3 | 11 | Optional screen wake lock with graceful fallback; no keep-awake guarantee | `useWakeLock` (only while a workout is open, re-acquired on return, silent fallback), Display & timer switch disabled with a reason when unsupported; `input.spec.ts` (requested only in a workout when on; unsupported explained) | ✅ |
 | S11.4 | 11 | QR/NFC equipment links | Not built: flag `equipmentTags` reserved and hidden (no non-functional buttons). | ⏳ not implemented |
 | S11.5 | 11 | On-device video technique analysis | Not built: pose models could not be validated here; flag `videoAnnotation` reserved and hidden. No media is captured or uploaded anywhere. | ⏳ not implemented |
-| S12.1 | 12 | Clean install, all gates, offline, privacy, security review, docs | final report | ⏳ |
+| S12.1 | 12 | Clean install, all gates, offline, privacy, security review, docs | BUILD_STATUS "Stage 12 release report"; `release.spec.ts` (attribution, full-tour network capture, SW cache inspection); `perf.test.ts`; README rewrite (dev, tests, PWA install, backup, AI modes, deployment, release checklist) | ✅ automated gates; ❌ WebKit / physical iPhone / live provider not tested |
 
 ## Stage 13 (core, executed before 12)
 | ID | Requirement | Status |

@@ -10,7 +10,7 @@ import { addBodyComp, addBodyMass } from './repositories/body'
 import { RepoError } from './errors'
 import { seedDemoTraining } from './demoTraining'
 
-export async function seedDemo(db: ApexDB, now = Date.now()): Promise<void> {
+export async function seedDemo(db: ApexDB, now = Date.now(), weeks = 10): Promise<void> {
   if (db.mode !== 'demo')
     throw new RepoError('state', 'Demo data can only be created in demo mode.')
   if (await getProfile(db)) return
@@ -37,10 +37,15 @@ export async function seedDemo(db: ApexDB, now = Date.now()): Promise<void> {
       const bf = Math.round((17.4 - (56 - d) * 0.035 + (rand() - 0.5) * 0.6) * 10) / 10
       await addBodyComp(
         { ...ctx, clock: { now: () => at, timeZone: ctx.clock.timeZone } },
-        { bodyFatPct: bf, method: 'bia-scale', weight: null, muscle: { value: Math.round((95.5 + (56 - d) * 0.02) * 10) / 10, unit: 'lb' } },
+        {
+          bodyFatPct: bf,
+          method: 'bia-scale',
+          weight: null,
+          muscle: { value: Math.round((95.5 + (56 - d) * 0.02) * 10) / 10, unit: 'lb' },
+        },
       )
     }
-    await seedDemoTraining(db, now)
+    await seedDemoTraining(db, now, weeks)
     await completeOnboarding(ctx, {
       unitSystem: 'lb',
       goalPreset: 'apex',

@@ -20,7 +20,7 @@ ADR 0010), then `npm run verify` and `npm run e2e`.
 | 13 AI experience + brand | ✅ complete (core) | Executed before the optional, flag-gated 10–11 (it is core to release). Ask APEX on Home (inside "For you"), Train, Plan, the workout header, Progress, lift detail, Resilience and session review: two taps to an answer, no typing; bottom sheet on phones, side panel on desktop; the screen and any running workout stay mounted (timer, unsaved entries, scroll), focus returns; panel + coach engine lazy-loaded (startup bundle unchanged). 10 new intents (why today, explain load, technique cues, substitute, what to cut, trends, forecast, conditioning review, safety check, compare plans) + 3 in-workout tools (active session, exercise info, safe substitutes), each with an on-device answer; actions filtered by what local data supports. Proactive local suggestions on Home (safety, check-in, plateau/regression → Investigate, tendon spike/gap, post-session review, review week, goal reached) with snooze/dismiss, state-keyed invalidation and safety that cannot be hidden; nothing is sent without a tap. Optional model per LIVE/ANALYST/STRATEGIST tier (default: main model everywhere; one-tap "Use suggested: Haiku · Sonnet · Opus"). Settings setup checklist with real state. Brand: ADR 0011 (stage 04). ADR 0015. |
 | 10 lab | ✅ complete (behind flag `lab`, off by default) | Strength lab (ADR 0016): N-of-1 experiments (schema v7) from safe single-variable templates or the plateau check's top option; Start makes at most one plan change in the same transaction (revert / adjust / stop undo it, keep leaves it); pause excludes days and moves the review; live baseline-vs-follow-up analysis on comparable sets (trend projected only when reliable, robust noise, interval vs smallest worthwhile change, no p-values, confounder and regression-to-the-mean cautions, never causal); exploratory transfer associations (lagged rank correlation of support-exercise volume with main-lift change, sparse/chance/shared-fatigue caveats, testable next step); deterministic plan A/B comparison (time fit, workload, tendon minutes, trimming; no gain forecasts); Settings → Labs; Progress card + sidebar item; Home "ready for review" suggestion when due; coach read-only `get_experiments` + "How are my experiments going?" (on-device answer). |
 | 11 advanced interaction | 🟡 partial (behind flags, off by default) | Built: typed / spoken set entry (pure parser for “bench 245 for five, one left”, gym shorthand, units, RIR/RPE, side, set type, holds; preview with assumptions and questions; logs only on confirm through the normal idempotent path; voice only where the browser has speech recognition, after a disclosure that its speech service may process audio remotely; push-to-talk once; denial handled; typed fallback everywhere); body-weight import from a chosen CSV or Apple Health export (streamed, validated, ambiguous dates refused, de-duplicated, previewed, one audited transaction); screen wake lock during workouts (best effort, disabled with a reason when unsupported). Not built (flags reserved and hidden, no non-functional buttons): QR/NFC equipment tags, on-device video technique analysis. |
-| 12 release validation | ⏳ | |
+| 12 release validation | ✅ automated gates pass — core release candidate, not declared production-ready | See "Stage 12 release report" below: clean install from the lockfile, all CI-equivalent gates, full-tour network capture, service-worker cache inspection, brand gates, long-history performance, README/deployment docs. Outstanding before calling it production-ready: a physical iPhone/Safari pass (not testable here) and, if AI is offered, one live provider check with an authorized key. Not deployed (not authorized). |
 
 ## Creator-requested additions (2026-11-28)
 - **FFMI calculator + tracker** (schema v3 `bodyComps`, profile `heightCm`): Body screen tabs Weight /
@@ -38,6 +38,38 @@ ADR 0010), then `npm run verify` and `npm run e2e`.
   screens only) and `exercise-<id>` (86 exercises). `docs/ASSETS.md` lists every slot with size,
   format and alt text, plus the contracts for the brand mark, PWA icons, heat-map figures (region
   IDs), exercise muscle map and icons. e2e: `assets.spec.ts`.
+
+## Stage 12 release report (2026-11-28)
+| Gate | Result | Evidence |
+| --- | --- | --- |
+| Clean install from lockfile | ✅ | `rm -rf node_modules && npx -y npm@11.6.2 ci` → 353 packages, 0 vulnerabilities; then `npm run verify` |
+| Lint (0 warnings), strict typecheck | ✅ | `eslint .`, `tsc -b` (app, service worker, node configs) |
+| Unit / integration / property tests | ✅ | `npm run verify`: 47 files, 411 tests (incl. hand-calculated goldens: Epley/Brzycki e1RM, plates per side, warm-up ramps, DOTS vs OpenPowerlifting coefficients, body-trend EWMA, tissue exposure 6.8-unit; fast-check properties) |
+| Production static build + header check | ✅ | `vite build`; `vercel.json` headers verified against `deploy/csp.json` |
+| Secret scan | ✅ | 444 tracked/untracked files |
+| Dependency audit | ✅ | `npm audit` production and dev: 0 vulnerabilities; unused `jsdom`, `@testing-library/dom`, `@testing-library/react` removed |
+| Playwright, mobile (Pixel 7) + desktop Chromium | ✅ | 177 passed, 1 skipped by design (a desktop-only sidebar check in the mobile project) |
+| Offline | ✅ | full workout offline incl. reload mid-session; offline onboarding via the service worker; offline AI → on-device answers |
+| Privacy / network capture | ✅ | `release.spec.ts` full tour of 24 screens + a workout + an in-place coach answer: only same-origin GETs, no request bodies, no query strings, no third parties; AI specs: the key and data go only to the chosen provider, nothing on launch, set completion or suggestions |
+| Service-worker cache inspection | ✅ | only same-origin static files (hashed scripts, shell, icons, manifest); no training data or API responses |
+| Creator attribution | ✅ | exact `jaredvogler.com` on welcome, Settings, About, desktop footer, manifest and meta; link opens only on click (new tab, `noopener noreferrer`, no referrer); zero automatic requests to the domain |
+| Long history | ✅ | two years of synthetic training (3,953 sets, 312 sessions): dashboard analytics in 65 ms (`perf.test.ts`, bound 4 s) |
+| Responsive 320–430 px, keyboard, screen reader, contrast | ✅ | 320 px checks with the CI-width font on all main screens; axe (WCAG 2.2 AA serious/critical) on main screens light + dark; keyboard-only logging |
+| CI | ✅ | latest completed run (11b2104) green; earlier red runs explained above |
+| Safari / WebKit | ❌ not tested | no WebKit in this container |
+| Physical iPhone (PWA install, workout) | ❌ not tested | needs a device |
+| Live AI provider | ❌ not tested | no authorized key; every provider response in tests is intercepted or mocked |
+| Deployment | not executed | not authorized; steps in README |
+
+**Security review.** Checked: dependency and secret scanning; no HTML-injection sinks (`dangerouslySetInnerHTML`, `innerHTML`, `eval`) in source; malicious import files (forbidden keys, checksum tamper, invalid records roll back, CSV formula injection, hostile XML scanned by attribute regex without entity expansion); prompt injection through notes and tool output delivered as tagged data, proposals still need the athlete; malformed and truncated streams; stale proposals refused; API key never in storage, caches, exports or logs; encrypted vault wrong-passphrase/tamper; CSP blocks inline script and unknown origins; redirects refused at the AI boundary; custom origins only via the deployment allowlist; delete-all removes both databases. No personal data, credentials or real training logs in the repository. Residual risks (not eliminated): XSS or a malicious extension while the vault is unlocked; provider/gateway retention; browser storage eviction (backups mitigate); speech-service processing when voice is used.
+
+**Strength analytics review.** Actual lifts and estimates are stored and displayed separately (goal totals count confirmed singles meeting the saved standard only); comparable series never mix standards or equipment; trends report ranges and minimum-data guards; plateau and experiment analyses refuse to conclude on sparse data; planner time estimates include warm-ups, setup, rests and transitions and trim lower priorities rather than rests. Fixed during validation: a variation plan change that crowded out tendon work.
+
+**UX review.** Screenshots inspected on every stage (`docs/screenshots/`: mobile home, workout, Ask APEX answer, lift detail, desktop home). Issues found and fixed in this pass: Plan screen overflow at 320 px with wide fonts, Home overflow with data, verbose checklist names, “Uncertain” label on a safety cue, wording leaks in on-device answers, a planner bug, Settings missing Equipment/Restrictions.
+
+**Supported.** Browsers: Chromium-based browsers on desktop and Android (tested); Safari/iOS and Firefox expected to work but untested here. AI modes: own gateway (Anthropic Messages, scoped token), direct to Anthropic (browser header, explicit acknowledgement), OpenAI-compatible gateway, model on this computer. Manual setup: none for core training; for AI, a gateway or key, and the gateway origin in `deploy/csp.json` before deploying.
+
+**Verdict.** Core release candidate: every automated gate in this container and in CI passes. Not called production-ready until the physical iPhone/Safari check is done and, if AI is offered, a live provider check is run with the creator's authorization.
 
 ## Tests actually run
 ### Stage 11 (2026-11-28)
@@ -173,11 +205,11 @@ gateway-preferred AI transport, SVG charts, pure deterministic domain, npm 11 lo
   references only.
 
 ## Next tasks
-- Stage 12 release validation (clean install, all gates, offline, privacy and network capture
-  incl. the jaredvogler.com link-only check, security review, docs).
-- Later, optional: QR/NFC equipment tags; on-device video technique analysis (needs locally hosted
-  pose models and validation).
-- Possible startup-size win for stage 12: zod's JSON-schema processors (≈20 kB gzip) load at
-  startup today (they did before stage 13 too).
-- Optional with authorization: live provider verification and a small model eval over the 8
-  intents (schema validity, verified-citation rate, proposal validity, latency, cost).
+- Physical iPhone (Safari + installed PWA) pass of onboarding, a full workout, offline, backup/restore.
+- With the creator's authorization: one live provider check per offered AI mode, and a small eval
+  over the coach intents (schema validity, verified-citation rate, proposal validity, latency, cost);
+  then decide the per-tier model defaults.
+- Optional features: QR/NFC equipment tags; on-device video technique analysis (locally hosted pose
+  models, validation first).
+- Housekeeping: one-time repository-wide Prettier normalization (not enforced in CI today); startup
+  size — zod's JSON-schema processors (~20 kB gzip) load at startup.

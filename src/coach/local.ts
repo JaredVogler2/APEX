@@ -381,9 +381,10 @@ export async function localAnswer(call: IntentCall, env: CoachEnv): Promise<Loca
             ...(info.cues as string[])
               .slice(0, 3)
               .map((c): Point => ({ type: 'recommendation', text: c, evidence: [ref] })),
+            // A caution is safety advice, not uncertainty.
             ...(info.cautions as string[])
               .slice(0, 1)
-              .map((c): Point => ({ type: 'uncertainty', text: c, evidence: [ref] })),
+              .map((c): Point => ({ type: 'recommendation', text: `Safety: ${c}`, evidence: [ref] })),
           ],
         })
       const active = await read('get_active_session')
