@@ -6,7 +6,7 @@ import { mulberry32 } from '../domain/ids/ids'
 import { ctxFor } from './repo'
 import type { ApexDB } from './db'
 import { COMPETITION_STANDARDS, completeOnboarding, getProfile } from './repositories/profile'
-import { addBodyMass } from './repositories/body'
+import { addBodyComp, addBodyMass } from './repositories/body'
 import { RepoError } from './errors'
 import { seedDemoTraining } from './demoTraining'
 
@@ -31,6 +31,15 @@ export async function seedDemo(db: ApexDB, now = Date.now()): Promise<void> {
         { entered: { value, unit: 'lb' }, context: 'morning' },
       )
     }
+    // Example body-composition readings every two weeks (fabricated, demo only).
+    for (let d = 56; d >= 0; d -= 14) {
+      const at = now - d * 86_400_000 - 7 * 3_600_000 + 60_000
+      const bf = Math.round((17.4 - (56 - d) * 0.035 + (rand() - 0.5) * 0.6) * 10) / 10
+      await addBodyComp(
+        { ...ctx, clock: { now: () => at, timeZone: ctx.clock.timeZone } },
+        { bodyFatPct: bf, method: 'bia-scale', weight: null, muscle: { value: Math.round((95.5 + (56 - d) * 0.02) * 10) / 10, unit: 'lb' } },
+      )
+    }
     await seedDemoTraining(db, now)
     await completeOnboarding(ctx, {
       unitSystem: 'lb',
@@ -42,6 +51,7 @@ export async function seedDemo(db: ApexDB, now = Date.now()): Promise<void> {
       trainingDaysPerWeek: 3,
       sessionMinutes: 50,
       dotsCategory: null,
+      heightCm: 180.34,
       standards: COMPETITION_STANDARDS,
       baselines: [
         {

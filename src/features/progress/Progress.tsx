@@ -91,7 +91,7 @@ export function Progress() {
             <Link to={{ name: 'body' }} className="card flex items-center gap-3 p-4">
               <Icon name="scale" size={22} className="text-accent-ink" />
               <div className="min-w-0 flex-1">
-                <p className="font-semibold">Body weight</p>
+                <p className="font-semibold">Body weight, composition &amp; FFMI</p>
                 <p className="num text-[13px] text-text-2">
                   {dash.body.currentKg !== null
                     ? `${fmt(dash.body.currentKg, unit, 1)} ${unit} ${dash.body.enoughData ? 'trend' : 'latest'}`

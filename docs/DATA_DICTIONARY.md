@@ -41,8 +41,9 @@ rounding drift. Comparisons use an epsilon of 1e-6 kg. Display converts with `1 
 ### `profiles` (one active profile)
 `displayName?` (optional, never required), `unitSystem` (`lb`/`kg`), `experience`
 (`new`/`novice`/`intermediate`/`advanced`/`unknown`), `trainingDaysPerWeek?`, `preferredDays?`
-(0–6), `sessionMinutes` (default 50), `dotsCategory?` (`male`/`female`; optional, only for the DOTS
-coefficient set), `liftStandards` (bench pause `paused`/`touch-and-go`, squat depth
+(0–6), `sessionMinutes` (default 50), `dotsCategory?` (`male`/`female`; optional reference
+category: DOTS coefficient set and FFMI reference points), `heightCm` (v3; null until entered; FFMI
+only), `liftStandards` (bench pause `paused`/`touch-and-go`, squat depth
 `competition`/`parallel`/`unspecified`, deadlift style `conventional`/`sumo`/`either`, gear
 `raw`/`wraps`/`equipped`, deadlift straps allowed), `limitationsNote?`, `onboardingCompletedAt?`.
 
@@ -101,6 +102,14 @@ log with the same `opId` returns the existing set), `order`, `setType` (`warmup`
 ### `bodyMetrics`
 `kind` (`body-mass`), `valueKg`, `entered`, `measuredAt`, `tz`, `localDate`, `context?`
 (`morning`/`evening`/`post-workout`/`other`), `note?`.
+
+### `bodyComps` (v3)
+Body-composition readings: `measuredAt`, `tz`, `localDate`, `bodyFatPct` (3–60), `method`
+(`dexa`/`bia-scale`/`bia-device`/`calipers`/`tape`/`bod-pod`/`visual`/`other`), `weightKg?` +
+`weightEntered?` (weight at the reading; if absent the nearest weigh-in within 3 days is used, never
+interpolated), `muscleMassKg?` + `muscleEntered?` (skeletal muscle mass reported by a scan/scale —
+distinct from lean mass), `note?`, soft delete. Derived (never stored): fat mass, lean (fat-free)
+mass, FFMI and normalized FFMI.
 
 ### `readiness`
 `at`, `sessionId?`, `sleepHours?`, `sleepQuality?` (1–5), `energy?`, `soreness?`, `stress?`
@@ -165,6 +174,10 @@ Audit events are kept for 1 year by default. "Delete all data" removes both data
 the vault after confirmation.
 
 ## Migrations
+- v1 → v2 (stage 03): `templates` table (additive).
+- v2 → v3: `bodyComps` table; `profiles.heightCm = null` on existing profiles (same pure
+  `upgradeProfileV3` used by the IndexedDB upgrade and by import of v1/v2 files).
+
 Dexie `version(n).stores(...).upgrade(fn)`. Rules: never drop user data silently; each upgrade has a
 test that opens a frozen fixture of the previous version and verifies the result; import of an
 older export runs the same pure migration functions before validation.

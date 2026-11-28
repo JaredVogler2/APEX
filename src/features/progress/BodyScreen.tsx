@@ -15,12 +15,67 @@ import { dayNumber, formatLocalDate, fromDayNumber } from '../../domain/time/tim
 import { formatMass, fromKg, type MassUnit } from '../../domain/units/mass'
 import { Button, IconButton } from '../../ui/Button'
 import { LineChart } from '../../ui/charts'
-import { Card, Chip, EmptyState, SectionTitle } from '../../ui/primitives'
+import { Card, Chip, EmptyState, SectionTitle, Segmented } from '../../ui/primitives'
 import { Stepper } from '../../ui/Stepper'
 import { useToast } from '../../ui/Toast'
 import { BackButton } from '../settings/SettingsPage'
+import { CompositionPanel } from '../body/CompositionPanel'
+import { FfmiCalculator } from '../body/FfmiCalculator'
+
+type BodyTab = 'weight' | 'composition' | 'ffmi'
+const TABS: readonly BodyTab[] = ['weight', 'composition', 'ffmi']
 
 export function BodyScreen() {
+  const profile = useProfile()
+  const { db } = useDb()
+  const unit: MassUnit = profile?.unitSystem ?? 'lb'
+  const [tab, setTab] = useState<BodyTab>(() => {
+    const q = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('tab')
+    return (TABS as readonly string[]).includes(q ?? '') ? (q as BodyTab) : 'weight'
+  })
+  const lastWeight = useLiveQuery(async () => (await listBodyMass(db)).at(-1) ?? null, [db])
+  const lastComp = useLiveQuery(async () => (await db.bodyComps.orderBy('measuredAt').toArray()).filter((c) => c.deletedAt === null).at(-1) ?? null, [db])
+  return (
+    <div className="mx-auto max-w-3xl px-4 pb-12">
+      <header className="safe-top pt-4">
+        <BackButton label="Progress" onClick={() => back({ name: 'progress' })} />
+        <h1 className="text-[28px] font-bold leading-tight">Body</h1>
+        <p className="text-[14px] text-text-2">Weight trend, body composition and FFMI. Everything stays on this device.</p>
+      </header>
+      <div className="mt-4">
+        <Segmented
+          label="Body section"
+          value={tab}
+          onChange={(t) => {
+            setTab(t)
+            try {
+              const url = new URL(window.location.href)
+              if (t === 'weight') url.searchParams.delete('tab')
+              else url.searchParams.set('tab', t)
+              window.history.replaceState(window.history.state, '', url)
+            } catch {
+              /* non-essential */
+            }
+          }}
+          options={[
+            { value: 'weight', label: 'Weight' },
+            { value: 'composition', label: 'Composition' },
+            { value: 'ffmi', label: 'Calculator' },
+          ]}
+        />
+      </div>
+      <div className="mt-4">
+        {tab === 'weight' ? <WeightPanel /> : null}
+        {tab === 'composition' && profile ? <CompositionPanel profile={profile} unit={unit} onOpenCalculator={() => setTab('ffmi')} /> : null}
+        {tab === 'ffmi' && profile && lastWeight !== undefined && lastComp !== undefined ? (
+          <FfmiCalculator unit={unit} heightCm={profile.heightCm} latestWeightKg={lastWeight?.valueKg ?? null} latestBodyFat={lastComp?.bodyFatPct ?? null} sex={profile.dotsCategory} />
+        ) : null}
+      </div>
+    </div>
+  )
+}
+
+function WeightPanel() {
   const { db, ctx } = useDb()
   const profile = useProfile()
   const toast = useToast()
@@ -52,16 +107,11 @@ export function BodyScreen() {
   }
 
   return (
-    <div className="mx-auto max-w-3xl px-4 pb-12">
-      <header className="safe-top pt-4">
-        <BackButton label="Progress" onClick={() => back({ name: 'progress' })} />
-        <h1 className="text-[28px] font-bold leading-tight">Body weight</h1>
-        <p className="text-[14px] text-text-2">
-          The trend smooths daily water and food swings; it moves slowly on purpose.
-        </p>
-      </header>
-
-      <Card className="mt-4 space-y-3">
+    <div>
+      <p className="text-[14px] text-text-2">
+        The trend smooths daily water and food swings; it moves slowly on purpose.
+      </p>
+      <Card className="mt-3 space-y-3">
         <Stepper
           value={shown}
           onChange={setValue}

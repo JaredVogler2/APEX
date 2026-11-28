@@ -2,6 +2,7 @@ export type {
   AuditEvent,
   Baseline,
   BodyMetric,
+  BodyComp,
   CustomExercise,
   Equipment,
   ExercisePref,

@@ -81,3 +81,11 @@ Status legend: ✅ implemented + tested · 🟡 partial (see note) · ⏳ planne
 | S13.3 | Contextual one-tap AI actions ≤ 2 taps on every major screen, no typing, never obstruct workout controls | ⏳ (after stage 09) |
 | S13.4 | Intent registry, consent at tool egress, reasoning modes/tiers, budget reservations, proactive local suggestions | ⏳ |
 | S13.5 | AI connection wizard, locked/offline/failed recovery | ⏳ |
+
+## User-requested additions
+| ID | Source | Requirement | Verification | Status |
+| --- | --- | --- | --- | --- |
+| U1 | Creator, 2026-11-28 | FFMI calculator with imperial height (ft/in) and weight (lb); metric for kg users | `composition.test.ts` goldens; `body.spec.ts` calculator flow | ✅ |
+| U2 | Creator, 2026-11-28 | FFMI tracker with fat and muscle graphs | `bodyComps` (schema v3 + migration tests); Composition tab charts (FFMI, body fat % / fat mass, lean / skeletal muscle); `body.spec.ts` | ✅ |
+| U3 | Creator, 2026-11-28 | Body visualization as heat maps: tendon focus areas and red/yellow/green muscle balance / weak spots, clearly visible on dark and light backgrounds | see heat-map rows below | ⏳ |
+

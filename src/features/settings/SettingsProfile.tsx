@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useDb, useProfile } from '../../app/db-context'
 import { updateProfile } from '../../data/repositories/profile'
 import type { Profile } from '../../data/records'
@@ -6,12 +6,18 @@ import { RepoError } from '../../data/errors'
 import { Card, Chip, Field, SectionTitle, Segmented, TextArea, Toggle } from '../../ui/primitives'
 import { useToast } from '../../ui/Toast'
 import { SettingsPage } from './SettingsPage'
+import { HeightField } from '../body/HeightField'
 
 export function SettingsProfile() {
   const profile = useProfile()
   const { ctx } = useDb()
   const toast = useToast()
   const [note, setNote] = useState<string | null>(null)
+  // Height saves after a short pause in typing, so partial entries (6′ before 6′1″) aren't stored.
+  const heightTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => () => {
+    if (heightTimer.current) clearTimeout(heightTimer.current)
+  }, [])
   if (!profile)
     return (
       <SettingsPage title="Profile & standards">
@@ -45,6 +51,19 @@ export function SettingsProfile() {
         <p className="mt-2 text-[13px] text-text-2">
           Changing units only changes display. Records keep their exact original values.
         </p>
+      </Card>
+      <SectionTitle>Body (optional)</SectionTitle>
+      <Card>
+        <HeightField
+          valueCm={profile.heightCm}
+          system={profile.unitSystem === 'lb' ? 'imperial' : 'metric'}
+          onChange={(cm) => {
+            if (heightTimer.current) clearTimeout(heightTimer.current)
+            if (cm === null || (profile.heightCm !== null && Math.abs(cm - profile.heightCm) <= 0.2)) return
+            heightTimer.current = setTimeout(() => void save({ heightCm: Math.round(cm * 10) / 10 }), 600)
+          }}
+        />
+        <p className="mt-2 text-[13px] text-text-2">Used for FFMI (fat-free mass index). Kept on this device.</p>
       </Card>
       <SectionTitle>Training</SectionTitle>
       <Card className="space-y-4">
@@ -164,10 +183,10 @@ export function SettingsProfile() {
           Standards are saved on every set you log, so changing them later never relabels old lifts.
         </p>
       </Card>
-      <SectionTitle>Scoring (optional)</SectionTitle>
+      <SectionTitle>Reference category (optional)</SectionTitle>
       <Card>
         <Segmented
-          label="DOTS coefficient set"
+          label="Reference category"
           value={profile.dotsCategory ?? 'none'}
           onChange={(v) => void save({ dotsCategory: v === 'none' ? null : v })}
           options={[
@@ -177,8 +196,8 @@ export function SettingsProfile() {
           ]}
         />
         <p className="mt-2 text-[13px] text-text-2">
-          DOTS compares totals across body weights using separate published coefficient sets. Only
-          used if you turn it on.
+          Chooses the published DOTS coefficients (totals across body weights) and the FFMI
+          reference points. Only used if you set it.
         </p>
       </Card>
       <SectionTitle>Limitations (optional)</SectionTitle>

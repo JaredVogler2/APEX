@@ -77,6 +77,8 @@ export const ProfileSchema = z.object({
   preferredDays: z.array(z.number().int().min(0).max(6)).max(7),
   sessionMinutes: z.number().int().min(10).max(180),
   dotsCategory: z.enum(['male', 'female']).nullable(),
+  /** Standing height (cm), used for FFMI. Null until the athlete enters it (v3). */
+  heightCm: z.number().min(120).max(230).nullable(),
   liftStandards: LiftStandardsSchema,
   limitationsNote: LongText.optional(),
   onboardingCompletedAt: EpochSchema.nullable(),
@@ -379,6 +381,23 @@ export const BodyMetricSchema = z.object({
   note: ShortText.optional(),
 })
 export type BodyMetric = z.infer<typeof BodyMetricSchema>
+
+/** A body-composition measurement (v3). Weight is optional; FFMI uses the nearest weigh-in if absent. */
+export const BodyCompSchema = z.object({
+  ...meta,
+  ...soft,
+  ...eventTime,
+  measuredAt: EpochSchema,
+  bodyFatPct: z.number().min(3).max(60),
+  method: z.enum(['dexa', 'bia-scale', 'bia-device', 'calipers', 'tape', 'bod-pod', 'visual', 'other']),
+  weightKg: z.number().min(30).max(300).nullable(),
+  weightEntered: EnteredMassSchema.nullable(),
+  /** Skeletal muscle mass reported by a scan or scale, if any. Not the same as lean mass. */
+  muscleMassKg: z.number().min(5).max(150).nullable(),
+  muscleEntered: EnteredMassSchema.nullable(),
+  note: ShortText.optional(),
+})
+export type BodyComp = z.infer<typeof BodyCompSchema>
 
 const Scale5 = z.number().int().min(1).max(5).nullable()
 export const ReadinessSchema = z.object({

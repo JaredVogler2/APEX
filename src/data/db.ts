@@ -25,6 +25,7 @@ import type {
   Slot,
   Symptom,
   Template,
+  BodyComp,
 } from './records'
 
 export type DbMode = 'real' | 'demo'
@@ -52,7 +53,15 @@ export const SCHEMA_V1 = {
 /** v2 (stage 03): saved workout templates. Additive; no data transformation needed. */
 export const SCHEMA_V2 = { ...SCHEMA_V1, templates: 'id, name' } as const
 
-export const CURRENT_SCHEMA_VERSION = 2
+/** v3: body-composition entries; profiles gain `heightCm` (null until entered). */
+export const SCHEMA_V3 = { ...SCHEMA_V2, bodyComps: 'id, measuredAt, localDate' } as const
+
+export const CURRENT_SCHEMA_VERSION = 3
+
+/** v2 → v3 data change, shared by the IndexedDB upgrade and file import. */
+export function upgradeProfileV3<T extends Record<string, unknown>>(p: T): T & { heightCm: number | null } {
+  return 'heightCm' in p && (typeof p.heightCm === 'number' || p.heightCm === null) ? (p as T & { heightCm: number | null }) : { ...p, heightCm: null }
+}
 
 export class ApexDB extends Dexie {
   profiles!: EntityTable<Profile, 'id'>
@@ -71,6 +80,7 @@ export class ApexDB extends Dexie {
   auditEvents!: EntityTable<AuditEvent, 'id'>
   settings!: Table<Setting, string>
   templates!: EntityTable<Template, 'id'>
+  bodyComps!: EntityTable<BodyComp, 'id'>
 
   readonly mode: DbMode
 
@@ -79,6 +89,16 @@ export class ApexDB extends Dexie {
     this.mode = mode
     this.version(1).stores(SCHEMA_V1)
     this.version(2).stores(SCHEMA_V2)
+    this.version(3)
+      .stores(SCHEMA_V3)
+      .upgrade(async (tx) => {
+        await tx
+          .table('profiles')
+          .toCollection()
+          .modify((p: Record<string, unknown>) => {
+            if (!('heightCm' in p)) p.heightCm = null
+          })
+      })
   }
 }
 
@@ -100,6 +120,7 @@ export const DATA_TABLES = [
   'auditEvents',
   'settings',
   'templates',
+  'bodyComps',
 ] as const
 export type DataTable = (typeof DATA_TABLES)[number]
 

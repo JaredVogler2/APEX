@@ -42,6 +42,14 @@ practice-based convention. Citations were curated from the literature as known t
 | Body-mass trend | Time-aware exponential smoothing (irregular intervals). | Walker J. *The Hacker's Diet*, 1991 (exponentially smoothed moving average) |
 | DOTS | Optional; requires body mass and the user's chosen coefficient set; formula and categories shown. | DOTS formula (2019) as implemented in open powerlifting tooling; coefficients verified by unit tests against published reference values. |
 
+## Body composition
+| Topic | Use | Sources | Confidence / limits |
+| --- | --- | --- | --- |
+| FFMI | Fat-free mass (kg) ÷ height (m)²; normalized FFMI adds 6.3 × (1.80 − height m), as in the paper's abstract (many calculators use 6.1; ≤ 0.05 difference for typical heights). | Kouri EM, Pope HG Jr, Katz DL, Oliva P. Clin J Sport Med 1995;5(4):223–228 | The ~25 value is the highest seen among non-using men in that one 157-athlete sample — shown as a reference point, never a verdict about anyone's training. |
+| Reference medians | Young-adult (18–34 y) median FFMI ≈ 18.9 (men) and 15.4 (women), shown when a reference category is set. | Schutz Y, Kyle UUG, Pichard C. Int J Obes Relat Metab Disord 2002;26(7):953–960 | Swiss Caucasian general population; context only. |
+| Tape-measure body fat | U.S. Navy circumference equations (men: waist, neck, height; women: waist, hips, neck, height), inches. | Hodgdon JA, Beckett MB. Prediction of percent body fat for U.S. Navy men / women from body circumferences and height. Naval Health Research Center technical reports, 1984 | Rough estimate; typical error several percentage points. |
+| Measurement error | Every derived value inherits body-fat method error (often ±3–5 percentage points ≈ ±1 FFMI); the UI asks users to compare entries from the same method; lean mass is labelled as fat-free mass, not muscle. | General body-composition literature | Labelled in the UI. |
+
 ## Explicit non-claims
 APEX does not calculate tendon force, health scores or injury/rupture probability; does not
 diagnose; does not guarantee injury prevention or results; does not require max testing; and
