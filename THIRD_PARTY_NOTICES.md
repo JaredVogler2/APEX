@@ -50,4 +50,4 @@ SOFTWARE.
 
 ## Runtime dependencies
 
-React and React DOM (MIT), Dexie and dexie-react-hooks (Apache-2.0), Zod (MIT). See each package's LICENSE in node_modules.
+React and React DOM (MIT), Dexie and dexie-react-hooks (Apache-2.0), Zod (MIT), Anthropic TypeScript SDK `@anthropic-ai/sdk` (Apache-2.0; loaded only when AI is used) with its dependencies `@opentelemetry/api` (Apache-2.0), `standardwebhooks` (MIT), `json-schema-to-ts` (MIT), `ts-algebra` (MIT), `@stablelib/base64` (MIT), `fast-sha256` (Unlicense) and `@babel/runtime` (MIT). See each package's LICENSE in node_modules.

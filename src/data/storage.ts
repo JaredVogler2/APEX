@@ -48,18 +48,19 @@ export function formatBytes(n: number | null): string {
   return `${(n / 1024 ** 3).toFixed(1)} GB`
 }
 
-export const VAULT_DB_NAME = 'apex-vault'
+/** Device-level AI settings, encrypted credential and usage log (see ai/store.ts); never exported. */
+export const AI_DB_NAME = 'apex-ai'
 export const LOCAL_KEY_PREFIX = 'apex.'
 
 /**
- * Deletes every APEX database (real, demo, vault), app caches and local preferences. The caller
+ * Deletes every APEX database (real, demo, AI), app caches and local preferences. The caller
  * must close open Dexie connections first (or reload immediately after).
  */
 export async function deleteEverything(): Promise<void> {
   await Promise.allSettled([
     Dexie.delete(DB_NAMES.real),
     Dexie.delete(DB_NAMES.demo),
-    Dexie.delete(VAULT_DB_NAME),
+    Dexie.delete(AI_DB_NAME),
   ])
   try {
     if (typeof caches !== 'undefined') {

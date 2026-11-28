@@ -6,18 +6,18 @@ Status legend: ✅ implemented + tested · 🟡 partial (see note) · ⏳ planne
 ## Immutable constraints (CLAUDE.md)
 | ID | Requirement | Implementation | Tests | Status |
 | --- | --- | --- | --- | --- |
-| C1 | Vercel serves static assets only; no data/keys/chat/video to Vercel functions, analytics, logs, gateways | static build, `vercel.json` headers only | e2e privacy capture | ⏳ |
-| C2 | No secrets in source/env/URLs/telemetry/errors/backups/fixtures | secret scan, vault design | `scan:secrets`, vault/export tests | ⏳ |
+| C1 | Vercel serves static assets only; no data/keys/chat/video to Vercel functions, analytics, logs, gateways | static build, `vercel.json` headers only; app refuses its own origin and `*.vercel.app` as AI endpoints; `.vercelignore` excludes `gateway/` | `ai.spec.ts` network capture (static host only receives GETs without credentials; only two origins contacted), `origins.test.ts` | ✅ |
+| C2 | No secrets in source/env/URLs/telemetry/errors/backups/fixtures | secret scan; boundary-only credential injection; scrubbed errors; no query strings in endpoints; keys built at runtime in tests | `scan:secrets`, `vault.test.ts`, adapter tests (echoed key scrubbed), `ai.spec.ts` (storage/cache/export/console audit) | ✅ |
 | C3 | IndexedDB local data, offline-first, no account | Dexie, SW | foundation.spec, session.spec offline | ✅ |
-| C4 | Explicit opt-in minimal context to provider/gateway | consent + context builder | consent tests | ⏳ |
-| C5 | Gateway preferred; browser-direct only where documented + risk ack; no raw OpenAI secret in browser | adapters | adapter tests | ⏳ |
-| C6 | Session-memory credentials default; optional passphrase-encrypted persistence | vault | vault tests | ⏳ |
-| C7 | Deterministic, tested math/safety/timing/records/state | `src/domain` | unit + property | ⏳ |
+| C4 | Explicit opt-in minimal context to provider/gateway | per-category consent (all off), egress guard, minimized context builder, preview | `consent.test.ts`, `client.test.ts`, `ai.spec.ts` preview | ✅ |
+| C5 | Gateway preferred; browser-direct only where documented + risk ack; no raw OpenAI secret in browser | gateway default; Anthropic direct after acknowledgement (SDK browser header); OpenAI hosts and provider-shaped gateway tokens refused | `anthropic.test.ts`, `origins.test.ts`, `vault.test.ts`, `ai.spec.ts` | ✅ |
+| C6 | Session-memory credentials default; optional passphrase-encrypted persistence | `CredentialVault` (memory default; AES-GCM/PBKDF2 600k; origin-bound; auto-lock) | `vault.test.ts`, `ai.spec.ts` | ✅ |
+| C7 | Deterministic, tested math/safety/timing/records/state | `src/domain` (pure, lint-enforced layering) | domain unit + property tests (strength, timing, resilience, plateau, planner) | ✅ |
 | C8 | LLM proposals only; user approves; rejected plan cannot change data | proposals | proposal tests | ⏳ |
-| C9 | 50 min includes warm-up/setup/rest/transitions/tendon work; trim lower priorities, never compress safety | planner time model | planner fixtures | ⏳ |
+| C9 | 50 min includes warm-up/setup/rest/transitions/tendon work; trim lower priorities, never compress safety | planner time model | `timeModel.test.ts`, `planner.test.ts` budgets | ✅ |
 | C10 | One-handed, accessible, minimal typing, works without network/API key | session runner | session.spec | ✅ |
 | C11 | No invented athlete history; demo isolated and labelled; actual vs estimated separate | demo DB (atomic), initialDraft never invents loads, goals count confirmed singles only | demo.test, state.test, analytics.test, progress.spec | ✅ |
-| C12 | No personal data in public repo | synthetic fixtures only | `scan:secrets` | ⏳ |
+| C12 | No personal data in public repo | synthetic fixtures only | `scan:secrets` (CI) | ✅ |
 
 ## Stage acceptance criteria
 | ID | Stage | Acceptance criterion | Tests | Status |
@@ -31,7 +31,7 @@ Status legend: ✅ implemented + tested · 🟡 partial (see note) · ⏳ planne
 | S01.4 | 01 | Backup round-trip, bad import rollback | exportImport.test, foundation.spec | ✅ |
 | S01.5 | 01 | Cross-tab tests | foundation.spec (settings), session.spec (workout lock) | ✅ |
 | S01.6 | 01 | 320–430 px mobile and desktop usable | foundation.spec overflow (incl. wide font) | ✅ |
-| S01.7 | 01 | No server API required | all e2e run against static preview | 🟡 network-capture proof in stage 08 |
+| S01.7 | 01 | No server API required | all e2e run against static preview; `ai.spec.ts` network capture | ✅ |
 | S02.1 | 02 | Seeded catalog with sources, valid refs, unique IDs | catalog.test | ✅ |
 | S02.2 | 02 | Exercise search within two taps | Train → Exercise library (search field); exercises.spec | ✅ |
 | S02.3 | 02 | Substitutions respect equipment and restrictions | catalog.test, exercises.spec | ✅ (restriction wiring to symptoms in stage 05) |
@@ -66,11 +66,15 @@ Status legend: ✅ implemented + tested · 🟡 partial (see note) · ⏳ planne
 | S07.3 | 07 | Program/block model, templates, progression policies, versioned plans | `templates.ts`, `progression.ts`, schema v5 `programs` (`programs.test.ts`, migration test) | ✅ |
 | S07.4 | 07 | In-session adaptation with reasons; consequential changes confirmed; safety never bypassed | `adapt.ts` tests; runner `AdaptNotice` (apply only on tap); `plan.spec.ts` missed-set flow | ✅ |
 | S07.5 | 07 | Weekly review: adherence, planned vs actual, missed days not stacked | `weekly.ts` tests; Plan screen "This week" | ✅ |
-| S08.1 | 08 | Real documented adapter + mock adapter tests | transport tests | ⏳ |
-| S08.2 | 08 | Network interception: no key/training data to Vercel | e2e privacy | ⏳ |
-| S08.3 | 08 | Secrets absent from exports/storage/logs; vault round-trip | vault tests | ⏳ |
-| S08.4 | 08 | Failed CORS → no proxy fallback; malformed/aborted streams handled | transport tests | ⏳ |
-| S08.5 | 08 | No live paid test without explicit authorization | BUILD_STATUS | ⏳ |
+| S08.1 | 08 | Real documented adapter + mock adapter tests | `anthropic.test.ts` (official SDK through the boundary: direct + gateway, streaming, structured output, refusal, 401/429/spend cap, network, origin, abort, malformed, models), `openaiCompatible.test.ts`, `client.test.ts` (mock adapter) | ✅ |
+| S08.2 | 08 | Network interception: no key/training data to Vercel | `ai.spec.ts` (all requests recorded; static host receives only credential-free GETs; provider request carries only the test prompt) | ✅ |
+| S08.3 | 08 | Secrets absent from exports/storage/logs; vault round-trip | `vault.test.ts` (round-trip, tamper, wrong passphrase, lock, auto-lock), `ai.spec.ts` (localStorage, sessionStorage, every IndexedDB store, Cache Storage, JSON export, console) | ✅ |
+| S08.4 | 08 | Failed CORS → no proxy fallback; malformed/aborted streams handled | adapter tests + `ai.spec.ts` (aborted request → error, only provider origin contacted; malformed stream → error) | ✅ |
+| S08.5 | 08 | No live paid test without explicit authorization | all provider traffic in tests is intercepted or faked; BUILD_STATUS states no live call was made | ✅ |
+| S08.6 | 08 | Settings: off by default, connections, trust boundary, model validation (models endpoint or manual), connection test, rotate/delete, consent, budgets, troubleshooting | `SettingsAi` + `ai.spec.ts` (off by default, direct flow, refusals, preview, axe, 320–430 px) | ✅ |
+| S08.7 | 08 | Custom endpoint requires CSP allowlist; HTTPS; no URL secrets; no redirects with credentials; loopback only when configured | `origins.test.ts`, boundary tests, `ai.spec.ts` refusal | ✅ |
+| S08.8 | 08 | Local per-call/session/month budgets enforced before sending; usage + cost estimate | `budget.test.ts`, `client.test.ts` | ✅ |
+| S08.9 | 08 | Documented gateway contract, reference gateway, unsupported providers, manual setup | `docs/AI_GATEWAY.md`, `gateway/` (+ `apex-gateway.test.ts`) | ✅ |
 | S09.1 | 09 | End-to-end mock tool loop; evidence IDs resolve | agent tests | ⏳ |
 | S09.2 | 09 | Injection tests; invalid weights/time/pain blocked | agent tests | ⏳ |
 | S09.3 | 09 | Accepted diff applied once; rejection no state change | proposal tests | ⏳ |
@@ -85,7 +89,7 @@ Status legend: ✅ implemented + tested · 🟡 partial (see note) · ⏳ planne
 | S13.1 | APEX — by jaredvogler.com identity: local logo/icons/metadata, signature on welcome/About/Settings/desktop footer, intentional link only | ✅ brand (ADR 0011); link-only behavior to be re-verified in stage 12 network capture |
 | S13.2 | Creator palette: blues/blacks, dark + light themes (supersedes green suggestion) | ✅ |
 | S13.3 | Contextual one-tap AI actions ≤ 2 taps on every major screen, no typing, never obstruct workout controls | ⏳ (after stage 09) |
-| S13.4 | Intent registry, consent at tool egress, reasoning modes/tiers, budget reservations, proactive local suggestions | ⏳ |
+| S13.4 | Intent registry, consent at tool egress, reasoning modes/tiers, budget reservations, proactive local suggestions | 🟡 transport side done in stage 08 (egress consent guard, LIVE/ANALYST/STRATEGIST routing with Fast/Balanced/Deep caps, bounded-loop budget reservation, dedupe/cancel); intent registry after stage 09 |
 | S13.5 | AI connection wizard, locked/offline/failed recovery | ⏳ |
 
 ## User-requested additions

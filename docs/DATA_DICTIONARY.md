@@ -163,25 +163,40 @@ No hidden chain-of-thought is stored.
 `before?`, `after?` (compact JSON, no credentials).
 
 ### `settings` (key/value)
-Theme, units, feature flags, timer sound/haptics, AI configuration **without credentials**
-(provider, model, endpoint origin, consent categories, budgets, usage counters), storage nudges.
+Theme, units, feature flags, timer sound/haptics, body-figure choice, storage nudges. (AI
+configuration lives in the separate device-level `apex-ai` database below.)
 
-## Credential database `apex-vault` (separate, never exported)
-`credentials`: `providerConfigId`, `label`, `kdf` (`PBKDF2`, `SHA-256`, `iterations`, `salt`),
-`cipher` (`AES-GCM`, `iv`), `ciphertext`, `createdAt`. Present only when the user opts into
-encrypted persistence. Plaintext credentials exist only in memory.
+## AI database `apex-ai` (separate, device-level, never exported)
+Shared by the real and demo training databases; deleted by "Delete all data".
+- `config` (key `ai`): `enabled`, `provider` (`anthropic`/`openai-compatible`), `mode`
+  (`gateway`/`direct`/`loopback`), `endpoint` (base URL, no credentials or query), `model`,
+  `depth` (`fast`/`balanced`/`deep`), `fallbacks`, `consent` (`training`, `recovery`, `profile`,
+  `notes`, `media` — all false by default), `limits` (`perCallUsd`, `perSessionUsd`,
+  `perMonthUsd`, `maxOutputTokens`), `customPrice`, `directAcknowledgedAt`, `autoLockMinutes`,
+  `lastTest`. Validated by Zod on read (corrupt → defaults).
+- `vault` (key `credential`): `{ envelope, hint, createdAt }` where `envelope` is the
+  `data/crypto.ts` AES-GCM-256 envelope (PBKDF2-SHA-256, 600,000 iterations, 16-byte salt, 12-byte
+  IV, header bound as AAD) of `{ v, secret, origin }` — the origin is authenticated, so the
+  credential stays bound to the address it was entered for. `hint` is the last 4 characters.
+  Present only when the athlete chooses encrypted persistence; otherwise the credential exists only
+  in memory.
+- `usage`: `id`, `at`, `month`, `purpose`, `provider`, `model`, token counts (input, output, cache
+  read/write), `costUsd` (estimate), `estimated`, `status` (`ok`/`error`/`aborted`), `errorKind`.
+  Never prompts, replies or athlete data.
 
 ## Export formats
 - **JSON (lossless)**: `{ format: 'apex-export', formatVersion, schemaVersion, appVersion,
-  exportedAt, mode: 'real', tables: {…}, checksum }`. Credentials and the vault are never included.
+  exportedAt, mode: 'real', tables: {…}, checksum }`. Credentials and the `apex-ai` database are
+  never included.
 - **CSV**: `sets` and `body-mass` with explicit unit columns.
 - **Encrypted backup** (`.apexbackup`): the JSON export encrypted with AES-GCM, PBKDF2-SHA-256 key
   from a passphrase; header carries KDF parameters, salt and IV.
 
 ## Retention
 Data stays until the user deletes it. Soft-deleted rows are purged after 30 days (configurable).
-Audit events are kept for 1 year by default. "Delete all data" removes both databases, caches and
-the vault after confirmation.
+Audit events are kept for 1 year by default. "Delete all data" removes the training databases,
+the `apex-ai` database (settings, saved credential, usage log), caches and local preferences after
+confirmation.
 
 ## Migrations
 - v1 → v2 (stage 03): `templates` table (additive).

@@ -15,7 +15,7 @@ ADR 0010), then `npm run verify` and `npm run e2e`.
 | 05 resilience | ✅ complete | Tissue exposure proxy (each set counted once per tissue, weighted high 1 / moderate 0.6 / low 0.3, warm-ups ¼, unilateral sides ½; targeted conditioning reported as part of the total; measured vs estimated time under tension kept apart); rolling 7-day vs prior-28-day status (in usual range / building / sharp increase / lower than usual / gap 2+ weeks / no recent data — neutral labels); symptom check-ins (before/during/after/next-day/general, pain 0–10, quality, morning stiffness, 7 warning signs, note; local only; permanent delete); conservative safety gates (monitor / caution → hold loads / stop → pause area until a calm follow-up / urgent → pause all training and seek care; clinician-review prompt for persistent symptoms); clinician or self-set restrictions (avoid, no increases, max load, review dates); next-day check-in prompts; 5–8 min conditioning suggestions that skip constrained tissues and advanced work; Resilience view (original body map, area list with exposure bars, last exercise, gaps, suggestions, isometric timer, tempo guide, recent check-ins, restrictions); Home resilience card; runner integration (tempo boxes with optional sound/vibration pacing, one-tap symptom chips for conditioning work, cause-specific safety banners, safety-aware swap that only offers alternatives avoiding the flagged area and offers "skip it today" logged as pain); optional joint angle / ROM notes on sets. Typed `exposure` + `constraints` exposed via `useResilience()` for the planner and coach. |
 | 06 plateau | ✅ complete | Deterministic engine per comparable series (Theil–Sen + interval, MAD noise, week-to-week bests for multi-session weeks, recent vs baseline, same-load-more-reps, off-day detection, execution-change restart, planned and unplanned deload handling, symptom context, confidence/coverage, configurable thresholds); evidence-linked hypotheses (8 explanations with for/against/missing/safe check); ranked conservative interventions with safety filtering, past rejections and one active change per lift; schema v4 `interventions` (accept / not now / stop / outcome at review; planned deload weeks); Plateau check screen, status badges on Progress and lift detail; typed `DiagnosticContext` for the coach. |
 | 07 planner | ✅ complete | Pure deterministic planner: templates (novice linear / double progression, APEX 3- and 4-day top-set + back-off with bench 2–3×/week, advanced undulating), 4-week blocks with a review week, RIR-based progression (one increment or ≤ +5%, miss → −5%, holds), safety and equipment precedence (swap or skip, urgent pauses all), accepted plateau changes applied, conditioning ≤ 6 min, time fitting by the session time model with transparent trimming (tendon work outranks optional accessories; rests and warm-ups never cut; infeasible → shorter-session advice), deterministic ties. Versioned `programs` (schema v5). Plan screen: plan setup/change with version history, day and time choice (20/30/50/75/custom), "feeling run down", plan preview with loads, rationale, estimate breakdown, what was left out and why, warnings; weekly review (adherence, planned vs actual, missed days continue without stacking). Runner: in-session suggestions (pain → stop; miss/harder → −5%; easy top set → one increment; over time → skip optional) applied only on tap. |
-| 08 AI transport | ⏳ | |
+| 08 AI transport | ✅ complete | Optional, off by default. Connections: your gateway (recommended, Anthropic Messages via scoped expiring token), direct to Anthropic (explicit risk acknowledgement; official SDK's documented browser header), model on this computer and OpenAI-compatible gateways (fetch adapter). Official `@anthropic-ai/sdk` 1.11.0 behind an APEX outbound boundary (origin re-check, credential attached only there, redirects refused, no cookies/referrer/cache, SDK fingerprint headers stripped, telemetry/logging off; ADR 0013). Vault: memory default, optional AES-GCM/PBKDF2-600k encrypted persistence bound to the endpoint origin, lock/unlock/auto-lock/forget. Pipeline gates: enabled → CSP-allowlisted address (never the APEX host, Vercel or OpenAI) → acknowledgement → per-category consent at egress → unlocked credential → known price → per-request/session/month worst-case budget → send; dedupe, cancel, bounded retry; usage ledger without content. Settings → AI coach (connection, credential, model + models endpoint, Fast/Balanced/Deep, refusal fallback, connection test, sharing toggles + exact preview, limits, trust boundary, honest limits, troubleshooting); Coach tab status card. Separate `apex-ai` database excluded from exports. Reference gateway in `gateway/` + contract in `docs/AI_GATEWAY.md`. |
 | 09 coach | ⏳ | |
 | 10 lab | ⏳ optional | |
 | 11 advanced interaction | ⏳ optional | |
@@ -33,6 +33,12 @@ ADR 0010), then `npm run verify` and `npm run e2e`.
   weakest areas, axe and contrast.
 
 ## Tests actually run
+### Stage 08 (2026-11-28)
+- `npx vitest run src/ai gateway` — 99 tests: origins (allowlist never widened, scheme, URL credentials/query/dot-segments, OpenAI/Vercel/self refusal, loopback), budget + routing, consent at egress + context minimization (demo label, notes only with consent, relative dates), vault (memory, encrypted round-trip, tamper, wrong passphrase, lock/forget, auto-lock, stable snapshots, credential checks), Anthropic adapter through the real SDK (direct + gateway headers/body, streaming text + usage, structured output valid/invalid/truncated, refusal, 401 with echoed key scrubbed, spend-cap 429 without retry, bounded 429 retry, network failure same-origin only, foreign origin refused before sending, locked credential, mid-stream abort, malformed and early-ended streams, models endpoint, SSE keep-alives), OpenAI-compatible adapter (chunk boundaries, usage, token/no token, JSON schema, malformed/truncated/content filter, HTTP mapping, one retry, abort, models), pipeline (off, origin, acknowledgement, credential origin binding, consent, budgets incl. planned tool loop, unknown price vs free local, usage without content, tier routing, dedupe, aborted cost estimate, structured validation, connection test minimality), reference gateway (preflight origin, token expiry/forgery, header stripping + provider key upstream, limits, error passthrough, misconfiguration).
+- `npx playwright test tests/e2e/ai.spec.ts` — 16 pass (mobile + desktop): off by default with zero AI requests; direct flow with risk acknowledgement, intercepted `api.anthropic.com` (only the test prompt and key sent; static host receives only credential-free GETs; only two origins contacted; console clean; memory-only credential gone after reload); encrypted vault (stored only as AES-GCM envelope; key absent from localStorage, sessionStorage, every IndexedDB store, Cache Storage and the JSON export; locked after reload; wrong passphrase refused; lock; forget empties the vault); aborted request reported without fallback; malformed stream reported; non-allowlisted gateway / OpenAI / loopback refused with no requests; sharing preview shows only allowed categories; axe.
+- Full run: `npm run verify` pass (39 files, 335 unit tests, build, secret scan); `npx playwright test` 121 pass, 1 skipped by design; `npm audit --omit=dev` 0 vulnerabilities.
+- **No live provider call was made** (no credential or authorization for paid usage was given); all provider traffic in tests is intercepted or faked.
+
 ### Stage 07 (2026-11-28)
 - `npx vitest run src/domain/planner src/data/repositories/programs.test.ts src/data/migrations.test.ts` — planner 27 tests (budgets 20/30/50/75 incl. infeasible 12 min, time-model equality, tendon-before-accessory trimming, unknown baseline, baseline rounding, no bench, symptoms/urgent, hold, low readiness, duplicates across all templates, determinism, linear/missed/cap progression, plateau variation/add-backoff, review week, adaptation, weekly review); programs versioning; v4→v5 migration.
 - Full run: `npm run verify` pass (31 files, 236 unit tests); `npx playwright test` 105 pass, 1 skipped by design.
@@ -78,12 +84,18 @@ ADR 0010), then `npm run verify` and `npm run e2e`.
 - `node scripts/secret-scan.mjs` — pass.
 
 ## Decisions
-See `docs/adr/` (0011: creator-directed blue/black palette and jaredvogler.com identity). Key: Vite + React SPA, Dexie + Zod, canonical kg + entered values, demo DB
-isolation, custom SW, single-source CSP allowlist, gateway-preferred AI transport, SVG charts,
-pure deterministic domain, npm 11 lockfile.
+See `docs/adr/` (0011: creator-directed blue/black palette and jaredvogler.com identity; 0013:
+official Anthropic SDK behind an APEX-owned outbound boundary). Key: Vite + React SPA, Dexie + Zod,
+canonical kg + entered values, demo DB isolation, custom SW, single-source CSP allowlist,
+gateway-preferred AI transport, SVG charts, pure deterministic domain, npm 11 lockfile.
+- Images: the creator will have final images and illustrations produced separately (ChatGPT /
+  Codex) after the build. Ship clearly marked placeholders and a hand-off guide (`docs/ASSETS.md`)
+  instead of detailed artwork; keep functional SVG the app depends on (body heat-map regions) as
+  stand-in art.
 
 ## Feature flags
 - `AVAILABLE_TRAIN_FEATURES.planner` = true (stage 07), `.resilience` = true (stage 05).
+- AI is not a build flag: it is a per-device setting, off by default (`apex-ai` config `enabled`).
 
 ## Known limitations
 - Safari/WebKit not testable in this container (no Playwright WebKit); physical iPhone testing
@@ -92,7 +104,15 @@ pure deterministic domain, npm 11 lockfile.
   tendon evidence is sparse and labelled as such.
 - Symptom thresholds are conservative product rules, not a clinical protocol; APEX never diagnoses
   or prescribes rehab / return-to-sport timelines.
+- AI: verified against intercepted responses and the installed SDK, not against the live Anthropic
+  API (no authorized credential). Gateways and local models need the deployer to add their origin
+  to `deploy/csp.json` and redeploy. Session spend resets on reload (the monthly ledger persists).
+  Costs are local estimates at list prices. JS strings cannot be wiped from memory; locking drops
+  references only.
 
 ## Next tasks
-- Stage 08 secure AI transport (load the claude-api skill first): provider adapters, gateway-first, BYOK only where officially supported, session-memory vault + optional passphrase persistence, explicit consent and minimum context, budgets.
-- Then 09 coach, 10–11 flagged, 13 seamless AI + branding completion, 12 release validation.
+- Image placeholders + `docs/ASSETS.md` hand-off guide (creator request).
+- Stage 09 coach agent: tool loop on `runAi` (bounded, `plannedCalls` reservations), typed
+  contexts (`DiagnosticContext`, planner/resilience), proposal schemas validated by deterministic
+  safety checks, accept/edit/reject with audit, injection tests.
+- Then 10–11 flagged, 13 seamless AI + branding completion, 12 release validation.

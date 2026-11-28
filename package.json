@@ -26,6 +26,7 @@
     "verify": "npm run lint && npm run typecheck && npm run test && npm run build && npm run scan:secrets"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.11.0",
     "dexie": "4.4.7",
     "dexie-react-hooks": "4.4.0",
     "react": "19.3.1",

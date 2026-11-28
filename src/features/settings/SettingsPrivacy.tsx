@@ -42,9 +42,9 @@ export function SettingsPrivacy() {
       <SectionTitle>Optional AI coach</SectionTitle>
       <Card className="space-y-4">
         <Point icon="sparkles" title="Off unless you turn it on">
-          When enabled, only the categories you allow are sent — directly to the provider or gateway
-          you configure, never through the APEX website. Their retention policies apply to what you
-          send.
+          When enabled, only the categories you allow are sent, only when you ask — directly to the
+          gateway, provider or local model you configure, never through the APEX website. Their
+          retention policies apply to what you send.
         </Point>
         <Point icon="keyRound" title="Credentials">
           Kept in memory by default. Optional saving uses passphrase encryption; while unlocked, a

@@ -5,6 +5,7 @@ import { deterministicInsights, type Insight } from '../../domain/coach/insights
 import { Button } from '../../ui/Button'
 import { Icon, type IconName } from '../../ui/Icon'
 import { Card, PageHeader, SectionTitle, Skeleton } from '../../ui/primitives'
+import { AiStatusCard } from './AiStatusCard'
 
 const KIND_ICON: Record<Insight['kind'], IconName> = {
   start: 'play',
@@ -79,6 +80,8 @@ export function CoachScreen() {
           ))}
         </div>
       )}
+      <SectionTitle>AI</SectionTitle>
+      <AiStatusCard />
     </div>
   )
 }

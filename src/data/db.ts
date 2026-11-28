@@ -2,7 +2,7 @@
  * Dexie database definition and connection management.
  *
  * Two physically separate databases share this schema: `apex` (real data) and `apex-demo`
- * (labelled demonstration data). Credentials never live here (see ai/vault.ts → `apex-vault`).
+ * (labelled demonstration data). Credentials never live here (see ai/store.ts → `apex-ai`).
  *
  * Migration rules: never edit a published version's stores; add a new version with an explicit
  * upgrade function and a test that opens a frozen fixture of the previous version.

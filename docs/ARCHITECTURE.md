@@ -17,7 +17,7 @@ flowchart LR
     Worker["Analytics worker<br/>(workers/analytics)"]
     Data["Data layer (data/*)<br/>Dexie repositories + audit"]
     IDB[("IndexedDB<br/>apex (real) / apex-demo (demo)")]
-    Vault[("IndexedDB<br/>apex-vault: encrypted credential blobs only")]
+    Vault[("IndexedDB<br/>apex-ai: AI settings (no secrets), encrypted credential, usage log")]
     AI["AI transport (ai/*)<br/>adapters + agent loop + tools"]
     SW["Service worker<br/>app-shell precache only"]
     UI --> Domain
@@ -48,8 +48,8 @@ Hard boundaries (enforced in code, CSP and tests):
    with the context categories the user consented to. No automatic fallback to any other endpoint.
 3. **Credential boundary.** Credentials live in memory by default. Optional persistence stores only
    an AES-GCM ciphertext (PBKDF2-derived key from a passphrase that is never stored) in a separate
-   database (`apex-vault`) that is excluded from exports. Credentials are injected only inside the
-   transport adapter at the outbound request boundary and are scrubbed from errors.
+   database (`apex-ai`) that is excluded from exports. Credentials are injected only at the single
+   outbound boundary (`ai/boundary.ts`, after the origin check) and are scrubbed from errors.
 4. **Model-output boundary.** Model output is untrusted data. It is rendered as sanitized plain
    text/limited Markdown (no raw HTML), tool calls are schema-validated against an allowlist, and
    anything that would change data is only ever a _proposal_ that the user must accept.

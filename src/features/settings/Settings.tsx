@@ -89,6 +89,7 @@ export const AVAILABLE_SECTIONS = new Set<SettingsSection>([
   'profile',
   'goals',
   'display',
+  'ai',
   'data',
   'privacy',
   'about',
