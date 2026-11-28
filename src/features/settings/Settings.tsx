@@ -3,6 +3,7 @@ import { navigate, type SettingsSection } from '../../app/router'
 import type { IconName } from '../../ui/Icon'
 import { List, ListRow, PageHeader, SectionTitle } from '../../ui/primitives'
 import { Button } from '../../ui/Button'
+import { CreatorLink } from '../../ui/Brand'
 
 const SECTIONS: {
   section: SettingsSection
@@ -146,6 +147,9 @@ export function Settings() {
           {mode === 'demo' ? 'Exit demo — back to my data' : 'Open demo mode'}
         </Button>
       </div>
+      <p className="mt-8 text-center text-[12px] text-text-3">
+        APEX — by <CreatorLink />
+      </p>
     </div>
   )
 }

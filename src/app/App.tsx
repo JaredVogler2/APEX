@@ -17,6 +17,7 @@ import { ToastProvider } from '../ui/Toast'
 import { Banner, Skeleton } from '../ui/primitives'
 import { Button } from '../ui/Button'
 import { Icon } from '../ui/Icon'
+import { CreatorLink } from '../ui/Brand'
 import { Onboarding } from '../features/onboarding/Onboarding'
 import { Home } from '../features/home/Home'
 import { NotFound } from '../features/NotFound'
@@ -166,7 +167,7 @@ function ActiveWorkoutBar({ session, now }: { session: SessionRecord; now: numbe
         <span className="num text-[14px] opacity-80">
           {formatDuration(activeElapsedSec(session.startedAt, session.pauses, now))}
         </span>
-        <span className="text-[14px] font-bold text-accent">Resume</span>
+        <span className="text-[14px] font-bold text-accent-inverse">Resume</span>
       </Link>
     </div>
   )
@@ -257,6 +258,11 @@ function Shell() {
           </Suspense>
         </ErrorBoundary>
       </main>
+      {showNav ? (
+        <footer className="mx-auto hidden max-w-xl px-4 pb-6 pt-2 text-center text-[12px] text-text-3 lg:block">
+          APEX — by <CreatorLink />
+        </footer>
+      ) : null}
       {showNav && active ? <ActiveWorkoutBar session={active} now={now} /> : null}
       {showNav ? <BottomNav active={tab} /> : null}
       <UpdatePrompt workoutActive={!!active} />

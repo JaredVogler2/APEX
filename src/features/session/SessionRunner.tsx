@@ -46,7 +46,7 @@ import { Icon } from '../../ui/Icon'
 import { Badge, Banner, EmptyState, Skeleton } from '../../ui/primitives'
 import { Sheet } from '../../ui/Sheet'
 import { Stepper } from '../../ui/Stepper'
-import { useToast } from '../../ui/Toast'
+import { useToast, useToastPlacement } from '../../ui/Toast'
 import { ExerciseBrowser } from '../exercises/ExerciseBrowser'
 import { HoldTimer } from './HoldTimer'
 import { loadingContext, toUnit, type LoadingContext } from './loading'
@@ -82,6 +82,7 @@ interface Draft {
 export function SessionRunner({ id }: { id: string }) {
   const { db, ctx, mode } = useDb()
   const toast = useToast()
+  useToastPlacement('top')
   const profile = useProfile()
   const { exercises } = useCatalog()
   const { equipment } = useEquipment()
@@ -940,7 +941,7 @@ function ExerciseHeader({
   const target = planned
     ? planned.setType === 'timed'
       ? `${planned.targetDurationSec ?? '—'} s hold${planned.side !== 'both' ? ` · ${planned.side}` : ''}`
-      : `${planned.targetLoadKg != null ? formatMass(planned.targetLoadKg, unit) : 'Your weight'} × ${planned.targetReps ?? '—'}${planned.targetRepsMax ? `–${planned.targetRepsMax}` : ''}${planned.targetRir != null ? ` · RIR ${planned.targetRir}` : ''}${planned.side !== 'both' ? ` · ${planned.side}` : ''}`
+      : `${planned.targetLoadKg != null ? `${formatMass(planned.targetLoadKg, unit)} × ` : ''}${planned.targetReps ?? '—'}${planned.targetLoadKg != null ? '' : ' reps'}${planned.targetRepsMax ? `–${planned.targetRepsMax}` : ''}${planned.targetRir != null ? ` · RIR ${planned.targetRir}` : ''}${planned.side !== 'both' ? ` · ${planned.side}` : ''}`
     : null
   return (
     <section aria-labelledby="ex-name">

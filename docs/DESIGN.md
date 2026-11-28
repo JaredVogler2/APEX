@@ -13,26 +13,26 @@
 5. **Safety outranks goals.** Red-flag symptoms, restrictions and rest are never traded for
    completeness. Timers inform; they never override the athlete's judgment.
 
-## Design tokens (`src/styles/tokens.css`)
-| Token | Light | Dark | Use |
-| --- | --- | --- | --- |
-| `--bg` | `#f6f6f4` | `#0b0b0c` | app background |
-| `--surface` | `#ffffff` | `#161618` | cards, sheets |
-| `--surface-2` | `#efefec` | `#202023` | wells, steppers |
-| `--line` | `#e2e2de` | `#2c2c30` | hairlines |
-| `--text` | `#111112` | `#f4f4f2` | primary text (≥ 15:1) |
-| `--text-2` | `#55555a` | `#a8a8ad` | secondary text (≥ 7:1) |
-| `--accent` | `#ff5c1a` | `#ff6b2c` | primary action fill (text on accent is `--on-accent` `#111112`, ≥ 6:1) |
-| `--accent-ink` | `#c2410c` | `#ff8a52` | accent text/icons on surfaces (≥ 4.5:1) |
-| `--good` | `#1a7f4b` | `#3ecf8e` | achieved / progressing |
-| `--warn` | `#9a6700` | `#f5b83d` | caution (always with icon + text) |
-| `--bad` | `#c62828` | `#ff6b6b` | stop / red flag (always with icon + text) |
-| `--info` | `#1d5fd1` | `#7aa7ff` | neutral info, estimates |
+## Design tokens (`src/styles/index.css`) — see ADR 0011
+Two first-class themes: **Midnight** (dark) and **Daylight** (light); System follows the OS.
 
-Type: system UI stack (no web fonts). Scale 12/14/16/18/22/28/36/56/72 px; numerals use
-`font-variant-numeric: tabular-nums`. Radius 12/16/24 px and full pills. Spacing on a 4 px grid.
-Motion 120–220 ms ease-out; disabled under `prefers-reduced-motion`. Focus ring 3 px `--info`.
-Themes: system (default), light, dark. Safe-area insets respected for the bottom nav.
+| Token | Daylight | Midnight | Use |
+| --- | --- | --- | --- |
+| `--bg` | `#f2f5f9` | `#05080d` | app background |
+| `--surface` | `#ffffff` | `#0c121a` | glass cards, sheets (with `--card-hi` highlight + `--card-border`) |
+| `--surface-2` / `-3` | `#edf1f6` / `#e0e6ee` | `#131b25` / `#1b2531` | wells, steppers, chips |
+| `--text` | `#0b1220` | `#eef3fa` | primary text (≥ 16:1) |
+| `--text-2` / `-3` | `#3d4a5c` / `#5b687b` | `#a7b4c6` / `#7c8a9e` | secondary / tertiary (≥ 5:1) |
+| `--accent` → `--accent-2` | `#1d4ed8` → `#2563eb` | `#2563eb` → `#1d4ed8` | gradient primary buttons, white text ≥ 5.1:1 |
+| `--accent-bright` | `#2563eb` | `#4f8dff` | rings, bars, active indicators |
+| `--accent-ink` | `#1e40af` | `#7fb0ff` | accent text and links |
+| `--good` | `#0e7490` | `#67e8f9` | achieved / in range (cyan, stays in the blue family) |
+| `--warn` | `#8a5d00` | `#f5b83d` | caution (always icon + text) |
+| `--bad` | `#b42318` | `#ff7a7a` | stop / red flag (always icon + text) |
+| `--info` | `#4338ca` | `#a5b4fc` | estimates, neutral info |
+
+Type: system UI stack (no web fonts); italic heavy wordmark; numerals in tabular figures.
+Radius 12/16/20/24 px; spacing on a 4 px grid; motion 120–220 ms, off under reduced motion.
 
 ## Information architecture
 Bottom navigation (5 tabs): **Home · Train · Progress · Coach · Settings**. Resilience is reached
