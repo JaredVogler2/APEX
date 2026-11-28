@@ -41,7 +41,7 @@ describe('endpoint validation', () => {
     ['', 'empty'],
     ['not a url', 'invalid'],
     ['http://ai.example.org', 'scheme'],
-    ['https://user:pass@ai.example.org', 'credentials-in-url'],
+    ['https://user:pass@example.org', 'credentials-in-url'],
     ['https://ai.example.org/?key=abc', 'query'],
     ['https://ai.example.org/#token', 'query'],
     ['https://ai.example.org/a/../b', 'path'],
