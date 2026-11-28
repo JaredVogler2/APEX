@@ -158,23 +158,39 @@ test.describe('Ask APEX', () => {
 
     const origin = new URL(page.url()).origin
     expect(urls.filter((u) => new URL(u).origin !== origin)).toEqual([])
+  })
 
-    // The added header actions still fit narrow phones.
-    await page.setViewportSize({ width: 320, height: 720 })
-    for (const path of [
-      '/',
-      '/train',
-      '/train/plan',
-      '/progress',
-      '/progress/lift/bench',
-      '/resilience',
-    ]) {
-      await page.goto(path)
-      await expect(
-        page.getByRole('button', { name: 'Ask APEX', exact: true }).first(),
-      ).toBeVisible()
-      await expectNoHorizontalOverflow(page, path)
-    }
+  test.describe('on a 320 px phone with a wide fallback font', () => {
+    // CI runners render system-ui with wider fonts (DejaVu Sans) than many desktops; inject it so a
+    // local run catches what CI would. bypassCSP is needed only to add the test stylesheet.
+    test.use({ bypassCSP: true })
+    test('every header action fits, with a workout in progress (resume bar showing)', async ({
+      page,
+    }) => {
+      const wide =
+        "*, *::before, *::after { font-family: 'DejaVu Sans', 'Verdana', sans-serif !important; }"
+      await loadDemo(page)
+      await startBench(page)
+      await page.setViewportSize({ width: 320, height: 720 })
+      for (const path of [
+        '/',
+        '/train',
+        '/train/plan',
+        '/progress',
+        '/progress/lift/bench',
+        '/resilience',
+        '/coach',
+        '/settings/ai',
+      ]) {
+        await page.goto(path)
+        await page.addStyleTag({ content: wide })
+        if (!path.startsWith('/coach') && !path.startsWith('/settings'))
+          await expect(
+            page.getByRole('button', { name: 'Ask APEX', exact: true }).first(),
+          ).toBeVisible()
+        await expectNoHorizontalOverflow(page, path)
+      }
+    })
   })
 
   test('during a workout: opening and closing keeps the rest timer and unsaved entry; focus returns', async ({

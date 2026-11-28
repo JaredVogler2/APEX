@@ -170,9 +170,9 @@ export function PlanScreen() {
           <ol className="space-y-2">
             {plan.slots.map((s, i) => (
               <li key={s.exerciseId} className="rounded-2xl border border-[var(--card-border)] bg-surface-2/50 p-3" data-testid={`plan-slot-${i}`}>
-                <div className="flex items-start justify-between gap-2">
-                  <p className="font-semibold">{getExercise(s.exerciseId)?.name ?? s.exerciseId}</p>
-                  <div className="flex shrink-0 gap-1">
+                <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
+                  <p className="min-w-0 font-semibold">{getExercise(s.exerciseId)?.name ?? s.exerciseId}</p>
+                  <div className="flex flex-wrap gap-1">
                     {s.optional ? <Badge>Optional</Badge> : null}
                     <Badge tone={s.role === 'main' ? 'accent' : s.role === 'resilience' ? 'info' : 'neutral'}>{ROLE[s.role]}</Badge>
                   </div>

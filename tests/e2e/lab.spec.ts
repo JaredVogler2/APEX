@@ -120,9 +120,24 @@ test.describe('Strength lab', () => {
     r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()
     expect(r.violations.map((v) => `new: ${v.id}: ${v.nodes.length}`)).toEqual([])
     await page.keyboard.press('Escape')
-    await page.setViewportSize({ width: 320, height: 720 })
-    await page.reload()
-    await expect(page.getByRole('heading', { name: 'Strength lab', level: 1 })).toBeVisible()
-    await expectNoHorizontalOverflow(page, 'lab')
+  })
+
+  test.describe('on a 320 px phone with a wide fallback font', () => {
+    // Matches CI's wider system font; bypassCSP only to add the test stylesheet.
+    test.use({ bypassCSP: true })
+    test('the lab and the new-experiment sheet fit', async ({ page }) => {
+      const wide =
+        "*, *::before, *::after { font-family: 'DejaVu Sans', 'Verdana', sans-serif !important; }"
+      await loadDemo(page)
+      await turnOnLab(page)
+      await page.setViewportSize({ width: 320, height: 720 })
+      await page.reload()
+      await page.addStyleTag({ content: wide })
+      await expect(page.getByRole('heading', { name: 'Strength lab', level: 1 })).toBeVisible()
+      await expectNoHorizontalOverflow(page, 'lab')
+      await page.getByRole('button', { name: 'New experiment' }).click()
+      await expect(page.getByRole('dialog', { name: 'New experiment' })).toBeVisible()
+      await expectNoHorizontalOverflow(page, 'new experiment')
+    })
   })
 })
