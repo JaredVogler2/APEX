@@ -10,7 +10,8 @@ import { useAiReadiness } from '../../app/useAi'
 import { estimateTokens, priceFor, worstCaseUsd } from '../../ai/budget'
 import { NO_CONSENT, type Consent, type DataCategory } from '../../ai/consent'
 import { asAiError, type AiError } from '../../ai/errors'
-import { route } from '../../ai/routing'
+import { modelForTier, route } from '../../ai/routing'
+import type { Tier } from '../../ai/types'
 import { saveAiConfig, type AiConfig } from '../../ai/store'
 import { addMessage, listMessages, startThread } from '../../data/repositories/coach'
 import { ctxFor } from '../../data/repo'
@@ -21,8 +22,6 @@ import { buildCoachEnv } from '../../coach/buildEnv'
 import { resolveIntent, type IntentCall } from '../../coach/intents'
 import { localAnswer } from '../../coach/local'
 import { toolCategory } from '../../coach/tools'
-
-export { setPendingIntent, peekPendingIntent, clearPendingIntent } from './pendingIntent'
 
 export function categoriesFor(call: IntentCall, consent: Consent): DataCategory[] {
   const r = resolveIntent(call)
@@ -41,11 +40,11 @@ export async function acknowledge(origin: string, categories: readonly string[])
   await saveAiConfig({ coachAck: { origin, categories: [...categories], at: Date.now() } })
 }
 
-/** Upper bound for one coach question (every allowed call at its worst case). */
-export function worstCaseQuestionUsd(config: AiConfig): number | null {
-  const price = priceFor(config.model, config.customPrice, config.mode)
+/** Upper bound for one coach question of a tier (every allowed call at its worst case). */
+export function worstCaseQuestionUsd(config: AiConfig, tier: Tier = 'analyst'): number | null {
+  const price = priceFor(modelForTier(config, tier), config.customPrice, config.mode)
   if (!price) return null
-  const r = route('analyst', config.depth, config.limits.maxOutputTokens)
+  const r = route(tier, config.depth, config.limits.maxOutputTokens)
   return (
     worstCaseUsd(price, estimateTokens('x'.repeat(24_000)), r.maxOutputTokens) * LIMITS.modelCalls
   )

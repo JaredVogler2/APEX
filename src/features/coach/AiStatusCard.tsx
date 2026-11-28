@@ -1,4 +1,4 @@
-import { connectionLabel } from '../../ai/readiness'
+import { connectionLabel, modelSummary } from '../../ai/readiness'
 import { useAiReadiness } from '../../app/useAi'
 import { navigate } from '../../app/router'
 import { Button } from '../../ui/Button'
@@ -22,8 +22,8 @@ export function AiStatusCard() {
               AI connection <Badge tone={status.ready ? 'good' : 'warn'}>{status.label}</Badge>
             </p>
             <p className="mt-0.5 text-[14px] text-text-2">
-              {connectionLabel(config)} · {config.model}. Only the data you allowed is sent, only
-              when you ask.
+              {connectionLabel(config)} · {modelSummary(config)}. Only the data you allowed is sent,
+              only when you ask.
             </p>
           </>
         ) : (

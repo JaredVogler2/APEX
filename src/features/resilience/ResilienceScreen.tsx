@@ -19,6 +19,8 @@ import { Badge, Banner, Card, EmptyState, SectionTitle, Skeleton } from '../../u
 import { Sheet } from '../../ui/Sheet'
 import { useToast } from '../../ui/Toast'
 import { BackButton } from '../settings/SettingsPage'
+import { screenIntents } from '../../coach/intents'
+import { AskApex } from '../coach/AskApex'
 import { HoldTimer } from '../session/HoldTimer'
 import { CheckinSheet } from './CheckinSheet'
 import { TempoGuide } from './TempoGuide'
@@ -66,6 +68,7 @@ export function ResilienceScreen() {
           <div>
             <h1 className="text-[28px] font-bold leading-tight">Resilience</h1>
             <p className="text-[14px] text-text-2">Tendon and connective-tissue loading from your logs, plus how you feel.</p>
+            <AskApex intents={screenIntents('resilience')} className="mt-2" />
           </div>
           <Button variant="primary" icon="heartPulse" className="shrink-0 whitespace-nowrap" onClick={() => setCheckin({ open: true, region: null })}>Check in</Button>
         </div>

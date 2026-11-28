@@ -1,9 +1,11 @@
 import { useState, type ReactNode } from 'react'
 import { CATEGORY_INFO, type DataCategory } from '../../ai/consent'
 import { formatUsd } from '../../ai/budget'
-import { connectionLabel } from '../../ai/readiness'
-import type { IntentCall } from '../../coach/intents'
+import { connectionLabel, modelName } from '../../ai/readiness'
+import { modelForTier } from '../../ai/routing'
+import { resolveIntent, type IntentCall } from '../../coach/intents'
 import { navigate } from '../../app/router'
+import { useOnline } from '../../app/useOnline'
 import { Button } from '../../ui/Button'
 import { Sheet } from '../../ui/Sheet'
 import { useToast } from '../../ui/Toast'
@@ -16,9 +18,18 @@ import {
   worstCaseQuestionUsd,
 } from './coachService'
 
+export interface StartOpts {
+  question?: string
+  threadId?: string | null
+  forceLocal?: boolean
+  /** Stay on the current screen (the caller shows the conversation itself). */
+  stay?: boolean
+  onThread?: (id: string) => void
+}
+
 interface Pending {
   call: IntentCall
-  opts: { question?: string; threadId?: string | null }
+  opts: StartOpts
   origin: string
   categories: DataCategory[]
 }
@@ -29,40 +40,38 @@ interface Pending {
  * what is shared and the worst-case cost, and waits for the athlete.
  */
 export function useAskFlow(): {
-  start: (
-    call: IntentCall,
-    opts?: { question?: string; threadId?: string | null; forceLocal?: boolean },
-  ) => void
+  start: (call: IntentCall, opts?: StartOpts) => void
   sheet: ReactNode
   aiReady: boolean
 } {
   const { ask, config, status } = useCoachRunner()
   const run = useCoachRun()
   const toast = useToast()
+  // Offline: answer on the device straight away instead of attempting (and failing) a request.
+  const online = useOnline()
+  const aiReady = status?.ready === true && online
   const [pending, setPending] = useState<Pending | null>(null)
   const [remember, setRemember] = useState(true)
 
-  const go = (
-    call: IntentCall,
-    opts: { question?: string; threadId?: string | null; forceLocal?: boolean },
-  ) => {
+  const go = (call: IntentCall, opts: StartOpts) => {
     void ask(call, {
-      ...opts,
+      question: opts.question,
+      threadId: opts.threadId,
+      forceLocal: opts.forceLocal,
       onThread: (id) => {
-        if (!opts.threadId) navigate({ name: 'coach-thread', id })
+        opts.onThread?.(id)
+        if (!opts.threadId && !opts.stay) navigate({ name: 'coach-thread', id })
       },
     })
   }
 
-  const start = (
-    call: IntentCall,
-    opts: { question?: string; threadId?: string | null; forceLocal?: boolean } = {},
-  ) => {
+  const start = (call: IntentCall, opts: StartOpts = {}) => {
     if (run) {
       toast({ message: 'APEX is still working on the last question.', tone: 'warn' })
       return
     }
-    if (opts.forceLocal || !status?.ready || !config) return go(call, { ...opts, forceLocal: true })
+    if (opts.forceLocal || !aiReady || !status?.ready || !config)
+      return go(call, { ...opts, forceLocal: true })
     const categories = categoriesFor(call, config.consent)
     if (needsAck(config, status.origin, categories)) {
       setPending({ call, opts, origin: status.origin, categories })
@@ -71,14 +80,16 @@ export function useAskFlow(): {
     go(call, opts)
   }
 
-  const est = config ? worstCaseQuestionUsd(config) : null
+  const tier = pending ? (resolveIntent(pending.call)?.def.tier ?? 'analyst') : 'analyst'
+  const est = config ? worstCaseQuestionUsd(config, tier) : null
   const sheet = (
     <Sheet open={pending !== null} onClose={() => setPending(null)} title="Before APEX asks the AI">
       {pending && config ? (
         <div className="space-y-3 text-[15px]">
           <p>
             This question goes from this device straight to <strong>{pending.origin}</strong> (
-            {connectionLabel(config)}, {config.model}). The APEX website never receives it.
+            {connectionLabel(config)}, {modelName(modelForTier(config, tier))}). The APEX website
+            never receives it.
           </p>
           <div className="rounded-2xl bg-surface-2 p-3">
             <p className="font-semibold">What may be shared</p>
@@ -132,5 +143,5 @@ export function useAskFlow(): {
       ) : null}
     </Sheet>
   )
-  return { start, sheet, aiReady: status?.ready === true }
+  return { start, sheet, aiReady }
 }

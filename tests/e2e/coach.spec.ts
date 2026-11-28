@@ -340,10 +340,14 @@ test.describe('coach', () => {
       .getByRole('button', { name: /min · \d+ sets/ })
       .first()
       .click()
+    // Stage 13: the review runs in place on this screen (on device without AI).
     await page.getByRole('button', { name: 'Review with the coach' }).click()
-    await expect(page.getByTestId('pending-intent')).toContainText('Review my last workout')
-    await page.getByRole('button', { name: 'Not now' }).click()
-    await expect(page.getByTestId('pending-intent')).toHaveCount(0)
+    const panel = page.getByRole('dialog', { name: 'Ask APEX' })
+    await expect(panel.getByTestId('coach-answer')).toBeVisible()
+    await expect(panel.getByTestId('answer-source')).toContainText('On-device summary')
+    await page.keyboard.press('Escape')
+    await expect(panel).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Review with the coach' })).toBeVisible()
     const origin = new URL(page.url()).origin
     expect(all.filter((u) => new URL(u).origin !== origin)).toEqual([])
   })

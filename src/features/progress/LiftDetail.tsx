@@ -11,6 +11,8 @@ import { fromKg, type MassUnit } from '../../domain/units/mass'
 import { LineChart } from '../../ui/charts'
 import { Badge, Card, EmptyState, SectionTitle, Segmented } from '../../ui/primitives'
 import { BackButton } from '../settings/SettingsPage'
+import { screenIntents } from '../../coach/intents'
+import { AskApex } from '../coach/AskApex'
 import { usePlateau } from '../../app/usePlateau'
 import { STATUS_LABEL } from '../../domain/plateau/engine'
 
@@ -84,7 +86,10 @@ export function LiftDetail({ liftKey }: { liftKey: string }) {
     <div className="mx-auto max-w-3xl px-4 pb-12">
       <header className="safe-top pt-4">
         <BackButton label="Progress" onClick={() => back({ name: 'progress' })} />
-        <h1 className="text-[28px] font-bold leading-tight">{NAME[lift.lift]}</h1>
+        <div className="flex items-start justify-between gap-3">
+          <h1 className="min-w-0 text-[28px] font-bold leading-tight">{NAME[lift.lift]}</h1>
+          <AskApex intents={screenIntents('lift', { lift: lift.lift })} className="shrink-0" />
+        </div>
         <p className="text-[14px] text-text-2">
           Comparable sets on your saved standard only
           {lift.lift === 'deadlift' && lift.keys.length > 1 ? ' (conventional and sumo)' : ''}.

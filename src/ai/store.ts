@@ -21,6 +21,17 @@ export const AiConfigSchema = z.object({
   endpoint: z.string().max(300),
   model: z.string().regex(MODEL_ID_RE),
   depth: z.enum(['fast', 'balanced', 'deep']),
+  /**
+   * Optional model per request tier (Anthropic connections; null = the main model). Chosen by the
+   * athlete in advanced settings; routing never picks or escalates a model on its own.
+   */
+  tierModels: z
+    .object({
+      live: z.string().regex(MODEL_ID_RE).nullable(),
+      analyst: z.string().regex(MODEL_ID_RE).nullable(),
+      strategist: z.string().regex(MODEL_ID_RE).nullable(),
+    })
+    .default({ live: null, analyst: null, strategist: null }),
   /** Anthropic server-side retry on a fallback model when the requested model declines. */
   fallbacks: z.boolean(),
   consent: z.object({
@@ -72,6 +83,7 @@ export const DEFAULT_AI_CONFIG: AiConfig = {
   endpoint: '',
   model: 'claude-opus-5-5',
   depth: 'balanced',
+  tierModels: { live: null, analyst: null, strategist: null },
   fallbacks: true,
   consent: { training: false, recovery: false, profile: false, notes: false, media: false },
   limits: { perCallUsd: 0.5, perSessionUsd: 2, perMonthUsd: 10, maxOutputTokens: 8000 },

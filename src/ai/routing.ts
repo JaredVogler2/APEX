@@ -53,3 +53,35 @@ export function route(tier: Tier, preference: Depth, maxOutputCap: number): Rout
     maxOutputTokens: Math.min(info.maxOutputTokens, maxOutputCap),
   }
 }
+
+/**
+ * The model for a request tier: the athlete's own per-tier choice on Anthropic connections, else the
+ * main model. Per-tier choices are ignored for other providers (their prices are not known here).
+ */
+export function modelForTier(
+  config: {
+    provider: string
+    model: string
+    tierModels?: Partial<Record<Tier, string | null>> | undefined
+  },
+  tier: Tier,
+): string {
+  if (config.provider !== 'anthropic') return config.model
+  return config.tierModels?.[tier] ?? config.model
+}
+
+/** Recommended per-tier models (a starting point the athlete applies explicitly). */
+export const RECOMMENDED_TIER_MODELS: Record<Tier, string> = {
+  live: 'claude-haiku-5-5',
+  analyst: 'claude-sonnet-5-5',
+  strategist: 'claude-opus-5-5',
+}
+
+export const TIER_INFO: Record<Tier, { label: string; description: string }> = {
+  live: { label: 'Quick answers', description: 'During a workout: loads, cues, swaps.' },
+  analyst: { label: 'Analysis', description: 'Session reviews, trends, plateaus, today’s plan.' },
+  strategist: {
+    label: 'Deep planning',
+    description: 'Full reviews, plan comparisons, programming.',
+  },
+}

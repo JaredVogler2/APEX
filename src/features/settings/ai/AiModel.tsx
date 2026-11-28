@@ -4,7 +4,7 @@ import { listModels, testConnection } from '../../../ai/client'
 import { asAiError, type AiError } from '../../../ai/errors'
 import { MODEL_ID_RE } from '../../../ai/origins'
 import { ANTHROPIC_MODELS, type Readiness } from '../../../ai/readiness'
-import { DEPTH_INFO } from '../../../ai/routing'
+import { DEPTH_INFO, RECOMMENDED_TIER_MODELS, TIER_INFO } from '../../../ai/routing'
 import { saveAiConfig, type AiConfig } from '../../../ai/store'
 import type { Depth, ModelOption } from '../../../ai/types'
 import { Button } from '../../../ui/Button'
@@ -15,6 +15,7 @@ import {
   Field,
   SectionTitle,
   Segmented,
+  Select,
   TextInput,
   Toggle,
 } from '../../../ui/primitives'
@@ -146,6 +147,8 @@ export function AiModel({ config }: { config: AiConfig }) {
         {needsPrice ? <PriceFields config={config} /> : null}
       </Card>
 
+      {anthropic ? <TierModels config={config} /> : null}
+
       <SectionTitle>Speed and depth</SectionTitle>
       <Card className="space-y-3">
         <Segmented
@@ -171,6 +174,81 @@ export function AiModel({ config }: { config: AiConfig }) {
         ) : null}
       </Card>
     </>
+  )
+}
+
+const TIERS = ['live', 'analyst', 'strategist'] as const
+
+/** Optional model per request tier. Off (main model everywhere) until the athlete chooses. */
+function TierModels({ config }: { config: AiConfig }) {
+  const save = useAiSave()
+  const ids = useId()
+  const custom = TIERS.some((t) => config.tierModels[t] !== null)
+  const suggested = TIERS.every((t) => config.tierModels[t] === RECOMMENDED_TIER_MODELS[t])
+  const mainName = ANTHROPIC_MODELS.find((m) => m.id === config.model)?.name ?? config.model
+  return (
+    <details className="mt-3 rounded-[22px] border border-line bg-surface" open={custom}>
+      <summary className="flex min-h-12 cursor-pointer items-center gap-2 px-4 text-[15px] font-semibold">
+        <span className="flex-1">Model per question type</span>
+        <span className="text-[13px] font-normal text-text-2">{custom ? 'Custom' : 'Off'}</span>
+      </summary>
+      <div className="space-y-3 px-4 pb-4">
+        <p className="text-[13px] text-text-2">
+          Optional. Use a lighter model for quick questions and a stronger one for deep reviews.
+          Types left unset use your main model ({mainName}). APEX never changes these on its own.
+        </p>
+        {TIERS.map((t) => {
+          const value = config.tierModels[t] ?? ''
+          const p = value ? KNOWN_PRICES[value] : null
+          return (
+            <Field
+              key={t}
+              label={TIER_INFO[t].label}
+              htmlFor={`${ids}-${t}`}
+              hint={`${TIER_INFO[t].description}${p ? ` · $${p.input} / $${p.output} per M tokens` : ''}`}
+            >
+              <Select
+                id={`${ids}-${t}`}
+                value={value}
+                onChange={(e) =>
+                  void save({ tierModels: { ...config.tierModels, [t]: e.target.value || null } })
+                }
+              >
+                <option value="">Main model ({mainName})</option>
+                {ANTHROPIC_MODELS.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          )
+        })}
+        <div className="flex flex-wrap gap-2">
+          <Button
+            size="sm"
+            disabled={suggested}
+            onClick={() => void save({ tierModels: { ...RECOMMENDED_TIER_MODELS } })}
+          >
+            Use suggested: Haiku · Sonnet · Opus
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={!custom}
+            onClick={() =>
+              void save({ tierModels: { live: null, analyst: null, strategist: null } })
+            }
+          >
+            Main model for all
+          </Button>
+        </div>
+        <p className="text-[12px] text-text-3">
+          Suggested split: Haiku 5.5 for in-workout answers, Sonnet 5.5 for analysis, Opus 5.5 for
+          deep planning. Spending limits apply to every model. Prices as of {PRICING_AS_OF}.
+        </p>
+      </div>
+    </details>
   )
 }
 

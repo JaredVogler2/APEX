@@ -17,6 +17,7 @@ ADR 0010), then `npm run verify` and `npm run e2e`.
 | 07 planner | ✅ complete | Pure deterministic planner: templates (novice linear / double progression, APEX 3- and 4-day top-set + back-off with bench 2–3×/week, advanced undulating), 4-week blocks with a review week, RIR-based progression (one increment or ≤ +5%, miss → −5%, holds), safety and equipment precedence (swap or skip, urgent pauses all), accepted plateau changes applied, conditioning ≤ 6 min, time fitting by the session time model with transparent trimming (tendon work outranks optional accessories; rests and warm-ups never cut; infeasible → shorter-session advice), deterministic ties. Versioned `programs` (schema v5). Plan screen: plan setup/change with version history, day and time choice (20/30/50/75/custom), "feeling run down", plan preview with loads, rationale, estimate breakdown, what was left out and why, warnings; weekly review (adherence, planned vs actual, missed days continue without stacking). Runner: in-session suggestions (pain → stop; miss/harder → −5%; easy top set → one increment; over time → skip optional) applied only on tap. |
 | 08 AI transport | ✅ complete | Optional, off by default. Connections: your gateway (recommended, Anthropic Messages via scoped expiring token), direct to Anthropic (explicit risk acknowledgement; official SDK's documented browser header), model on this computer and OpenAI-compatible gateways (fetch adapter). Official `@anthropic-ai/sdk` 1.11.0 behind an APEX outbound boundary (origin re-check, credential attached only there, redirects refused, no cookies/referrer/cache, SDK fingerprint headers stripped, telemetry/logging off; ADR 0013). Vault: memory default, optional AES-GCM/PBKDF2-600k encrypted persistence bound to the endpoint origin, lock/unlock/auto-lock/forget. Pipeline gates: enabled → CSP-allowlisted address (never the APEX host, Vercel or OpenAI) → acknowledgement → per-category consent at egress → unlocked credential → known price → per-request/session/month worst-case budget → send; dedupe, cancel, bounded retry; usage ledger without content. Settings → AI coach (connection, credential, model + models endpoint, Fast/Balanced/Deep, refusal fallback, connection test, sharing toggles + exact preview, limits, trust boundary, honest limits, troubleshooting); Coach tab status card. Separate `apex-ai` database excluded from exports. Reference gateway in `gateway/` + contract in `docs/AI_GATEWAY.md`. |
 | 09 coach | ✅ complete | Intent-driven coach service (ADR 0014): typed, versioned one-tap intents resolved with fresh local context, led by "Review everything" (a cross-data review of trends, plateaus, workload, tendon load, goals and plan adherence that needs no question; on-device version without AI); 14 local read tools + 4 proposal tools with Zod inputs, bounds and evidence IDs on every fact; consent per tool and again at egress for every tool result; bounded agent loop (native Anthropic tool use with verbatim assistant echo, structured one-step fallback for other providers, cancel, one repair, budget reserved per remaining call); structured answers (observation / hypothesis / uncertainty / recommendation) with unresolvable citations removed; deterministic proposals (plan change, workout, set log, plateau change) applied once after confirmation, stale refused, declined no-op; on-device answers for every intent without AI; athlete-controlled memory; schema v6 conversations; Coach tab (starters, free text, conversations, memory, insights), conversation view with evidence drill-down, action cards, follow-ups, progress + Stop; scope confirmation (destination, categories, worst-case cost); "Review with the coach" hand-off from session review. Planner/plateau/resilience hook logic extracted into pure builders. |
+| 13 AI experience + brand | ✅ complete (core) | Executed before the optional, flag-gated 10–11 (it is core to release). Ask APEX on Home (inside "For you"), Train, Plan, the workout header, Progress, lift detail, Resilience and session review: two taps to an answer, no typing; bottom sheet on phones, side panel on desktop; the screen and any running workout stay mounted (timer, unsaved entries, scroll), focus returns; panel + coach engine lazy-loaded (startup bundle unchanged). 10 new intents (why today, explain load, technique cues, substitute, what to cut, trends, forecast, conditioning review, safety check, compare plans) + 3 in-workout tools (active session, exercise info, safe substitutes), each with an on-device answer; actions filtered by what local data supports. Proactive local suggestions on Home (safety, check-in, plateau/regression → Investigate, tendon spike/gap, post-session review, review week, goal reached) with snooze/dismiss, state-keyed invalidation and safety that cannot be hidden; nothing is sent without a tap. Optional model per LIVE/ANALYST/STRATEGIST tier (default: main model everywhere; one-tap "Use suggested: Haiku · Sonnet · Opus"). Settings setup checklist with real state. Brand: ADR 0011 (stage 04). ADR 0015. |
 | 10 lab | ⏳ optional | |
 | 11 advanced interaction | ⏳ optional | |
 | 12 release validation | ⏳ | |
@@ -39,6 +40,15 @@ ADR 0010), then `npm run verify` and `npm run e2e`.
   IDs), exercise muscle map and icons. e2e: `assets.spec.ts`.
 
 ## Tests actually run
+### Stage 13 (2026-11-28)
+- `npx vitest run src/coach/stage13.test.ts` — 15 tests: every screen offers only valid, resolvable actions; the workout screen carries the current exercise and clamps minutes; Progress investigates a plateau only for a stalled lift; unsupported actions are not offered (new athlete); every screen action has an on-device answer whose evidence resolves and whose text and evidence labels never show `null`/`undefined`/`NaN`/`..` (this caught three wording bugs, fixed); in-workout tools read the active session, cues and safe substitutes with resolvable refs; suggestions sorted, unique, review within 36 h once, safety first and never hidden, snooze/dismiss/new situation, review week and plateau → Investigate; per-tier routing (Anthropic only), old saved settings still load, a quick in-workout question is sent to and priced at the quick model while a full review stays on the main model, cost estimate follows the tier.
+- `npx playwright test tests/e2e/ask-apex.spec.ts` — 10 pass (mobile + desktop): two taps to an on-device answer on Home, Train, Plan, Progress, lift detail, Resilience, session review and the live workout with zero cross-origin requests, and every header fits 320 px; during a workout the rest timer keeps counting and an unsaved reps change survives opening/closing, the entry point sits above the logging controls, focus returns to it; For you: a finished workout suggests a review, Not now persists across reload, a newer workout is suggested again and one tap reviews it in place, then it is not suggested again; with AI configured (direct mode, intercepted provider) nothing is sent on launch, set completion or suggestions, the panel shows connection and per-type models, the confirmation names the destination and Haiku 5.5, exactly one request is sent and its body carries `claude-haiku-5-5`, offline → on-device answer with no request or confirmation; axe (light + dark) on Home with a suggestion and the open panel, keyboard open/Escape/focus return, settings checklist moves focus to its section.
+- `coach.spec.ts` updated: "Review with the coach" now runs in place (asserts the on-device answer in the panel) instead of the removed hand-off to the Coach tab.
+- Visual review (mobile + desktop, light + dark, 320 px): found and fixed "null to go" in an evidence label, "not yet measurable to go", doubled full stops and raw region IDs in the on-device review; "What to cut?" offered when the plan fit easily (now only when running over); checklist rows used the whole status as their accessible name (now "Spending limits, complete" + description); a pre-existing 11 px horizontal overflow on Home at 320 px with data (lift tiles; the old 320 px test used an empty profile) — the grid column and tiles now shrink.
+- Startup bundle measured before/after with a static-import walk of the built entry: 197.7 → 198.0 kB gzip (the panel and coach engine load on first open).
+- Full run on the final code: `npm run verify` pass (41 files, 369 unit tests, lint, typecheck, build, secret scan); `npx playwright test` 149 pass, 1 skipped by design (desktop-only check in the mobile project).
+- **No live provider call was made.**
+
 ### Stage 09 (2026-11-28)
 - `npx vitest run src/coach src/ai` — 110 tests incl. `coach.test.ts` (18): every tool ref resolves to evidence; input validation, allowlist and consent refusals; symptom data hidden from training tools without consent; native loop with evidence resolution and unverifiable-citation removal; structured fallback; consent on tool results mid-loop; prompt injection (delimited data, pending-only proposals, no DB change); step limit; budget reservation; cancellation; one repair; provider failure + on-device answer; proposal validation (loads, units, missing load, safety pause, time, template); apply once / stale / declined; set log once under concurrent accepts; workout refused while another runs; thread/memory deletion with no audit text; memories only with notes consent.
 - `npx playwright test tests/e2e/coach.spec.ts` — 12 pass (mobile + desktop): on-device answer with evidence → accept workout proposal → session starts, card shows Accepted, no network; AI path with scope sheet before the first request, official SDK tool loop against an intercepted provider (tool call → local tool → answer with resolvable evidence, 1 unverifiable citation removed, recovery tool not offered, static host only GETs, key only to the provider), second ask without re-confirmation; nothing shared → only the question leaves; failed request → on-device summary; memory add/delete, conversation delete, review hand-off never auto-sends; axe on coach screens.
@@ -97,6 +107,14 @@ ADR 0010), then `npm run verify` and `npm run e2e`.
 - `node scripts/secret-scan.mjs` — pass.
 
 ## Decisions
+- Stage order: 13 (core) was executed after 09 and before the optional, feature-flagged 10–11, so
+  the core release is complete first; 10–11 follow, then 12 validates everything.
+- Ask APEX answers in place (sheet / side panel) instead of navigating to the Coach tab, so a
+  workout is never interrupted; the Coach tab keeps conversations, memory and free text. The
+  session review's "Review with the coach" now runs in place too (the old pending hand-off was
+  removed).
+- Per-tier models are opt-in: the default stays the main model (Claude Opus 5.5) for every tier
+  until the creator chooses; the suggested split is one tap away in Settings.
 - The AI runs only on an explicit tap (CLAUDE.md "no automatic sends"; stage 13 forbids automatic
   paid requests on launch, set completion or weekly events). Always-on insight comes from the
   on-device engine; "Review everything" gives a one-tap cross-data AI review. An opt-in automatic
@@ -122,9 +140,10 @@ gateway-preferred AI transport, SVG charts, pure deterministic domain, npm 11 lo
   tendon evidence is sparse and labelled as such.
 - Symptom thresholds are conservative product rules, not a clinical protocol; APEX never diagnoses
   or prescribes rehab / return-to-sport timelines.
-- Coach model choice: one model for all tiers today (athlete-selected; default Claude Opus 5.5).
-  Recommendation recorded for stage 13's per-tier setting: Fast → Haiku 5.5, Balanced → Sonnet 5.5,
-  Deep → Opus 5.5 (pending the creator's decision and, ideally, a small authorized eval).
+- Coach model choice: optional per-tier models exist (stage 13) but default to the main model
+  (Claude Opus 5.5) everywhere; the suggested split (quick answers → Haiku 5.5, analysis → Sonnet
+  5.5, deep planning → Opus 5.5) is pending the creator's decision and, ideally, a small
+  authorized eval. Per-tier choices apply to Anthropic connections only.
 - AI: verified against intercepted responses and the installed SDK, not against the live Anthropic
   API (no authorized credential). Gateways and local models need the deployer to add their origin
   to `deploy/csp.json` and redeploy. Session spend resets on reload (the monthly ledger persists).
@@ -132,8 +151,10 @@ gateway-preferred AI transport, SVG charts, pure deterministic domain, npm 11 lo
   references only.
 
 ## Next tasks
-- Stages 10–11 (feature-flagged), then stage 13: contextual one-tap entry points on every major
-  screen, per-tier model routing (Fast/Balanced/Deep → model per tier), proactive local
-  suggestions, connection wizard; then stage 12 release validation.
+- Stages 10–11 behind feature flags (N-of-1 lab; typed/voice entry, QR, video notes, wake lock,
+  imports), then stage 12 release validation (clean install, all gates, offline, privacy and
+  network capture incl. the jaredvogler.com link-only check, security review, docs).
+- Possible startup-size win for stage 12: zod's JSON-schema processors (≈20 kB gzip) load at
+  startup today (they did before stage 13 too).
 - Optional with authorization: live provider verification and a small model eval over the 8
   intents (schema validity, verified-citation rate, proposal validity, latency, cost).

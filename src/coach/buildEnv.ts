@@ -43,6 +43,10 @@ export function coachData(db: ApexDB): CoachData {
     },
     activeSession: () => getActiveSession(db),
     setsForSession: async (id) => live(await db.sets.where('sessionId').equals(id).toArray()),
+    slotsForSession: async (id) =>
+      live(await db.slots.where('sessionId').equals(id).toArray()).sort(
+        (a, b) => a.order - b.order,
+      ),
     sets: async (ids) => live((await db.sets.bulkGet([...ids])).filter((s): s is SetLog => !!s)),
     setsSince: async (date) => live(await db.sets.where('localDate').aboveOrEqual(date).toArray()),
   }

@@ -54,6 +54,8 @@ import { HoldTimer } from './HoldTimer'
 import { loadingContext, toUnit, type LoadingContext } from './loading'
 import { RestPanel } from './RestPanel'
 import { SessionMenu } from './SessionMenu'
+import { screenIntents } from '../../coach/intents'
+import { AskApex } from '../coach/AskApex'
 import { SetDetailsSheet } from './SetDetailsSheet'
 import { useWorkoutLock } from './useWorkoutLock'
 import { ResilienceExtras } from './ResilienceExtras'
@@ -508,6 +510,16 @@ export function SessionRunner({ id }: { id: string }) {
                 : ` of ${session.timeBudgetMin}`}
             </p>
           </div>
+          <AskApex
+            variant="icon"
+            intents={screenIntents('session', {
+              exerciseId: activeSlot?.exerciseId,
+              exerciseName: ex?.name,
+              // "What to cut?" only when the rest of the plan no longer fits the time budget.
+              minutesLeft:
+                projected > budgetSec + 60 ? Math.max(5, (budgetSec - elapsed) / 60) : undefined,
+            })}
+          />
           <IconButton icon="ellipsis" label="Workout menu" onClick={() => setSheet('menu')} />
         </div>
         {/* Exercise strip */}

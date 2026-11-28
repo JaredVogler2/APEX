@@ -12,13 +12,23 @@ import type { CoachEnv } from './env'
 export type IntentAvailability = Pick<CoachEnv, 'dashboard' | 'plateau' | 'profile'> & {
   planner: unknown
 }
-import { TOOL_NAMES, type ToolName } from './tools'
+import { TOOL_NAMES, type ToolName } from './toolNames'
 
 const LIFT = z.enum(['squat', 'bench', 'deadlift'])
 const LIFT_NAME = { squat: 'squat', bench: 'bench press', deadlift: 'deadlift' } as const
 
 export type IntentId =
   | 'full-review'
+  | 'why-today'
+  | 'explain-load'
+  | 'technique-cues'
+  | 'substitute'
+  | 'shorten-session'
+  | 'explain-trends'
+  | 'forecast'
+  | 'review-conditioning'
+  | 'safety-check'
+  | 'compare-plans'
   | 'why-plateau'
   | 'allocate-minutes'
   | 'support-lift'
@@ -60,6 +70,152 @@ export const INTENTS = {
     tools: [...READ_TOOLS, 'propose_program_change', 'propose_workout', 'propose_intervention'],
     needs: ['training'],
     available: (env) => env.dashboard.totalSessions >= 3,
+  }),
+  'why-today': intent({
+    id: 'why-today',
+    version: 1,
+    tier: 'analyst',
+    params: z.object({}),
+    label: () => 'Why today’s workout?',
+    question: () =>
+      'Why is today’s planned workout set up this way (exercises, loads, sets), and is there anything I should adjust before I start?',
+    tools: [
+      'optimize_session',
+      'get_program',
+      'get_strength_trends',
+      'get_recovery_profile',
+      'get_tendon_exposure',
+      'get_equipment',
+      'propose_workout',
+    ],
+    needs: ['training'],
+    available: (env) => env.planner !== null,
+  }),
+  'explain-load': intent({
+    id: 'explain-load',
+    version: 1,
+    tier: 'live',
+    params: z.object({ exerciseId: z.string().max(80), name: z.string().max(80).optional() }),
+    label: (p) => `Why this load for ${p.name ?? 'this exercise'}?`,
+    question: (p) =>
+      `Why is the load for ${p.name ?? p.exerciseId} (exerciseId ${p.exerciseId}) set where it is today? Keep it short — I’m mid-workout.`,
+    tools: [
+      'get_active_session',
+      'get_lift_history',
+      'get_strength_trends',
+      'get_exercise_info',
+      'get_recovery_profile',
+    ],
+    needs: ['training'],
+    available: () => true,
+  }),
+  'technique-cues': intent({
+    id: 'technique-cues',
+    version: 1,
+    tier: 'live',
+    params: z.object({ exerciseId: z.string().max(80), name: z.string().max(80).optional() }),
+    label: (p) => `Technique cues: ${p.name ?? 'this exercise'}`,
+    question: (p) =>
+      `Give me the two or three most useful technique cues for ${p.name ?? p.exerciseId} (exerciseId ${p.exerciseId}) right now, considering my recent sets. Short.`,
+    tools: ['get_exercise_info', 'get_active_session', 'get_lift_history'],
+    needs: ['training'],
+    available: () => true,
+  }),
+  substitute: intent({
+    id: 'substitute',
+    version: 1,
+    tier: 'live',
+    params: z.object({ exerciseId: z.string().max(80), name: z.string().max(80).optional() }),
+    label: (p) => `Swap ${p.name ?? 'this exercise'}?`,
+    question: (p) =>
+      `What is the best substitute for ${p.name ?? p.exerciseId} (exerciseId ${p.exerciseId}) with my equipment and current safety rules? Short.`,
+    tools: ['get_substitutes', 'get_equipment', 'get_active_session', 'get_recovery_profile'],
+    needs: ['training'],
+    available: () => true,
+  }),
+  'shorten-session': intent({
+    id: 'shorten-session',
+    version: 1,
+    tier: 'live',
+    params: z.object({ minutes: z.number().int().min(5).max(180) }),
+    label: (p) => `Only ${p.minutes} min left — what to cut?`,
+    question: (p) =>
+      `I only have about ${p.minutes} minutes left in this workout. What should I keep and what should I skip? Keep safety work and warm-ups.`,
+    tools: ['get_active_session', 'get_program', 'get_recovery_profile', 'get_tendon_exposure'],
+    needs: ['training'],
+    available: () => true,
+  }),
+  'explain-trends': intent({
+    id: 'explain-trends',
+    version: 1,
+    tier: 'analyst',
+    params: z.object({ lift: LIFT.optional() }),
+    label: (p) => (p.lift ? `Explain my ${LIFT_NAME[p.lift]} trend` : 'Explain my strength trends'),
+    question: (p) =>
+      `Explain my ${p.lift ? LIFT_NAME[p.lift] : 'strength'} trend${p.lift ? '' : 's'}: what is driving it and how confident can I be?`,
+    tools: [
+      'get_strength_trends',
+      'get_lift_history',
+      'compare_blocks',
+      'detect_plateaus',
+      'get_muscle_workload',
+    ],
+    needs: ['training'],
+    available: (env) => env.dashboard.totalSessions >= 3,
+  }),
+  forecast: intent({
+    id: 'forecast',
+    version: 1,
+    tier: 'analyst',
+    params: z.object({}),
+    label: () => 'When might I reach my goals?',
+    question: () =>
+      'If my current trends continued, when might I reach my goals? Give honest ranges and what would change them.',
+    tools: ['get_strength_trends', 'get_goal_status', 'get_program'],
+    needs: ['training'],
+    available: (env) => env.dashboard.goals.length > 0,
+  }),
+  'review-conditioning': intent({
+    id: 'review-conditioning',
+    version: 1,
+    tier: 'analyst',
+    params: z.object({}),
+    label: () => 'Is my tendon work enough?',
+    question: () =>
+      'Is my targeted tendon and conditioning work enough and well placed for my lifts this week?',
+    tools: ['get_tendon_exposure', 'get_program', 'get_recovery_profile', 'get_exercise_supports'],
+    needs: ['training'],
+    available: (env) => env.dashboard.totalSessions > 0,
+  }),
+  'safety-check': intent({
+    id: 'safety-check',
+    version: 1,
+    tier: 'analyst',
+    params: z.object({}),
+    label: () => 'What should I adjust for my symptoms?',
+    question: () =>
+      'Given my recent symptom check-ins and the safety rules APEX applied, what should I adjust in training this week? Do not diagnose; tell me when to get care.',
+    tools: ['get_recovery_profile', 'get_tendon_exposure', 'get_program', 'get_active_session'],
+    needs: ['training', 'recovery'],
+    available: () => true,
+  }),
+  'compare-plans': intent({
+    id: 'compare-plans',
+    version: 1,
+    tier: 'strategist',
+    params: z.object({}),
+    label: () => 'Would another plan fit me better?',
+    question: () =>
+      'Compare my current plan with the alternatives APEX offers for my schedule. Would another one fit me better, and why?',
+    tools: [
+      'get_program',
+      'simulate_program_change',
+      'get_strength_trends',
+      'get_goal_status',
+      'propose_program_change',
+    ],
+    needs: ['training'],
+    available: (env) => env.planner !== null,
   }),
   'why-plateau': intent({
     id: 'why-plateau',
@@ -230,6 +386,101 @@ export function starterIntents(env: IntentAvailability): IntentCall[] {
   if (env.dashboard.totalSessions >= 4) out.push({ id: 'compare-blocks', params: { weeks: 4 } })
   if (env.dashboard.totalSessions > 0) out.push({ id: 'explain-exposure', params: {} })
   return out.filter((c) => {
+    const r = resolveIntent(c)
+    return r !== null && r.def.available(env, r.params as never)
+  })
+}
+
+export type CoachScreen =
+  'home' | 'train' | 'plan' | 'session' | 'progress' | 'lift' | 'resilience' | 'review'
+
+export interface ScreenContext {
+  lift?: 'squat' | 'bench' | 'deadlift'
+  stalled?: ('squat' | 'bench' | 'deadlift')[]
+  sessionId?: string
+  exerciseId?: string
+  exerciseName?: string
+  minutes?: number
+  minutesLeft?: number
+}
+
+/** The contextual one-tap actions offered on each screen (no typing needed). */
+export function screenIntents(screen: CoachScreen, c: ScreenContext = {}): IntentCall[] {
+  const ex = c.exerciseId
+    ? { exerciseId: c.exerciseId, ...(c.exerciseName ? { name: c.exerciseName.slice(0, 80) } : {}) }
+    : null
+  const calls: IntentCall[] = (() => {
+    switch (screen) {
+      case 'home':
+        return [
+          { id: 'full-review', params: {} },
+          { id: 'why-today', params: {} },
+          { id: 'allocate-minutes', params: { minutes: c.minutes ?? 50 } },
+          { id: 'goal-status', params: {} },
+        ]
+      case 'train':
+      case 'plan':
+        return [
+          { id: 'why-today', params: {} },
+          { id: 'allocate-minutes', params: { minutes: c.minutes ?? 50 } },
+          { id: 'compare-plans', params: {} },
+        ]
+      case 'session':
+        return [
+          ...(ex
+            ? [
+                { id: 'explain-load' as const, params: ex },
+                { id: 'technique-cues' as const, params: ex },
+                { id: 'substitute' as const, params: ex },
+              ]
+            : []),
+          ...(c.minutesLeft !== undefined
+            ? [
+                {
+                  id: 'shorten-session' as const,
+                  params: { minutes: Math.max(5, Math.min(180, Math.round(c.minutesLeft))) },
+                },
+              ]
+            : []),
+        ]
+      case 'progress':
+        return [
+          ...(c.stalled?.length
+            ? [{ id: 'why-plateau' as const, params: { lift: c.stalled[0]! } }]
+            : []),
+          { id: 'explain-trends', params: {} },
+          { id: 'compare-blocks', params: { weeks: 4 } },
+          { id: 'support-lift', params: { lift: c.stalled?.[0] ?? 'bench' } },
+          { id: 'forecast', params: {} },
+        ]
+      case 'lift':
+        return c.lift
+          ? [
+              { id: 'why-plateau', params: { lift: c.lift } },
+              { id: 'explain-trends', params: { lift: c.lift } },
+              { id: 'support-lift', params: { lift: c.lift } },
+            ]
+          : []
+      case 'resilience':
+        return [
+          { id: 'explain-exposure', params: {} },
+          { id: 'review-conditioning', params: {} },
+          { id: 'safety-check', params: {} },
+        ]
+      case 'review':
+        return [
+          { id: 'review-session', params: c.sessionId ? { sessionId: c.sessionId } : {} },
+          { id: 'compare-plans', params: {} },
+          { id: 'compare-blocks', params: { weeks: 4 } },
+        ]
+    }
+  })()
+  return calls.filter((x) => resolveIntent(x) !== null)
+}
+
+/** The calls that local data can support right now (unsupported actions are not offered). */
+export function offerable(calls: readonly IntentCall[], env: IntentAvailability): IntentCall[] {
+  return calls.filter((c) => {
     const r = resolveIntent(c)
     return r !== null && r.def.available(env, r.params as never)
   })

@@ -13,6 +13,8 @@ import { BodyMapPanel } from '../body/BodyMapPanel'
 import { usePlateau } from '../../app/usePlateau'
 import { STATUS_LABEL, type PlateauStatus } from '../../domain/plateau/engine'
 import { Badge, Card, EmptyState, PageHeader, SectionTitle, Skeleton } from '../../ui/primitives'
+import { screenIntents } from '../../coach/intents'
+import { AskApex } from '../coach/AskApex'
 
 const LIFT_NAME = { bench: 'Bench press', squat: 'Squat', deadlift: 'Deadlift' } as const
 const fmt = (kg: number | null | undefined, unit: MassUnit, d = 0) =>
@@ -28,6 +30,15 @@ export function Progress() {
       <PageHeader
         title="Progress"
         subtitle="Actual lifts and estimates are always shown separately."
+        actions={
+          <AskApex
+            intents={screenIntents('progress', {
+              stalled: plateau?.reports
+                .filter((r) => r.analysis.status === 'plateau' || r.analysis.status === 'regression')
+                .map((r) => r.lift),
+            })}
+          />
+        }
       />
       {!dash ? (
         <div className="space-y-3">

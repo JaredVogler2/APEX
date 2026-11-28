@@ -1,5 +1,6 @@
 /** Whether the configured AI connection can be used right now, and what is missing if not. */
 import { priceFor } from './budget'
+import { modelForTier } from './routing'
 import { checkEndpoint, type EndpointContext } from './origins'
 import type { AiConfig } from './store'
 import type { VaultState } from './vault'
@@ -70,4 +71,16 @@ export function connectionLabel(config: AiConfig): string {
   if (config.mode === 'direct') return 'Direct to Anthropic'
   if (config.mode === 'loopback') return 'Model on this computer'
   return config.provider === 'anthropic' ? 'Your gateway (Anthropic)' : 'OpenAI-compatible gateway'
+}
+
+export function modelName(id: string): string {
+  return ANTHROPIC_MODELS.find((m) => m.id === id)?.name.replace(/^Claude /, '') ?? id
+}
+
+/** "Opus 5.5", or the per-tier models in tier order when the athlete chose different ones. */
+export function modelSummary(config: AiConfig): string {
+  const ids = [
+    ...new Set((['live', 'analyst', 'strategist'] as const).map((t) => modelForTier(config, t))),
+  ]
+  return ids.map(modelName).join(' · ')
 }

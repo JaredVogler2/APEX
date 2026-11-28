@@ -20,7 +20,7 @@ import { assertEgressAllowed, DATA_HANDLING_INSTRUCTION, type ContextFragment } 
 import { carriesData, estimateRequestTokens, fragmentsOf } from './messages'
 import { AiError, asAiError } from './errors'
 import { appOrigin, checkEndpoint, deploymentAllowlist } from './origins'
-import { route } from './routing'
+import { modelForTier, route } from './routing'
 import { loadAiConfig, monthUsage, recordUsage, type AiConfig, type UsageEntry } from './store'
 import type {
   AdapterResult,
@@ -214,7 +214,8 @@ export async function runAi<T>(
     : req.instructions
   const tools = capabilitiesFor(config.provider).toolCalls ? req.tools : undefined
 
-  const price = priceFor(config.model, config.customPrice, config.mode)
+  const model = modelForTier(config, req.tier)
+  const price = priceFor(model, config.customPrice, config.mode)
   if (!price) throw new AiError('pricing-unknown')
   const inputTokens = estimateRequestTokens(system, messages, tools)
   const perCall = worstCaseUsd(price, inputTokens, maxOutputTokens)
@@ -235,7 +236,7 @@ export async function runAi<T>(
     config.provider,
     config.mode,
     target.baseUrl,
-    config.model,
+    model,
     req.purpose,
     system,
     messages,
@@ -263,7 +264,7 @@ export async function runAi<T>(
       if (req.signal?.aborted) throw new AiError('aborted')
       const adapter = await deps.createAdapter(ac)
       const res = await adapter.send<T>({
-        model: config.model,
+        model,
         system,
         messages,
         maxOutputTokens,
@@ -312,7 +313,7 @@ export async function runAi<T>(
         at: started,
         purpose: req.purpose,
         provider: config.provider,
-        model: config.model,
+        model,
         inputTokens: streamedChars ? inputTokens : 0,
         outputTokens: outTokens,
         cacheReadTokens: 0,

@@ -8,6 +8,7 @@ import { capabilitiesFor } from '../ai/capabilities'
 import { defaultDeps, runAi, type AiDeps, type AiRunResult } from '../ai/client'
 import type { ContextFragment } from '../ai/consent'
 import { AiError, asAiError } from '../ai/errors'
+import { modelForTier } from '../ai/routing'
 import type { AiMessage, ContentPart } from '../ai/types'
 import {
   AnswerSchema,
@@ -47,6 +48,9 @@ export const TOOL_LABEL: Record<ToolName, string> = {
   compare_blocks: 'Comparing training blocks',
   simulate_program_change: 'Previewing a plan change',
   get_exercise_supports: 'Finding supporting exercises',
+  get_active_session: 'Reading the workout in progress',
+  get_exercise_info: 'Reading exercise cues',
+  get_substitutes: 'Finding safe alternatives',
   propose_program_change: 'Preparing a plan proposal',
   propose_workout: 'Preparing a workout proposal',
   propose_set_log: 'Preparing a set to log',
@@ -169,7 +173,7 @@ export async function runCoach(
   let toolCount = 0
   let repairs = 0
   let cost: number | null = 0
-  let model = config.model
+  let model = modelForTier(config, def.tier)
 
   for (let step = 0; step < LIMITS.modelCalls; step++) {
     if (req.signal?.aborted) throw new AiError('aborted')

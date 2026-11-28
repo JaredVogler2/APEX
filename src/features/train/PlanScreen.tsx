@@ -19,6 +19,8 @@ import { Sheet } from '../../ui/Sheet'
 import { Stepper } from '../../ui/Stepper'
 import { useToast } from '../../ui/Toast'
 import { BackButton } from '../settings/SettingsPage'
+import { screenIntents } from '../../coach/intents'
+import { AskApex } from '../coach/AskApex'
 
 const BUDGETS = [20, 30, 50, 75] as const
 const ROLE: Record<PlannedSlot['role'], string> = { main: 'Main lift', secondary: 'Supporting', accessory: 'Accessory', resilience: 'Tendon & stability' }
@@ -93,7 +95,10 @@ export function PlanScreen() {
     <div className="mx-auto max-w-3xl px-4 pb-32">
       <header className="safe-top pt-4">
         <BackButton label="Train" onClick={() => back({ name: 'train' })} />
-        <h1 className="text-[28px] font-bold leading-tight">Plan a session</h1>
+        <div className="flex items-start justify-between gap-3">
+          <h1 className="min-w-0 text-[28px] font-bold leading-tight">Plan a session</h1>
+          <AskApex intents={screenIntents('plan', { minutes: Math.round(budgetMin) })} className="shrink-0" />
+        </div>
         <p className="text-[14px] text-text-2">Built from your logs, equipment, time and any symptoms. You can change anything in the workout.</p>
       </header>
 

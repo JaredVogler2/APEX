@@ -51,3 +51,8 @@ encrypted backup round-trip and wrong-passphrase failure; cross-tab live-query p
     no third-party origins.
 11. Accessibility: axe scan of each main screen (light and dark), keyboard-only session logging,
     320 px and 430 px widths without horizontal overflow.
+12. Ask APEX (stage 13, `ask-apex.spec.ts`): two taps to an answer on every major screen with no
+    typing; workout timer and unsaved entries preserved across open/close; proactive suggestions
+    (snooze persists, tap runs in place); with AI configured, no request on launch, set completion
+    or suggestions, exactly one request after tap + confirmation using the per-type model; offline
+    answers on the device; axe and keyboard focus return.

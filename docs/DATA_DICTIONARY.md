@@ -163,8 +163,10 @@ No hidden chain-of-thought is stored.
 `before?`, `after?` (compact JSON, no credentials).
 
 ### `settings` (key/value)
-Theme, units, feature flags, timer sound/haptics, body-figure choice, storage nudges. (AI
-configuration lives in the separate device-level `apex-ai` database below.)
+Theme, units, feature flags, timer sound/haptics, body-figure choice, storage nudges,
+`coach.suggestionsHidden` (suggestion ID → hidden-until epoch ms, written by "Not now" / dismiss on
+Home's For you; pruned of expired entries on write; safety notices ignore it). (AI configuration
+lives in the separate device-level `apex-ai` database below.)
 
 ### `coachThreads`, `coachMessages`, `coachMemories` (v6)
 - `coachThreads`: `title`, `intentId`. Deleting a thread deletes its messages.
@@ -180,10 +182,13 @@ Audit entries for these tables never copy their text.
 Shared by the real and demo training databases; deleted by "Delete all data".
 - `config` (key `ai`): `enabled`, `provider` (`anthropic`/`openai-compatible`), `mode`
   (`gateway`/`direct`/`loopback`), `endpoint` (base URL, no credentials or query), `model`,
-  `depth` (`fast`/`balanced`/`deep`), `fallbacks`, `consent` (`training`, `recovery`, `profile`,
+  `depth` (`fast`/`balanced`/`deep`), `tierModels` (`live`/`analyst`/`strategist` → model ID or
+  null = main model; Anthropic connections only; absent in older configs → all null),
+  `fallbacks`, `consent` (`training`, `recovery`, `profile`,
   `notes`, `media` — all false by default), `limits` (`perCallUsd`, `perSessionUsd`,
   `perMonthUsd`, `maxOutputTokens`), `customPrice`, `directAcknowledgedAt`, `autoLockMinutes`,
-  `lastTest`. Validated by Zod on read (corrupt → defaults).
+  `coachAck` (destination origin + categories the athlete confirmed for coach requests), `lastTest`.
+  Validated by Zod on read (corrupt → defaults).
 - `vault` (key `credential`): `{ envelope, hint, createdAt }` where `envelope` is the
   `data/crypto.ts` AES-GCM-256 envelope (PBKDF2-SHA-256, 600,000 iterations, 16-byte salt, 12-byte
   IV, header bound as AAD) of `{ v, secret, origin }` — the origin is authenticated, so the

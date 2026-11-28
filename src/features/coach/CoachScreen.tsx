@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react'
+import { useId, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useDb, useProfile } from '../../app/db-context'
 import { navigate } from '../../app/router'
@@ -22,7 +22,6 @@ import {
 } from '../../ui/primitives'
 import { AiStatusCard } from './AiStatusCard'
 import { stopCoach, useCoachRun } from './coachService'
-import { clearPendingIntent, peekPendingIntent } from './pendingIntent'
 import { MemoryCard } from './MemoryCard'
 import { useAskFlow } from './useAskFlow'
 
@@ -48,8 +47,6 @@ export function CoachScreen() {
   const flow = useAskFlow()
   const run = useCoachRun()
   const threads = useLiveQuery(() => listThreads(db), [db])
-  const [pendingCall, setPendingCall] = useState<IntentCall | null>(() => peekPendingIntent())
-  useEffect(() => clearPendingIntent(), [])
   const [text, setText] = useState('')
   const inputId = useId()
   const insights = dash
@@ -77,29 +74,6 @@ export function CoachScreen() {
             : 'On-device answers from your logs. Connect an AI for conversations.'
         }
       />
-
-      {pendingCall ? (
-        <Card
-          className="mb-3 flex flex-wrap items-center gap-3 border border-info/40"
-          data-testid="pending-intent"
-        >
-          <span className="min-w-0 flex-1 font-semibold">{label(pendingCall)}</span>
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={() => {
-              const c = pendingCall
-              setPendingCall(null)
-              flow.start(c)
-            }}
-          >
-            Ask
-          </Button>
-          <Button size="sm" variant="ghost" onClick={() => setPendingCall(null)}>
-            Not now
-          </Button>
-        </Card>
-      ) : null}
 
       <SectionTitle>Ask APEX</SectionTitle>
       <Card className="space-y-3">

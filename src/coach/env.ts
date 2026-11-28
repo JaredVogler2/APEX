@@ -6,7 +6,7 @@ import type { Consent } from '../ai/consent'
 import type { PlannerState } from '../app/usePlanner'
 import type { PlateauState } from '../app/usePlateau'
 import type { ResilienceState } from '../app/useResilience'
-import type { Equipment, Profile, Program, SessionRecord, SetLog } from '../data/records'
+import type { Equipment, Profile, Program, SessionRecord, SetLog, Slot } from '../data/records'
 import type { Dashboard } from '../domain/analytics/dashboard'
 import type { CatalogExercise } from '../domain/catalog/types'
 import type { LocalDate } from '../domain/time/time'
@@ -25,6 +25,7 @@ export interface CoachData {
   recentSessions(limit: number): Promise<SessionRecord[]>
   activeSession(): Promise<SessionRecord | undefined>
   setsForSession(id: string): Promise<SetLog[]>
+  slotsForSession(id: string): Promise<Slot[]>
   sets(ids: readonly string[]): Promise<SetLog[]>
   setsSince(date: LocalDate): Promise<SetLog[]>
 }

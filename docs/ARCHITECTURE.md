@@ -132,7 +132,7 @@ tie-breaking, safety filter last (hard constraints can only remove or reduce wor
 with a time breakdown and trade-off explanations. In-session adaptation re-runs the same model on
 the remaining work.
 
-## 6. AI transport and coach (stages 08–09)
+## 6. AI transport and coach (stages 08–09, 13)
 
 - **Adapters** declare capabilities (`streaming`, `toolCalls`, `structuredOutput`, `vision`,
   `modelList`, `usage`). Implemented: Anthropic Messages via user gateway (preferred), Anthropic
@@ -144,6 +144,13 @@ the remaining work.
   and tool output, no network or mutation tools. Mutations are proposals with exact diffs against a
   base `rev`; accepting applies them in one audited transaction; stale proposals are invalidated.
 - **Offline/no-AI coach**: deterministic summaries and suggestions from the same analytics.
+- **Ask APEX in place (stage 13, ADR 0015)**: a small button on Home (For you), Train, Plan, the
+  workout header, Progress, lift detail, Resilience and session review opens a lazily loaded panel
+  (bottom sheet on phones, side panel on desktop) listing that screen's one-tap actions
+  (`screenIntents` filtered by `offerable`); the answer renders in the panel, so the screen and any
+  running workout stay mounted. Proactive suggestions (`coach/suggestions.ts`) are pure and local;
+  only a tap runs an action. Optional per-tier models (`tierModels`) are chosen by the athlete;
+  routing never escalates.
 
 ## 7. PWA
 
@@ -183,6 +190,7 @@ cross-tab, export/restore, accessibility (axe) and network-capture privacy proof
 | 07 planner | 02–06 | templates, time model, generator, adaptation, weekly review |
 | 08 AI transport | 01 | adapters, vault, consent, budgets, CSP allowlist |
 | 09 coach | 04–08 | tools, proposals, agent loop, memory, Coach UI |
+| 13 AI experience (core) | 08, 09 | Ask APEX on every major screen, proactive local suggestions, per-tier models, setup checklist |
 | 10 lab (flagged) | 06, 07, 09 | N-of-1 experiments |
 | 11 advanced (flagged) | 03 | typed/voice parsing, QR/NFC, video annotation, wake lock, imports |
 | 12 release | all | audit, red-team, docs, final status |

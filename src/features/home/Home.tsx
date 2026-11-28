@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { lazy, Suspense, type ReactNode } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useDb, useProfile, useSetting } from '../../app/db-context'
 import { Link, navigate } from '../../app/router'
@@ -25,6 +25,9 @@ import { Badge, Banner, Skeleton } from '../../ui/primitives'
 import { HomeResilienceCard } from '../resilience/HomeResilienceCard'
 
 const LIFT_NAME = { bench: 'Bench', squat: 'Squat', deadlift: 'Deadlift' } as const
+
+// Suggestions load just after Home renders so the first paint stays light.
+const ForYou = lazy(() => import('../coach/ForYou').then((m) => ({ default: m.ForYou })))
 
 function fmt(kg: number | null | undefined, unit: MassUnit, digits = 0): string {
   if (kg === null || kg === undefined) return '—'
@@ -125,7 +128,13 @@ export function Home() {
         </Link>
       ) : null}
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-[1.35fr_1fr]">
+      <div className="mt-4">
+        <Suspense fallback={<Skeleton className="h-24 w-full" />}>
+          <ForYou minutes={profile?.sessionMinutes ?? 50} />
+        </Suspense>
+      </div>
+
+      <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-[1.35fr_1fr]">
         <div className="space-y-4">
           {dash === undefined ? (
             <Skeleton className="h-36 w-full" />
@@ -389,11 +398,12 @@ function LiftTile({
   return (
     <Link
       to={{ name: 'lift', key: lift.lift }}
-      className={cx('card flex flex-col gap-2 p-3', highlight && 'glow')}
+      className={cx('card flex min-w-0 flex-col gap-2 p-3', highlight && 'glow')}
       aria-label={`${LIFT_NAME[lift.lift]}: ${best !== null ? `best confirmed single ${fmt(best, unit)} ${unit}` : lift.latestE1rm !== null ? `estimated max ${fmt(lift.latestE1rm, unit)} ${unit}` : 'no data yet'}${target ? `, target ${fmt(target, unit)}` : ''}`}
     >
       <span className="text-[14px] font-semibold">{LIFT_NAME[lift.lift]}</span>
-      <div className="flex items-center justify-between gap-1">
+      {/* On very narrow phones the ring wraps under the number instead of overflowing. */}
+      <div className="flex flex-wrap items-center justify-between gap-1">
         <span className="min-w-0">
           <span className="num block text-[20px] font-bold leading-none">
             {shown !== null ? fmt(shown, unit) : '—'}

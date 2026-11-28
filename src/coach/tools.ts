@@ -4,16 +4,18 @@
  * build validated proposals (nothing is written). No filesystem, network, shell or credential
  * access exists here — the model cannot reach anything not listed.
  */
+import { TOOL_NAMES, type ToolName } from './toolNames'
 import { z } from 'zod'
 import { CATEGORY_INFO, type DataCategory } from '../ai/consent'
 import type { ToolSpec } from '../ai/types'
 import { REGION_LABEL } from '../domain/body/regions'
-import { muscleBalance } from '../domain/body/muscleBalance'
-import { supportersOf } from '../domain/catalog/graph'
+import { muscleBalance, REGION_INFO } from '../domain/body/muscleBalance'
+import { substitutes, supportersOf } from '../domain/catalog/graph'
 import { planSession, type SessionPlan } from '../domain/planner/generate'
 import { TEMPLATES, templateById } from '../domain/planner/templates'
 import { STATUS_LABEL } from '../domain/plateau/engine'
 import { areaStatusLabel, summarizeAreas } from '../domain/resilience/groups'
+import { checkExercise } from '../domain/resilience/safety'
 import { estimate1rm } from '../domain/strength/e1rm'
 import { dayNumber, formatLocalDate, type LocalDate } from '../domain/time/time'
 import { formatMass } from '../domain/units/mass'
@@ -389,7 +391,7 @@ export const TOOLS = {
         evidence.push({
           id,
           kind: 'goal',
-          label: `${g.title}: ${g.achieved ? 'achieved' : `${kg(env, g.remainingKg)} to go`}`,
+          label: `${g.title}: ${g.achieved ? 'achieved' : g.remainingKg === null ? 'no confirmed result yet' : `${kg(env, g.remainingKg)} to go`}`,
           link: { route: 'progress' },
         })
         return {
@@ -517,12 +519,13 @@ export const TOOLS = {
         evidence.push({
           id,
           kind: 'muscle',
-          label: `${r.region}: ${r.weeklySets ?? '—'} sets/week (typical ${r.range[0]}–${r.range[1]})`,
+          label: `${REGION_INFO[r.region].label}: ${r.weeklySets ?? '—'} sets/week (typical ${r.range[0]}–${r.range[1]})`,
           link: { route: 'progress' },
         })
         return {
           ref: id,
           region: r.region,
+          name: REGION_INFO[r.region].label,
           weeklySets: r.weeklySets,
           typicalRange: r.range,
           status: r.tone,
@@ -909,6 +912,134 @@ export const TOOLS = {
     },
   }),
 
+  get_active_session: def({
+    name: 'get_active_session',
+    description:
+      'The workout in progress, if any: elapsed vs budgeted minutes, each exercise with its plan, status and sets logged so far, and the current exercise.',
+    category: 'training',
+    input: z.object({}),
+    async run(_input, env) {
+      const s = await env.data.activeSession()
+      if (!s) return { title: 'Workout in progress', data: { active: false }, evidence: [] }
+      const sets = (await env.data.setsForSession(s.id)).filter((x) => x.deletedAt === null)
+      const slots = await env.data.slotsForSession(s.id)
+      const paused = s.pauses.reduce((t, p) => t + ((p.end ?? env.now) - p.start), 0)
+      const id = `session:${s.id}`
+      return {
+        title: 'Workout in progress',
+        data: {
+          ref: id,
+          active: true,
+          title: s.title,
+          elapsedMinutes: Math.round((env.now - s.startedAt - paused) / 60000),
+          budgetMinutes: s.timeBudgetMin,
+          currentExerciseId: slots.find((x) => x.id === s.activeSlotId)?.exerciseId ?? null,
+          exercises: slots.map((x) => ({
+            exercise: exName(env, x.exerciseId),
+            exerciseId: x.exerciseId,
+            role: x.role,
+            status: x.status,
+            plan: describePrescription(x.prescription, env.unit),
+            why: x.rationale ?? null,
+            setsLogged: sets
+              .filter((y) => y.slotId === x.id)
+              .map(
+                (y) =>
+                  `${kg(env, y.loadKg, 1) ?? ''}${y.loadKg !== null ? ' × ' : ''}${y.reps ?? (y.durationSec !== null ? `${Math.round(y.durationSec)}s` : '?')}${y.rir !== null ? ` @ RIR ${y.rir}` : ''}`,
+              ),
+          })),
+        },
+        evidence: [{ id, kind: 'session', label: `${s.title} (in progress)`, date: s.localDate }],
+      }
+    },
+  }),
+
+  get_exercise_info: def({
+    name: 'get_exercise_info',
+    description:
+      'Catalog facts for one exercise: how to perform it, coaching cues, cautions, muscles, typical reps and evidence notes.',
+    category: 'training',
+    input: z.object({ exerciseId: z.string().max(80) }),
+    run({ exerciseId }, env) {
+      const e = env.exercises.find((x) => x.id === exerciseId)
+      if (!e) throw new ProposalError(`Unknown exerciseId "${exerciseId}".`)
+      const id = `exercise:${e.id}`
+      return {
+        title: e.name,
+        data: {
+          ref: id,
+          name: e.name,
+          how: e.action,
+          cues: e.cues,
+          cautions: e.cautions,
+          primary: e.primary,
+          secondary: e.secondary,
+          typicalReps: e.typical.repRange,
+          conditioningNote: e.resilience?.evidenceNote ?? null,
+        },
+        evidence: [{ id, kind: 'exercise', label: e.name, link: { route: 'exercise', id: e.id } }],
+      }
+    },
+  }),
+
+  get_substitutes: def({
+    name: 'get_substitutes',
+    description:
+      'Safe alternatives to an exercise with the athlete’s equipment, honouring current safety rules (blocked or held exercises are flagged).',
+    category: 'training',
+    input: z.object({ exerciseId: z.string().max(80) }),
+    run({ exerciseId }, env) {
+      const target = env.exercises.find((x) => x.id === exerciseId)
+      if (!target) throw new ProposalError(`Unknown exerciseId "${exerciseId}".`)
+      const own = env.equipment.filter((e) => e.deletedAt === null && e.available)
+      const inventory = own.length
+        ? { kinds: new Set(own.map((e) => e.kind)) }
+        : {
+            kinds: new Set([
+              'barbell',
+              'plates',
+              'rack',
+              'bench',
+              'dumbbells',
+              'cable',
+              'machine-selectorized',
+              'machine-plate-loaded',
+              'bodyweight-station',
+              'band',
+            ] as const),
+          }
+      const options = substitutes(
+        target,
+        env.exercises,
+        { inventory, blockedTissues: env.resilience.constraints.tissueLimits },
+        8,
+      )
+        .map((o) => ({ o, check: checkExercise(o.exercise, env.resilience.constraints) }))
+        .filter((x) => x.check.mode !== 'blocked')
+        .slice(0, 5)
+      return {
+        title: `Alternatives to ${target.name}`,
+        data: {
+          for: target.name,
+          options: options.map(({ o, check }) => ({
+            ref: `exercise:${o.exercise.id}`,
+            exercise: o.exercise.name,
+            exerciseId: o.exercise.id,
+            why: o.reasons,
+            holdLoads: check.mode === 'hold',
+          })),
+          note: 'Swap in the workout screen (Swap) — the coach cannot change the workout directly.',
+        },
+        evidence: options.map(({ o }): EvidenceRecord => ({
+          id: `exercise:${o.exercise.id}`,
+          kind: 'exercise',
+          label: o.exercise.name,
+          link: { route: 'exercise', id: o.exercise.id },
+        })),
+      }
+    },
+  }),
+
   propose_program_change: def({
     name: 'propose_program_change',
     description:
@@ -1018,10 +1149,9 @@ export const TOOLS = {
       }
     },
   }),
-} as const
+} as const satisfies Record<ToolName, unknown>
 
-export type ToolName = keyof typeof TOOLS
-export const TOOL_NAMES = Object.keys(TOOLS) as ToolName[]
+export { TOOL_NAMES, type ToolName }
 export const PROPOSAL_TOOLS: readonly ToolName[] = [
   'propose_program_change',
   'propose_workout',
