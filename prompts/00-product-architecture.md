@@ -6,3 +6,6 @@ Act as principal product designer, strength-training systems engineer and staff 
 - Make an explicit threat model covering public deploy integrity, XSS, malicious dependencies, provider requests, local vault, service worker update, shared devices, backup, prompt injection, cross-tab consistency, and iOS eviction.
 - Research current official SDK/provider/platform docs; maintain sourced exercise science references, confidence and scope, no medical claims. Evaluate alternatives, select smallest maintainable stack, keep Vercel static hosting only.
 Acceptance: architecture diagram, data dictionary, wireflow/design tokens, ADRs, test plan and requirements matrix exist; no invented history, no cloud data path, a coherent implementation plan with stage dependencies. Then proceed to 01.
+
+## Branding and AI accessibility
+Apply APEX — by jaredvogler.com product identity and contextual zero-prompt coaching requirements from stage 13 from the initial wireflows and design system. Stage 13 is core, not optional. No external branding assets or automatic website requests; no domain deployment implied.
