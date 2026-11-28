@@ -27,6 +27,7 @@ import {
   type GoalStatus,
   type LiftGroup,
 } from '../strength/goals'
+import { benchmarkEvidence, type BenchmarkEvidence } from '../strength/benchmarks'
 import type { E1rmMethod } from '../strength/e1rm'
 
 export interface RawSet {
@@ -99,6 +100,7 @@ export interface Dashboard {
   body: BodyTrend
   dots: number | null
   weeks: WeekMetrics[]
+  benchmarks: BenchmarkEvidence[]
   streakWeeks: number
   sessionsThisWeek: number
   totalSessions: number
@@ -318,6 +320,7 @@ export function computeDashboard(input: DashboardInput): Dashboard {
   const done = sessions
     .filter((s) => s.status === 'completed')
     .sort((a, b) => a.startedAt - b.startedAt)
+  const doneIds = new Set(done.map((s) => s.id))
   const thisWeekStart = addDays(asOf, -((((dayNumber(asOf) + 3) % 7) + 7) % 7))
   const durations = done.slice(-10).map((s) => {
     const end = s.endedAt ?? s.startedAt
@@ -331,6 +334,7 @@ export function computeDashboard(input: DashboardInput): Dashboard {
     body,
     dots: dotsScore,
     weeks,
+    benchmarks: benchmarkEvidence(sets.filter((s) => doneIds.has(s.sessionId)), asOf),
     streakWeeks: weekStreak(
       done.map((s) => s.localDate),
       asOf,

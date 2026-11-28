@@ -1,6 +1,6 @@
 import type { BalanceTone, BodyRegionId } from '../../domain/body/muscleBalance'
 import { AnatomyAtlas } from './AnatomyAtlas'
-import { TendonAtlas, type TendonFocus } from './TendonAtlas'
+import { TendonAtlas, type TendonFocus, type TendonStrength } from './TendonAtlas'
 import type { Figure } from './atlas/artwork'
 
 /**
@@ -27,6 +27,7 @@ export interface BodyHeatMapProps {
   /** Heat mode: 0–1 per region (share of the most-trained region). */
   heat?: Partial<Record<BodyRegionId, number>>
   focus?: TendonFocus
+  tendonStrength?: TendonStrength
   selected?: BodyRegionId | null
   onSelect?: (id: BodyRegionId) => void
   /** Thumbnail: one view, cropped, with only this region coloured. */
@@ -36,7 +37,14 @@ export interface BodyHeatMapProps {
 
 export function BodyHeatMap(p: BodyHeatMapProps) {
   if (p.mode === 'focus') {
-    return <TendonAtlas figure={p.figure} focus={p.focus} className={p.className} />
+    return (
+      <TendonAtlas
+        figure={p.figure}
+        focus={p.focus}
+        strength={p.tendonStrength}
+        className={p.className}
+      />
+    )
   }
 
   const regionFill = (

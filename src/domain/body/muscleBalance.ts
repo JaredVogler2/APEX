@@ -156,7 +156,7 @@ export function muscleBalance(args: {
     const val = `${r1(v)} sets/week`
     if (v < rg.red) {
       tone = 'red'
-      reasons.push(`Very low: ${val} (typical ${rg.low}–${rg.high}). A possible weak spot.`)
+      reasons.push(`Very low: ${val} (typical ${rg.low}–${rg.high}).`)
     } else if (v < rg.low) {
       tone = 'yellow'
       reasons.push(`Below the typical range: ${val} (typical ${rg.low}–${rg.high}).`)
@@ -217,6 +217,6 @@ export function muscleBalance(args: {
 export const TONE_LABEL: Record<BalanceTone, string> = {
   green: 'In range',
   yellow: 'Check',
-  red: 'Weak spot',
+  red: 'Low exposure',
   none: 'No data',
 }

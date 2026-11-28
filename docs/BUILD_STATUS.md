@@ -4,6 +4,15 @@ Resume instructions for a fresh session: read `CLAUDE.md`, this file, then the n
 prompt in `prompts/`. Run `npx -y npm@11.6.2 ci` (npm 10 cannot install this lockfile — see
 ADR 0010), then `npm run verify` and `npm run e2e`.
 
+## Exposure and strength comparisons (2026-11-28)
+
+- Progress reuses the shaded atlas for muscle exposure over four completed weeks.
+- The strength layer compares completed loads at matching reps, exercise standard, equipment and
+  side. Personal targets take precedence over an earlier comparable best. Missing comparisons stay
+  gray. Tendon Focus can display strength on exercises that meaningfully load each area.
+- Related strength gaps compare each exercise with its own targets or earlier bests. Catalog
+  support relationships and shared muscle roles identify plausible priorities to investigate.
+
 ## Vercel and anatomy update (2026-11-28)
 
 - The Vercel header gate compares parsed configuration values so formatting changes made during

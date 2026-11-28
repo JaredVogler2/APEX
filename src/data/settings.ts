@@ -37,6 +37,11 @@ export const SETTINGS = {
   persistRequested: def('storage.persistRequested', z.boolean(), false),
   flags: def('flags', z.record(z.string(), z.boolean()), {} as Record<string, boolean>),
   retentionDays: def('storage.softDeleteRetentionDays', z.number().int().min(1).max(3650), 30),
+  strengthBenchmarks: def(
+    'analytics.strengthBenchmarks',
+    z.record(z.string().max(300), z.number().positive().max(5000)),
+    {} as Record<string, number>,
+  ),
   bodyFigure: def('ui.bodyFigure', z.enum(['auto', 'male', 'female']), 'auto'),
   /** When the athlete accepted the voice-input disclosure (null = not yet; stage 11). */
   voiceConsentAt: def('input.voiceConsentAt', z.number().int().nullable(), null),

@@ -1,4 +1,4 @@
-import { useProfile } from '../../app/db-context'
+import { useProfile, useSetting } from '../../app/db-context'
 import { Link } from '../../app/router'
 import { useDashboard } from '../../app/useDashboard'
 import type { Dashboard } from '../../domain/analytics/dashboard'
@@ -6,7 +6,10 @@ import { MUSCLE_LABEL } from '../../domain/catalog/labels'
 import type { MuscleId } from '../../domain/catalog/types'
 import { formatLocalDate } from '../../domain/time/time'
 import { fromKg, type MassUnit } from '../../domain/units/mass'
-import { BodyMap } from '../../ui/BodyMap'
+import { BodyHeatMap } from '../body/BodyHeatMap'
+import { SETTINGS } from '../../data/settings'
+import { BODY_REGIONS, REGION_INFO } from '../../domain/body/muscleBalance'
+import { addDays, isoWeekKey } from '../../domain/time/time'
 import { BarChart, Sparkline } from '../../ui/charts'
 import { Icon } from '../../ui/Icon'
 import { usePlateau } from '../../app/usePlateau'
@@ -279,7 +282,11 @@ function GoalCard({
 
 function TrainingLoad({ dash }: { dash: Dashboard }) {
   const weeks = dash.weeks.slice(-8)
-  const last4 = dash.weeks.slice(-4)
+  const [figurePref] = useSetting(SETTINGS.bodyFigure)
+  const profile = useProfile()
+  const figure = figurePref === 'auto' ? (profile?.dotsCategory === 'female' ? 'female' : 'male') : figurePref
+  const fullWeeks = new Set([1, 2, 3, 4].map((offset) => isoWeekKey(addDays(dash.asOf, -offset * 7))))
+  const last4 = dash.weeks.filter((week) => fullWeeks.has(week.week))
   const muscleTotals: Partial<Record<MuscleId, number>> = {}
   for (const w of last4)
     for (const [m, v] of Object.entries(w.muscleSets) as [MuscleId, number][])
@@ -341,17 +348,18 @@ function TrainingLoad({ dash }: { dash: Dashboard }) {
               set(s) without effort recorded.
             </p>
           </Card>
-          <Card>
+          <Card data-testid="muscle-exposure">
             <p className="text-[14px] font-semibold text-text-2">
               Muscle exposure, last 4 weeks <span className="font-normal text-text-3">(proxy)</span>
             </p>
-            <BodyMap
-              intensity={Object.fromEntries(
-                Object.entries(muscleTotals).map(([k, v]) => [k, (v ?? 0) / maxM]),
-              )}
-              label="Relative weekly set exposure by muscle"
-              height={190}
-            />
+            <BodyHeatMap figure={figure} mode="heat" heat={Object.fromEntries(
+              BODY_REGIONS.map((region) => [region,
+                Math.max(0, ...REGION_INFO[region].muscles.map((muscle) => muscleTotals[muscle] ?? 0)) / maxM,
+              ]),
+            )} />
+            <div className="grid grid-cols-2 text-center text-[12px] text-text-2" aria-hidden>
+              <span>Front</span><span>Back</span>
+            </div>
             <table className="mt-2 w-full text-[13px]">
               <caption className="sr-only">Sets per muscle, last 4 weeks</caption>
               <tbody>
@@ -362,15 +370,14 @@ function TrainingLoad({ dash }: { dash: Dashboard }) {
                     <tr key={m} className="border-t border-line">
                       <td className="py-1 text-text-2">{MUSCLE_LABEL[m]}</td>
                       <td className="num py-1 text-right font-semibold">
-                        {(v / Math.max(1, last4.length)).toFixed(1)}/wk
+                        {(v / 4).toFixed(1)}/wk
                       </td>
                     </tr>
                   ))}
               </tbody>
             </table>
             <p className="mt-2 text-[12px] text-text-3">
-              Primary muscles count a full set, secondary half. A rough proxy for planning, not
-              measured muscle activity.
+              Weekly average across four completed calendar weeks. Primary muscles count a full set and secondary muscles count half.
             </p>
           </Card>
           <Card>

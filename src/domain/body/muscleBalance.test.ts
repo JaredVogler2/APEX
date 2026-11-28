@@ -27,7 +27,7 @@ describe('muscle balance', () => {
     expect(b.weeksUsed).toBe(4)
     expect(b.regions.chest).toMatchObject({ tone: 'green', weeklySets: 12 })
     expect(b.regions.biceps.tone).toBe('red') // 1 set/week (minor: red < 2)
-    expect(b.regions.biceps.reasons[0]).toMatch(/possible weak spot/)
+    expect(b.regions.biceps.reasons[0]).toMatch(/Very low/)
     expect(b.regions['side-delts'].tone).toBe('yellow') // 3 < 4
     expect(b.regions.quads.tone).toBe('yellow') // 25 > 22
     expect(b.regions.quads.reasons[0]).toMatch(/Above the typical range/)

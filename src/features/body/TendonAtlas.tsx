@@ -5,23 +5,38 @@ import { TENDON_ATTACHMENTS } from './atlas/tendons'
 
 export type TendonFocus = Partial<Record<AreaGroupId, { intensity: number; flagged: boolean }>>
 
+export type TendonStrength = Partial<Record<AreaGroupId, boolean | undefined>>
+
 function TendonShape({
   path,
   area,
   focus,
+  strength,
 }: {
   path: string
   area: AreaGroupId
   focus: TendonFocus
+  strength?: TendonStrength
 }) {
   const shade = useId()
   const { intensity = 0, flagged = false } = focus[area] ?? {}
-  const core =
+  const below = strength?.[area]
+  const color = below === undefined ? '#c6ccd4' : below ? '#d73b43' : '#17804a'
+  const loadColor =
     intensity > 0
       ? `color-mix(in srgb, #174fc5 ${Math.round(intensity * 82 + 18)}%, #d3e7fa)`
       : '#c6ccd4'
+  const core = strength ? color : loadColor
+  const hasValue = strength ? below !== undefined : intensity > 0
   return (
-    <g data-tendon={area} data-intensity={intensity} data-flagged={flagged}>
+    <g
+      data-strength={
+        strength ? (below === undefined ? 'unknown' : below ? 'below' : 'met') : undefined
+      }
+      data-tendon={area}
+      data-intensity={intensity}
+      data-flagged={flagged}
+    >
       <defs>
         <linearGradient id={shade} x1="0" y1="0.14" x2="1" y2="0.42">
           <stop stopColor={core} stopOpacity=".72" />
@@ -35,9 +50,9 @@ function TendonShape({
       <path
         d={path}
         fill={`url(#${shade})`}
-        stroke={intensity > 0 ? '#183e7a' : '#8c96a3'}
+        stroke={hasValue ? core : '#8c96a3'}
         strokeWidth=".8"
-        opacity={intensity > 0 || flagged ? 1 : 0.42}
+        opacity={hasValue || flagged ? 1 : 0.42}
       />
       {flagged ? (
         <path
@@ -56,10 +71,12 @@ function TendonShape({
 export function TendonAtlas({
   figure,
   focus = {},
+  strength,
   className,
 }: {
   figure: Figure
   focus?: TendonFocus
+  strength?: TendonStrength
   className?: string
 }) {
   const { front, back, lumbar } = TENDON_ATTACHMENTS[figure]
@@ -80,16 +97,16 @@ export function TendonAtlas({
       ).map(([view, attachments, mirror]) => (
         <g key={view} data-view={view}>
           {attachments.map(([area, path]) => (
-            <TendonShape key={path} path={path} area={area} focus={focus} />
+            <TendonShape key={path} path={path} area={area} focus={focus} strength={strength} />
           ))}
           <g transform={`translate(${mirror} 0) scale(-1 1)`}>
             {attachments.map(([area, path]) => (
-              <TendonShape key={path} path={path} area={area} focus={focus} />
+              <TendonShape key={path} path={path} area={area} focus={focus} strength={strength} />
             ))}
           </g>
         </g>
       ))}
-      <TendonShape path={lumbar} area="back" focus={focus} />
+      <TendonShape path={lumbar} area="back" focus={focus} strength={strength} />
     </svg>
   )
 }
