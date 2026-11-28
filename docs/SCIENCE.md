@@ -23,6 +23,7 @@ practice-based convention. Citations were curated from the literature as known t
 | Periodization | Simple, stable block structure; no daily strategy switching. | Williams TD et al. Sports Med 2017;47(10):2083–2100 | Moderate; periodized ≥ non-periodized for strength, models broadly similar. |
 | Warm-up | Progressive specific ramp (capped sets) before main lifts. | McCrary JM et al. Br J Sports Med 2015;49(14):935–942 | Low–moderate; ramp structure is convention. |
 | Sticking points | Logged as observations only; not proof of a weak muscle. | Kompf J, Arandjelović O. Sports Med 2016;46(6):751–762 | Low for diagnostic use. |
+| Planner defaults (stage 07) | Templates: novice linear (3 × 5) and double progression (3 × 6–8); intermediate top set + back-offs (heavy 3s / medium 5s, back-offs at 90%); advanced daily undulation. RIR 2 for most work, review week every 4th week (fewer sets, +1 RIR). Loads from the comparable estimated max with Epley's inverse at the target reps + RIR, rounded down to the equipment increment; increases are one increment (linear/double) or capped at +5% over the last comparable top set; a miss → ~5% lighter; holds under symptoms/restrictions; unknown lifts get no load. Duration from the session time model; trimming order: second tendon item, optional accessories, last tendon item, remaining accessories, secondary sets, main back-offs, secondary lift — never rests or warm-ups. | RIR-based autoregulation: Helms ER et al. Strength Cond J 2016;38(4):42–49; Zourdos MC et al. J Strength Cond Res 2016;30(1):267–275 | Product defaults; transparent and editable, not individual prescriptions. |
 
 ## Tendon and connective tissue (stage 05)
 | Topic | Use | Sources | Confidence / limits |
@@ -32,6 +33,7 @@ practice-based convention. Citations were curated from the literature as known t
 | Eccentrics | Available, not presented as uniquely superior. | Alfredson H et al. Am J Sports Med 1998;26(3):360–366; Beyer 2015; Malliaras P et al. Sports Med 2013;43(4):267–286 | Moderate; comparable outcomes to HSR in trials. |
 | Isometrics | Sub-maximal holds (no maximal isometrics by default); pain-relief effects **not** claimed. | Rio E et al. Br J Sports Med 2015;49(19):1277–1283 (n = 6); Holden S et al. J Sci Med Sport 2020;23(3):208–214 (no superior analgesia) | Low for analgesia; mixed. |
 | Hamstring/adductor programmes | Nordic and Copenhagen variants offered as optional conditioning; **no injury-prevention promise**. | van Dyk N et al. Br J Sports Med 2019;53(21):1362–1370; Harøy J et al. Br J Sports Med 2019;53(3):150–157 | Moderate in field-sport athletes only. |
+| Exposure change signal | Rolling last-7-days vs the mean of the four prior 7-day windows; ≥ 1.5× (and ≥ 3 units) reads "sharp increase", ≤ 0.5× reads "lower than usual", ≥ 14 days without exposure reads "gap". Descriptive only — not an injury-risk ratio. | Product rule; acute:chronic workload ratios have well-documented statistical problems (Impellizzeri FM et al. Int J Sports Physiol Perform 2020;15(6):907–913), so no risk is implied | Low; labels are neutral and never prescribe more load. |
 | Symptom monitoring | Next-day check-ins; increasing or sharp pain blocks progression of affected work and prompts clinician review. Thresholds are conservative product rules, not a clinical protocol. | Silbernagel KG et al. Am J Sports Med 2007;35(6):897–906 (pain-monitoring model in Achilles rehab — context only) | Low as a general rule; APEX never prescribes rehab or return-to-sport timelines. |
 
 ## Analytics methods
@@ -40,6 +42,28 @@ practice-based convention. Citations were curated from the literature as known t
 | Robust trend | Theil–Sen slope with rank-based confidence interval; minimum points and span before showing trends; forecasts only as ranges. | Theil H. 1950; Sen PK. JASA 1968;63(324):1379–1389 |
 | Body-mass trend | Time-aware exponential smoothing (irregular intervals). | Walker J. *The Hacker's Diet*, 1991 (exponentially smoothed moving average) |
 | DOTS | Optional; requires body mass and the user's chosen coefficient set; formula and categories shown. | DOTS formula (2019) as implemented in open powerlifting tooling; coefficients verified by unit tests against published reference values. |
+
+## Plateau diagnostics (stage 06)
+| Topic | Use | Sources | Confidence / limits |
+| --- | --- | --- | --- |
+| Plateau status | Comparable sessions only; Theil–Sen slope with rank-based interval; noise = 1.4826 × MAD of residuals; week-to-week bests when training more than once a week; recent 4 weeks vs the 8 before; ≥ 4 sessions over ≥ 3 weeks; potential plateau after ≥ 4 weeks and ≥ 3 sessions without a best beyond noise; regression ≥ 3% with ≥ 2 low weeks; a single low session is reported, never decisive; planned deloads not judged. All thresholds configurable. | Sen PK. JASA 1968;63(324):1379–1389; Rousseeuw PJ, Croux C. JASA 1993;88(424):1273–1283 (MAD scale) | Product heuristics; status words are "potential" by design. |
+| Hypotheses | Stimulus, fatigue, execution/logging, specificity, recovery, equipment, technique, muscle/connective-tissue limit — each with evidence for and against, missing data and a safe check. Transparent weighted tallies, not probabilities. | Practice-based; sticking-region biomechanics debated | Low–moderate; never a diagnosis or causal claim from correlation. |
+| Interventions | Ranked by hypothesis plausibility × specificity, evidence quality, fatigue and time cost, past rejections; one reversible change at a time; no load progression or added fatigue under symptoms/restrictions. | Volume dose–response (Schoenfeld 2017); specificity of heavy practice is common coaching practice | Each change carries a test and a review date; the athlete decides. |
+
+## Muscle balance (body heat map)
+| Topic | Use | Sources | Confidence / limits |
+| --- | --- | --- | --- |
+| Weekly volume ranges | Typical ranges per region: major 8–22, minor 4–16 weekly sets (primary 1, secondary 0.5); < 4 / < 2 reads "very low — possible weak spot"; above range reads "check recovery". Wide on purpose. | Schoenfeld BJ, Ogborn D, Krieger JW. J Sports Sci 2017;35(11):1073–1082 (graded dose–response for hypertrophy) | Moderate for hypertrophy; ranges are product rules, not individual prescriptions. |
+| Balance ratios | Pulling < 60% of pressing, rear delts < 35% of front delts, hamstrings < 50% of quads flag the lagging side. | Common coaching practice | Low; shown as "check", never as injury risk. |
+| Sticking points | A dominant noted sticking point (≥ 3 notes, ≥ 50% at one range in 8 weeks) marks associated muscles as a hypothesis. | Coaching practice; biomechanics of sticking regions is debated | Low; explicitly "a hypothesis to test, not a diagnosis". |
+
+## Body composition
+| Topic | Use | Sources | Confidence / limits |
+| --- | --- | --- | --- |
+| FFMI | Fat-free mass (kg) ÷ height (m)²; normalized FFMI adds 6.3 × (1.80 − height m), as in the paper's abstract (many calculators use 6.1; ≤ 0.05 difference for typical heights). | Kouri EM, Pope HG Jr, Katz DL, Oliva P. Clin J Sport Med 1995;5(4):223–228 | The ~25 value is the highest seen among non-using men in that one 157-athlete sample — shown as a reference point, never a verdict about anyone's training. |
+| Reference medians | Young-adult (18–34 y) median FFMI ≈ 18.9 (men) and 15.4 (women), shown when a reference category is set. | Schutz Y, Kyle UUG, Pichard C. Int J Obes Relat Metab Disord 2002;26(7):953–960 | Swiss Caucasian general population; context only. |
+| Tape-measure body fat | U.S. Navy circumference equations (men: waist, neck, height; women: waist, hips, neck, height), inches. | Hodgdon JA, Beckett MB. Prediction of percent body fat for U.S. Navy men / women from body circumferences and height. Naval Health Research Center technical reports, 1984 | Rough estimate; typical error several percentage points. |
+| Measurement error | Every derived value inherits body-fat method error (often ±3–5 percentage points ≈ ±1 FFMI); the UI asks users to compare entries from the same method; lean mass is labelled as fat-free mass, not muscle. | General body-composition literature | Labelled in the UI. |
 
 ## Explicit non-claims
 APEX does not calculate tendon force, health scores or injury/rupture probability; does not

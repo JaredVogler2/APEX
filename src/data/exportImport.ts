@@ -6,7 +6,7 @@
  */
 import { z } from 'zod'
 import { fromKg, type MassUnit } from '../domain/units/mass'
-import { CURRENT_SCHEMA_VERSION, DATA_TABLES, type ApexDB, type DataTable } from './db'
+import { CURRENT_SCHEMA_VERSION, DATA_TABLES, upgradeProfileV3, type ApexDB, type DataTable } from './db'
 import { canonicalJson, decryptString, encryptString, sha256Hex, type Envelope } from './crypto'
 import { RepoError, toRepoError, zodIssues } from './errors'
 import { writeAudit, type RepoCtx } from './repo'
@@ -14,6 +14,13 @@ import {
   AuditEventSchema,
   BaselineSchema,
   BodyMetricSchema,
+  BodyCompSchema,
+  InterventionSchema,
+  ProgramSchema,
+  CoachThreadSchema,
+  CoachMessageSchema,
+  CoachMemorySchema,
+  ExperimentSchema,
   CustomExerciseSchema,
   EquipmentSchema,
   ExercisePrefSchema,
@@ -55,6 +62,13 @@ export const TABLE_SCHEMAS: Record<DataTable, z.ZodType> = {
   auditEvents: AuditEventSchema,
   settings: SettingSchema,
   templates: TemplateSchema,
+  bodyComps: BodyCompSchema,
+  interventions: InterventionSchema,
+  programs: ProgramSchema,
+  coachThreads: CoachThreadSchema,
+  coachMessages: CoachMessageSchema,
+  coachMemories: CoachMemorySchema,
+  experiments: ExperimentSchema,
 }
 
 const PRIMARY_KEY: Partial<Record<DataTable, string>> = { settings: 'key' }
@@ -267,6 +281,26 @@ export function migrateTables(
   const out = { ...tables }
   // v1 → v2: templates table added (absent in v1 files → empty).
   if (fromVersion < 2 && !out.templates) out.templates = []
+  // v2 → v3: body-composition table added; profiles gain heightCm (null).
+  if (fromVersion < 3) {
+    if (!out.bodyComps) out.bodyComps = []
+    if (out.profiles)
+      out.profiles = out.profiles.map((p) =>
+        p && typeof p === 'object' && !Array.isArray(p) ? upgradeProfileV3(p as Record<string, unknown>) : p,
+      )
+  }
+  // v3 → v4: interventions table added.
+  if (fromVersion < 4 && !out.interventions) out.interventions = []
+  // v4 → v5: programs table added.
+  if (fromVersion < 5 && !out.programs) out.programs = []
+  // v5 → v6: coach conversations and memory added.
+  if (fromVersion < 6) {
+    if (!out.coachThreads) out.coachThreads = []
+    if (!out.coachMessages) out.coachMessages = []
+    if (!out.coachMemories) out.coachMemories = []
+  }
+  // v6 → v7: experiments table added.
+  if (fromVersion < 7 && !out.experiments) out.experiments = []
   return out
 }
 

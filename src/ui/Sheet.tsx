@@ -15,6 +15,7 @@ export function Sheet({
   size = 'auto',
   dismissible = true,
   labelledBy,
+  side = false,
 }: {
   open: boolean
   onClose: () => void
@@ -24,6 +25,8 @@ export function Sheet({
   size?: 'auto' | 'tall' | 'full'
   dismissible?: boolean
   labelledBy?: string
+  /** On wide screens, open as a right-hand side panel instead of a centered dialog. */
+  side?: boolean
 }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
@@ -63,6 +66,7 @@ export function Sheet({
       aria-label={labelledBy ? undefined : typeof title === 'string' ? title : undefined}
       className={cx(
         'm-0 mt-auto w-full max-w-none bg-transparent p-0 text-text backdrop:bg-black/45 sm:m-auto sm:max-w-lg',
+        side && 'lg:my-0 lg:ml-auto lg:mr-0 lg:h-dvh lg:max-h-dvh lg:max-w-md',
         'open:animate-sheet',
       )}
     >
@@ -73,6 +77,7 @@ export function Sheet({
             size === 'tall' && 'max-h-[88dvh] min-h-[60dvh]',
             size === 'full' && 'h-[94dvh]',
             size === 'auto' && 'max-h-[92dvh]',
+            side && 'lg:h-full lg:max-h-none lg:rounded-none lg:rounded-l-[28px]',
           )}
         >
           <div className="flex items-center justify-between gap-2 px-5 pb-1 pt-4">

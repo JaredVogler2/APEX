@@ -17,7 +17,9 @@ import { Banner, Chip, Field, Segmented, TextInput } from '../../ui/primitives'
 import { useToast } from '../../ui/Toast'
 import { RepoError } from '../../data/errors'
 import { seedDemo } from '../../data/demo'
+import { HeightField } from '../body/HeightField'
 import { BrandLockup } from '../../ui/Brand'
+import { AssetSlot } from '../../ui/AssetSlot'
 
 type Step = 'welcome' | 'goal' | 'about' | 'lifts' | 'equipment' | 'ready'
 const STEPS: Step[] = ['goal', 'about', 'lifts', 'equipment', 'ready']
@@ -52,6 +54,7 @@ export function Onboarding() {
   const [customTotal, setCustomTotal] = useState('')
   const [customBench, setCustomBench] = useState('')
   const [bodyMass, setBodyMass] = useState('')
+  const [heightCm, setHeightCm] = useState<number | null>(null)
   const [experience, setExperience] = useState<OnboardingInput['experience']>('unknown')
   const [days, setDays] = useState<number | null>(null)
   const [minutes, setMinutes] = useState(50)
@@ -107,6 +110,7 @@ export function Onboarding() {
       trainingDaysPerWeek: days,
       sessionMinutes: minutes,
       dotsCategory: null,
+      heightCm: heightCm !== null ? Math.round(heightCm * 10) / 10 : null,
       standards,
       baselines: (Object.keys(lifts) as LiftGroup[]).flatMap((k) => {
         const w = parsePositive(lifts[k].weight)
@@ -162,6 +166,14 @@ export function Onboarding() {
       <div className="mx-auto flex min-h-dvh max-w-md flex-col px-5 pb-8 pt-[max(2.5rem,env(safe-area-inset-top))]">
         <div className="flex flex-1 flex-col justify-center">
           <Wordmark />
+          {/* Hero art only on taller screens so the first screen never needs scrolling. */}
+          <AssetSlot
+            slot="onboarding-hero"
+            alt="Athlete training with APEX"
+            label="Welcome illustration"
+            ratio="2 / 1"
+            className="mt-6 hidden [@media(min-height:900px)]:flex"
+          />
           <h1 className="mt-8 text-[34px] font-bold leading-[1.1]">
             Get stronger in the time you actually have.
           </h1>
@@ -322,6 +334,7 @@ export function Onboarding() {
                 placeholder="e.g. 200"
               />
             </Field>
+            <HeightField valueCm={heightCm} system={unit === 'lb' ? 'imperial' : 'metric'} onChange={setHeightCm} label="Height (optional, for FFMI)" />
             <Group label="Lifting experience">
               {(
                 [

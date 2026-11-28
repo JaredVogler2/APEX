@@ -22,6 +22,8 @@ import { Button } from '../../ui/Button'
 import { Icon, type IconName } from '../../ui/Icon'
 import { Card, Chip, ListRow, List, PageHeader, SectionTitle } from '../../ui/primitives'
 import { useToast } from '../../ui/Toast'
+import { screenIntents } from '../../coach/intents'
+import { AskApex } from '../coach/AskApex'
 import { AVAILABLE_TRAIN_FEATURES } from './features'
 
 export function TrainScreen() {
@@ -68,7 +70,10 @@ export function TrainScreen() {
 
   return (
     <div className="mx-auto max-w-xl px-4 pb-10">
-      <PageHeader title="Train" />
+      <PageHeader
+        title="Train"
+        actions={<AskApex intents={screenIntents('train', { minutes })} />}
+      />
 
       {active ? (
         <Card className="border-accent">

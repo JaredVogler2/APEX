@@ -534,6 +534,7 @@ export type SetPatch = Partial<
     | 'rpe'
     | 'tempo'
     | 'isometricAngle'
+    | 'romNote'
     | 'standard'
     | 'verification'
     | 'stickingPoint'

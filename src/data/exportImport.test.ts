@@ -114,7 +114,13 @@ describe('export / import', () => {
     const { db } = await onboardedDb()
     const env = await buildEncryptedBackup(db, 'test', 'correct horse battery', 100_000)
     const text = JSON.stringify(env)
-    expect(text).not.toContain('315')
+    // Base64 ciphertext can contain digit runs like "315" by chance; check for quoted plaintext keys
+    // instead, which base64 (no quote characters) can never produce.
+    const plain = JSON.stringify(await buildExport(db, 'test'))
+    expect(plain).toContain('"unitSystem"')
+    expect(plain).toContain('"profiles"')
+    expect(text).not.toContain('"unitSystem"')
+    expect(text).not.toContain('"profiles"')
     const parsed = parseImportText(text)
     expect(parsed.kind).toBe('encrypted')
     if (parsed.kind !== 'encrypted') return

@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import Dexie from 'dexie'
-import { ApexDB, SCHEMA_V1 } from './db'
+import { ApexDB, CURRENT_SCHEMA_VERSION, SCHEMA_V1, SCHEMA_V2 } from './db'
+import { PROFILE_ID, updateProfile } from './repositories/profile'
+import { addBodyComp, listBodyComps } from './repositories/body'
 import { migrateTables, previewImport } from './exportImport'
 import { canonicalJson, sha256Hex } from './crypto'
-import { testDb } from '../test/fixtures'
+import { testCtx, testDb } from '../test/fixtures'
 
 describe('schema migrations', () => {
   it('opens a frozen v1 database at the current version without losing data', async () => {
@@ -31,14 +33,64 @@ describe('schema migrations', () => {
 
     const db = new ApexDB('real', name)
     await db.open()
-    expect(db.verno).toBe(2)
+    expect(db.verno).toBe(CURRENT_SCHEMA_VERSION)
     expect((await db.settings.get('ui.theme'))?.value).toBe('dark')
     expect(await db.bodyMetrics.count()).toBe(1)
     expect(await db.templates.count()).toBe(0)
     db.close()
   })
 
-  it('imports a v1 export into the v2 schema', async () => {
+  it('upgrades a frozen v2 database to v3: profiles gain heightCm, body composition works', async () => {
+    const name = `apex-migration-${Math.random().toString(36).slice(2)}`
+    const v2 = new Dexie(name)
+    v2.version(1).stores(SCHEMA_V1)
+    v2.version(2).stores(SCHEMA_V2)
+    await v2.open()
+    await v2.table('profiles').put({
+      id: PROFILE_ID,
+      createdAt: 1,
+      updatedAt: 1,
+      source: 'user',
+      rev: 1,
+      unitSystem: 'lb',
+      experience: 'intermediate',
+      trainingDaysPerWeek: 3,
+      preferredDays: [],
+      sessionMinutes: 50,
+      dotsCategory: 'male',
+      liftStandards: { benchPause: 'paused', squatDepth: 'competition', deadliftStyle: 'either', gear: 'raw', deadliftStrapsAllowed: false },
+      onboardingCompletedAt: 1,
+    })
+    v2.close()
+
+    const db = new ApexDB('real', name)
+    await db.open()
+    expect(db.verno).toBe(CURRENT_SCHEMA_VERSION)
+    expect(await db.interventions.count()).toBe(0)
+    expect(await db.programs.count()).toBe(0)
+    const p = await db.profiles.get(PROFILE_ID)
+    expect(p).toMatchObject({ heightCm: null, dotsCategory: 'male' })
+    // The migrated record still validates on the next write.
+    const ctx = testCtx(db)
+    await expect(updateProfile(ctx, { heightCm: 180.34 })).resolves.toMatchObject({ heightCm: 180.34, rev: 2 })
+    await addBodyComp(ctx, { bodyFatPct: 15.04, method: 'dexa', weight: { value: 200, unit: 'lb' }, muscle: null })
+    const comps = await listBodyComps(db)
+    expect(comps).toHaveLength(1)
+    expect(comps[0]).toMatchObject({ bodyFatPct: 15, weightEntered: { value: 200, unit: 'lb' }, muscleMassKg: null })
+    db.close()
+  })
+
+  it('imports a v2 export: adds the body composition table and profile height', () => {
+    const out = migrateTables({ profiles: [{ id: 'profile', unitSystem: 'kg' }], templates: [] }, 2)
+    expect(out.bodyComps).toEqual([])
+    expect(out.profiles).toEqual([{ id: 'profile', unitSystem: 'kg', heightCm: null }])
+    expect(out.interventions).toEqual([])
+    expect(out.programs).toEqual([])
+    // A current file keeps its height.
+    expect(migrateTables({ profiles: [{ id: 'profile', heightCm: 170 }] }, 3).profiles).toEqual([{ id: 'profile', heightCm: 170 }])
+  })
+
+  it('imports a v1 export into the current schema', async () => {
     const tables = { settings: [{ key: 'ui.theme', value: 'light', updatedAt: 5 }] }
     const file = {
       format: 'apex-export',

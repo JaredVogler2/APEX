@@ -1,0 +1,74 @@
+/**
+ * Lift-level plateau report (observed status → hypotheses → ranked options) and the typed,
+ * minimal diagnostic context handed to the coach model. The context contains numbers, labels and
+ * record IDs only — no free-text notes — and is deterministic for the same inputs.
+ */
+import { analyzeSeries, reviewDate, type PlateauAnalysis, type PlateauConfig, type PlateauContext, type SeriesInput } from './engine'
+import { diagnose, type DiagnosisInput, type Hypothesis, type LiftKey } from './diagnose'
+import { rankInterventions, type InterventionKind, type InterventionOption } from './interventions'
+import type { LocalDate } from '../time/time'
+
+export interface PlateauReport {
+  lift: LiftKey
+  asOf: LocalDate
+  analysis: PlateauAnalysis
+  hypotheses: Hypothesis[]
+  options: InterventionOption[]
+  recommended: InterventionOption | null
+  reviewOn: LocalDate | null
+  safety: 'ok' | 'hold' | 'blocked'
+}
+
+export interface ReportInput extends Omit<DiagnosisInput, 'analysis' | 'points'> {
+  context: PlateauContext
+  safety: 'ok' | 'hold' | 'blocked'
+  rejected?: readonly InterventionKind[]
+  active?: readonly InterventionKind[]
+  config?: Partial<PlateauConfig>
+}
+
+export function plateauReport(points: readonly SeriesInput[], input: ReportInput): PlateauReport {
+  const analysis = analyzeSeries(points, input.asOf, input.context, input.config)
+  const hypotheses = diagnose({ ...input, points, analysis })
+  const total = Object.values(input.sticking).reduce((a, b) => a + b, 0)
+  const top = Object.entries(input.sticking).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]
+  const sticking = top && total >= 3 && top[1] / total >= 0.5 ? top[0] : null
+  const options = rankInterventions({ lift: input.lift, analysis, hypotheses, safety: input.safety, sticking, rejected: input.rejected, active: input.active })
+  const recommended = analysis.status === 'stable' ? null : (options[0] ?? null)
+  return { lift: input.lift, asOf: input.asOf, analysis, hypotheses, options: options.slice(0, 4), recommended, reviewOn: recommended ? reviewDate(input.asOf, recommended.reviewDays) : null, safety: input.safety }
+}
+
+export interface DiagnosticContext {
+  version: 1
+  lift: LiftKey
+  asOf: LocalDate
+  status: PlateauAnalysis['status']
+  headline: string
+  confidence: PlateauAnalysis['confidence']
+  metrics: Pick<PlateauAnalysis['metrics'], 'exposures' | 'spanDays' | 'slopePerWeek' | 'slopeLow' | 'slopeHigh' | 'changePct' | 'noiseKg' | 'weeksSinceBest' | 'rirCoverage' | 'volumeRatio'>
+  safety: PlateauReport['safety']
+  symptomContext: boolean
+  hypotheses: { id: Hypothesis['id']; level: Hypothesis['level']; plausibility: number; for: string[]; against: string[]; missing: string[] }[]
+  options: { kind: InterventionKind; title: string; addresses: string[]; fatigue: number; minutesPerWeek: number; evidence: string; progressesLoad: boolean }[]
+  recommended: InterventionKind | null
+  evidenceSessionIds: string[]
+}
+
+export function toDiagnosticContext(r: PlateauReport): DiagnosticContext {
+  const m = r.analysis.metrics
+  return {
+    version: 1,
+    lift: r.lift,
+    asOf: r.asOf,
+    status: r.analysis.status,
+    headline: r.analysis.headline,
+    confidence: r.analysis.confidence,
+    metrics: { exposures: m.exposures, spanDays: m.spanDays, slopePerWeek: m.slopePerWeek, slopeLow: m.slopeLow, slopeHigh: m.slopeHigh, changePct: m.changePct, noiseKg: m.noiseKg, weeksSinceBest: m.weeksSinceBest, rirCoverage: Math.round(m.rirCoverage * 100) / 100, volumeRatio: m.volumeRatio !== null ? Math.round(m.volumeRatio * 100) / 100 : null },
+    safety: r.safety,
+    symptomContext: r.analysis.symptomContext,
+    hypotheses: r.hypotheses.map((h) => ({ id: h.id, level: h.level, plausibility: h.plausibility, for: h.for.map((e) => e.text), against: h.against.map((e) => e.text), missing: h.missing })),
+    options: r.options.map((o) => ({ kind: o.kind, title: o.title, addresses: o.addresses, fatigue: o.fatigue, minutesPerWeek: o.minutesPerWeek, evidence: o.evidence, progressesLoad: o.progressesLoad })),
+    recommended: r.recommended?.kind ?? null,
+    evidenceSessionIds: r.analysis.evidence.sessionIds.slice(-24),
+  }
+}

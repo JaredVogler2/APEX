@@ -148,6 +148,33 @@ test.describe('workout execution', () => {
     await expect(page.getByText(/115 lb × 5/).first()).toBeVisible()
   })
 
+  test("switching exercises never seeds a draft from another exercise's history", async ({
+    page,
+  }) => {
+    await onboardSkipping(page)
+    await startBench(page)
+    await setWeight(page, '135')
+    await page.getByTestId('log-set').click()
+    await page.getByRole('button', { name: 'Workout menu' }).click()
+    await page.getByRole('button', { name: /Finish workout/ }).click()
+    await page.getByRole('button', { name: 'Out of time' }).click()
+    await page.getByRole('button', { name: 'Finish and review' }).click()
+    await expect(page.getByText(/Ended early: time/)).toBeVisible()
+
+    await startBench(page)
+    await expect(page.getByText(/135 lb × 5/).first()).toBeVisible()
+    await page.getByRole('button', { name: 'Add', exact: true }).first().click()
+    await page.getByRole('searchbox', { name: 'Search exercises' }).fill('heavy-slow')
+    await page.getByRole('button', { name: /Leg press, heavy-slow/ }).click()
+    await expect(
+      page.getByRole('heading', { name: 'Leg press, heavy-slow (3-0-3)', level: 1 }),
+    ).toBeVisible()
+    await expect(page.getByText('No comparable sets yet')).toBeVisible()
+    await expect(page.getByText('6–10 reps')).toBeVisible()
+    await expect(page.getByTestId('load-stepper').getByRole('textbox')).not.toHaveValue('135')
+    await expect(page.getByTestId('reps-stepper').getByRole('textbox')).toHaveValue('6')
+  })
+
   test('the full gym flow works offline, including reload mid-session', async ({
     page,
     context,

@@ -1,0 +1,341 @@
+/**
+ * The coach agent loop: bounded (model calls, tool calls, time, budget), cancellable, with a tool
+ * allowlist per intent. Native tool use where the provider supports it; otherwise a structured
+ * one-step-at-a-time JSON protocol. Tool results are tagged data, consent-checked at egress on
+ * every call. Nothing is written: proposals wait for the athlete.
+ */
+import { capabilitiesFor } from '../ai/capabilities'
+import { defaultDeps, runAi, type AiDeps, type AiRunResult } from '../ai/client'
+import type { ContextFragment } from '../ai/consent'
+import { AiError, asAiError } from '../ai/errors'
+import { modelForTier } from '../ai/routing'
+import type { AiMessage, ContentPart } from '../ai/types'
+import {
+  AnswerSchema,
+  finalizeAnswer,
+  StepSchema,
+  type CoachAnswer,
+  type CoachStep,
+  type FinalAnswer,
+} from './answer'
+import type { CoachEnv } from './env'
+import { EvidenceRegistry } from './evidence'
+import { resolveIntent, type IntentCall, type IntentDef } from './intents'
+import { COACH_INSTRUCTIONS, consentNote, structuredProtocol } from './prompt'
+import { ProposalStore } from './proposals'
+import { runTool, toolCategory, TOOLS, toolSpecs, type ToolName } from './tools'
+
+export const LIMITS = {
+  modelCalls: 5,
+  toolCallsPerStep: 4,
+  toolCallsTotal: 12,
+  timeMs: 150_000,
+  repairs: 1,
+} as const
+
+export const TOOL_LABEL: Record<ToolName, string> = {
+  get_lift_history: 'Reading lift history',
+  get_session_summary: 'Reading the workout',
+  get_strength_trends: 'Checking strength trends',
+  get_goal_status: 'Checking goals',
+  detect_plateaus: 'Running the plateau check',
+  get_muscle_workload: 'Checking muscle workload',
+  get_tendon_exposure: 'Checking tendon load',
+  get_recovery_profile: 'Checking recovery',
+  get_equipment: 'Checking equipment',
+  get_program: 'Reading your plan',
+  optimize_session: 'Planning the session',
+  compare_blocks: 'Comparing training blocks',
+  simulate_program_change: 'Previewing a plan change',
+  get_exercise_supports: 'Finding supporting exercises',
+  get_active_session: 'Reading the workout in progress',
+  get_exercise_info: 'Reading exercise cues',
+  get_substitutes: 'Finding safe alternatives',
+  get_experiments: 'Reading your experiments',
+  propose_program_change: 'Preparing a plan proposal',
+  propose_workout: 'Preparing a workout proposal',
+  propose_set_log: 'Preparing a set to log',
+  propose_intervention: 'Preparing a plateau change',
+}
+
+export type CoachProgress =
+  | { kind: 'thinking'; step: number }
+  | { kind: 'tool'; name: ToolName; label: string }
+  | { kind: 'done' }
+
+export interface CoachTurn {
+  question: string
+  answer: CoachAnswer
+  at: number
+}
+
+export interface CoachRequest {
+  call: IntentCall
+  /** Free text; defaults to the intent's own question. */
+  question?: string
+  /** Earlier turns of the same conversation (sent as a short, consent-checked summary). */
+  history?: CoachTurn[]
+  env: CoachEnv
+  signal?: AbortSignal
+  onProgress?: (p: CoachProgress) => void
+}
+
+export interface CoachResult extends FinalAnswer {
+  source: 'ai'
+  model: string
+  /** Estimated cost of all calls; null if any call's cost was unknown. */
+  costUsd: number | null
+  calls: number
+  toolCalls: number
+}
+
+function contextFragments(
+  def: IntentDef,
+  params: Record<string, unknown>,
+  env: CoachEnv,
+  history: CoachTurn[],
+  registry: EvidenceRegistry,
+): ContextFragment[] {
+  const out: ContextFragment[] = []
+  out.push({
+    category: 'training',
+    title: 'Context',
+    body: `Today: ${env.asOf}. Athlete's units: ${env.unit}. Coach action: ${def.label(params as never)}.${env.demo ? ' This is the isolated demo database with made-up example training; say so if relevant.' : ''}`,
+  })
+  if (history.length)
+    out.push({
+      category: 'training',
+      title: 'Earlier in this conversation',
+      body: history
+        .slice(-3)
+        .map(
+          (t) =>
+            `Athlete asked: ${t.question}\nYour earlier answer (${new Date(t.at).toISOString().slice(0, 10)}): ${t.answer.headline} ${t.answer.summary}`,
+        )
+        .join('\n\n')
+        .slice(0, 2500),
+    })
+  if (env.consent.notes && env.memories.length) {
+    for (const m of env.memories.slice(0, 12))
+      registry.add({ id: `memory:${m.id}`, kind: 'memory', label: m.text.slice(0, 80) })
+    out.push({
+      category: 'notes',
+      title: 'What the athlete asked APEX to remember',
+      body: env.memories
+        .slice(0, 12)
+        .map(
+          (m) =>
+            `${m.kind === 'preference' ? 'Preference' : 'Note'} (ref memory:${m.id}): ${m.text}`,
+        )
+        .join('\n'),
+    })
+  }
+  return out.filter((f) => env.consent[f.category])
+}
+
+export async function runCoach(
+  req: CoachRequest,
+  deps: AiDeps = defaultDeps(),
+): Promise<CoachResult> {
+  const resolved = resolveIntent(req.call)
+  if (!resolved) throw new AiError('bad-request', { detail: 'Unknown coach action.' })
+  const { def, params } = resolved
+  const question = (req.question?.trim() || def.question(params as never)).slice(0, 1000)
+  if (!question) throw new AiError('bad-request', { detail: 'Type a question first.' })
+  const config = await deps.loadConfig()
+  const native = capabilitiesFor(config.provider).toolCalls
+  // Only tools whose data the athlete shares are offered; egress checks run again regardless.
+  const allowed = def.tools.filter((t) => req.env.consent[toolCategory(t)])
+  const specs = toolSpecs(allowed)
+  const instructions = [
+    COACH_INSTRUCTIONS,
+    consentNote(req.env.consent),
+    native ? '' : structuredProtocol(specs),
+  ]
+    .filter(Boolean)
+    .join('\n\n')
+
+  const registry = new EvidenceRegistry()
+  const proposals = new ProposalStore()
+  const context = contextFragments(def, params, req.env, req.history ?? [], registry)
+  const messages: AiMessage[] = [
+    {
+      role: 'user',
+      content: [
+        ...context.map((fragment) => ({ type: 'data' as const, fragment })),
+        { type: 'text', text: question },
+      ],
+    },
+  ]
+
+  const timeout = AbortSignal.timeout(LIMITS.timeMs)
+  const signal = req.signal ? AbortSignal.any([req.signal, timeout]) : timeout
+  let calls = 0
+  let toolCount = 0
+  let repairs = 0
+  let cost: number | null = 0
+  let model = modelForTier(config, def.tier)
+
+  for (let step = 0; step < LIMITS.modelCalls; step++) {
+    if (req.signal?.aborted) throw new AiError('aborted')
+    if (timeout.aborted) throw new AiError('timeout')
+    const last = step === LIMITS.modelCalls - 1
+    if (last && step > 0)
+      messages.push({
+        role: 'user',
+        content: [
+          {
+            type: 'text',
+            text: 'Answer now with the results you have. Do not request more tools.',
+          },
+        ],
+      })
+    req.onProgress?.({ kind: 'thinking', step })
+    let res: AiRunResult<unknown>
+    try {
+      res = await runAi<unknown>(
+        {
+          purpose: `coach:${def.id}`,
+          tier: def.tier,
+          instructions,
+          messages,
+          tools: native && specs.length ? specs : undefined,
+          schema: native ? AnswerSchema : StepSchema,
+          plannedCalls: LIMITS.modelCalls - step,
+          signal,
+        },
+        deps,
+      )
+    } catch (e) {
+      const err = asAiError(e)
+      if (timeout.aborted && !req.signal?.aborted) throw new AiError('timeout')
+      if (err.kind === 'malformed' && repairs < LIMITS.repairs && !last) {
+        repairs++
+        messages.push({
+          role: 'user',
+          content: [
+            {
+              type: 'text',
+              text: `Your previous reply could not be used (${err.detail ?? 'it was not valid JSON'}). Reply again with only a JSON object that matches the required schema.`,
+            },
+          ],
+        })
+        continue
+      }
+      throw err
+    }
+    calls++
+    cost = cost === null || res.costUsd === null ? null : cost + res.costUsd
+    model = res.model
+
+    let wanted: { id: string; name: string; input: unknown }[] = []
+    let answer: CoachAnswer | null = null
+    if (native) {
+      if (res.toolCalls.length) wanted = res.toolCalls
+      else answer = res.parsed as CoachAnswer
+    } else {
+      const s = res.parsed as CoachStep
+      if (s.action === 'tools' && s.calls.length)
+        wanted = s.calls.map((c, i) => ({ id: `call_${step}_${i}`, name: c.name, input: c.input }))
+      else answer = s.answer
+    }
+    if (answer) {
+      req.onProgress?.({ kind: 'done' })
+      return {
+        ...finalizeAnswer(answer, registry, proposals),
+        source: 'ai',
+        model,
+        costUsd: cost,
+        calls,
+        toolCalls: toolCount,
+      }
+    }
+    if (!wanted.length || last) break
+
+    messages.push(
+      native
+        ? {
+            role: 'assistant',
+            content: wanted.map((c) => ({
+              type: 'tool-call' as const,
+              id: c.id,
+              name: c.name,
+              input: c.input,
+            })),
+            raw: res.raw,
+          }
+        : {
+            role: 'assistant',
+            content: JSON.stringify({
+              action: 'tools',
+              calls: wanted.map((c) => ({ name: c.name, input: c.input })),
+              answer: null,
+            }),
+          },
+    )
+    const results: ContentPart[] = []
+    for (const [i, c] of wanted.entries()) {
+      if (i >= LIMITS.toolCallsPerStep || toolCount >= LIMITS.toolCallsTotal) {
+        results.push({
+          type: 'tool-result',
+          callId: c.id,
+          name: c.name,
+          fragment: null,
+          error: 'Tool limit for this answer reached; answer with what you have.',
+        })
+        continue
+      }
+      toolCount++
+      if (c.name in TOOLS)
+        req.onProgress?.({
+          kind: 'tool',
+          name: c.name as ToolName,
+          label: TOOL_LABEL[c.name as ToolName],
+        })
+      const r = await runTool(c.name, c.input, allowed, req.env, { proposals })
+      if (r.ok && r.result) {
+        registry.add(...r.result.evidence)
+        results.push({
+          type: 'tool-result',
+          callId: c.id,
+          name: c.name,
+          fragment: {
+            category: toolCategory(c.name as ToolName),
+            title: r.result.title,
+            body: JSON.stringify(r.result.data),
+          },
+        })
+      } else
+        results.push({
+          type: 'tool-result',
+          callId: c.id,
+          name: c.name,
+          fragment: null,
+          error: r.error ?? 'Tool failed.',
+        })
+    }
+    messages.push({ role: 'user', content: results })
+  }
+
+  req.onProgress?.({ kind: 'done' })
+  return {
+    ...finalizeAnswer(
+      {
+        kind: 'insufficient-data',
+        headline: 'I couldn’t finish this answer within the safety limits for one question.',
+        summary: 'Try a narrower question, or open the on-device summary.',
+        points: [],
+        proposalIds: [],
+        followUps: [],
+        needs: [],
+      },
+      registry,
+      proposals,
+    ),
+    source: 'ai',
+    model,
+    costUsd: cost,
+    calls,
+    toolCalls: toolCount,
+  }
+}

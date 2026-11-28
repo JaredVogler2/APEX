@@ -52,3 +52,24 @@ export function buzz(pattern: number | number[] = [180, 90, 180]): void {
     /* unsupported */
   }
 }
+
+/** A short click for pacing cues (tempo guide); "high" marks the lifting phase. */
+export function tick(pitch: 'high' | 'low' = 'low'): void {
+  const a = audio()
+  if (!a) return
+  try {
+    const t = a.currentTime
+    const o = a.createOscillator()
+    const g = a.createGain()
+    o.type = 'triangle'
+    o.frequency.value = pitch === 'high' ? 1100 : 660
+    g.gain.setValueAtTime(0.0001, t)
+    g.gain.exponentialRampToValueAtTime(0.2, t + 0.01)
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.08)
+    o.connect(g).connect(a.destination)
+    o.start(t)
+    o.stop(t + 0.1)
+  } catch {
+    /* audio unavailable */
+  }
+}

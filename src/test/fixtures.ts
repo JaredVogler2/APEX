@@ -47,6 +47,7 @@ export const SYNTHETIC_ONBOARDING: OnboardingInput = {
   trainingDaysPerWeek: 4,
   sessionMinutes: 50,
   dotsCategory: null,
+  heightCm: null,
   standards: COMPETITION_STANDARDS,
   baselines: [
     {

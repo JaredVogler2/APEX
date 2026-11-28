@@ -2,6 +2,9 @@ export type {
   AuditEvent,
   Baseline,
   BodyMetric,
+  BodyComp,
+  Intervention,
+  Program,
   CustomExercise,
   Equipment,
   ExercisePref,
@@ -28,5 +31,9 @@ export type {
   RedFlags,
   Template,
   SlotDraft,
+  CoachThread,
+  CoachMessage,
+  CoachMemory,
+  Experiment,
 } from './schema'
 export type { Session as SessionRecord } from './schema'

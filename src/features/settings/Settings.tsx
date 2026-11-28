@@ -88,7 +88,11 @@ const SECTIONS: {
 export const AVAILABLE_SECTIONS = new Set<SettingsSection>([
   'profile',
   'goals',
+  'equipment',
+  'restrictions',
   'display',
+  'ai',
+  'labs',
   'data',
   'privacy',
   'about',

@@ -1,0 +1,2 @@
+# The reference AI gateway is run by the athlete elsewhere; it must never deploy with the static site.
+gateway/

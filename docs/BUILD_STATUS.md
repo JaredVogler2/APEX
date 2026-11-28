@@ -11,17 +11,137 @@ ADR 0010), then `npm run verify` and `npm run e2e`.
 | 01 foundation | 🟡 core done | Vite/React/TS strict, Dexie v1 schema + audited repositories, onboarding (atomic, skippable), settings (profile/standards, goals, display, data, privacy, about), JSON/CSV export, encrypted backup, previewed transactional import, delete-all, storage persistence, demo DB isolation, custom SW (precache, offline nav, deferred update), CSP via headers + meta. Workout lock (Web Locks) wired in stage 03. |
 | 02 exercise graph | ✅ complete | 82 curated exercises (competition lifts, variations, accessories, 25+ tendon/stability options) with muscles, tissue exposure, load conventions, timing, cues, cautions, evidence notes and source registry; graph (curated supports with phase/evidence, derived variation/transfer, symmetric similarity, fatigue overlap, equipment/tissue-aware substitution); comparable-lift keys; library/search/filters/favorites; detail with original body map; custom exercise editor; equipment inventory editor. |
 | 03 workout execution | ✅ complete | Train hub (quick, single-lift, repeat last, saved templates, time budget), session runner (one-handed controls, plate math per side, dumbbell/stack stepping, warm-up ramp, timed holds with measured duration, unilateral L/R, assisted/band/bodyweight semantics, optional RIR/RPE, set types incl. bounded AMRAP), deadline rest timer (reload/lock safe, ±15 s, optional chime/vibration), idempotent logging, undo/edit/delete with audit, swap/skip/add/reorder, pause, time budget tracking, end-early reasons, set details (pain → stop prompt, sticking point, goal verification for singles), session review (PRs, duration breakdown from timestamps, hard sets), history calendar, Web Locks single-tab workout control, update prompt deferred during workouts, schema v2 (templates) with migration test, synthetic demo history. |
-| 04 analytics | ⏳ | |
-| 05 resilience | ⏳ | |
-| 06 plateau | ⏳ | |
-| 07 planner | ⏳ | |
-| 08 AI transport | ⏳ | |
-| 09 coach | ⏳ | |
-| 10 lab | ⏳ optional | |
-| 11 advanced interaction | ⏳ optional | |
-| 12 release validation | ⏳ | |
+| 04 analytics | ✅ complete | e1RM (Epley/Brzycki/mean, configurable window, singles never inflated, RIR-adjusted shown separately); comparable series per session; Theil–Sen trends with minimum data + interval; forecast as hedged ranges only; goal status / 1,000 lb club (confirmed singles meeting saved standards, rolling vs same-day totals, estimates separate, planning targets that protect the bench goal); body-mass EWMA trend; DOTS (verified against OpenPowerlifting coefficients); weekly hard sets, muscle exposure proxy, intensity distribution, volume per comparable key, consistency streak; analytics Web Worker with revision-memoized client; Home dashboard (mockup-inspired), Progress, lift detail (actual vs estimate chart + table fallback, trend, forecast, best sets by reps), body weight screen, deterministic offline Coach insights; desktop sidebar layout. |
+| 05 resilience | ✅ complete | Tissue exposure proxy (each set counted once per tissue, weighted high 1 / moderate 0.6 / low 0.3, warm-ups ¼, unilateral sides ½; targeted conditioning reported as part of the total; measured vs estimated time under tension kept apart); rolling 7-day vs prior-28-day status (in usual range / building / sharp increase / lower than usual / gap 2+ weeks / no recent data — neutral labels); symptom check-ins (before/during/after/next-day/general, pain 0–10, quality, morning stiffness, 7 warning signs, note; local only; permanent delete); conservative safety gates (monitor / caution → hold loads / stop → pause area until a calm follow-up / urgent → pause all training and seek care; clinician-review prompt for persistent symptoms); clinician or self-set restrictions (avoid, no increases, max load, review dates); next-day check-in prompts; 5–8 min conditioning suggestions that skip constrained tissues and advanced work; Resilience view (original body map, area list with exposure bars, last exercise, gaps, suggestions, isometric timer, tempo guide, recent check-ins, restrictions); Home resilience card; runner integration (tempo boxes with optional sound/vibration pacing, one-tap symptom chips for conditioning work, cause-specific safety banners, safety-aware swap that only offers alternatives avoiding the flagged area and offers "skip it today" logged as pain); optional joint angle / ROM notes on sets. Typed `exposure` + `constraints` exposed via `useResilience()` for the planner and coach. |
+| 06 plateau | ✅ complete | Deterministic engine per comparable series (Theil–Sen + interval, MAD noise, week-to-week bests for multi-session weeks, recent vs baseline, same-load-more-reps, off-day detection, execution-change restart, planned and unplanned deload handling, symptom context, confidence/coverage, configurable thresholds); evidence-linked hypotheses (8 explanations with for/against/missing/safe check); ranked conservative interventions with safety filtering, past rejections and one active change per lift; schema v4 `interventions` (accept / not now / stop / outcome at review; planned deload weeks); Plateau check screen, status badges on Progress and lift detail; typed `DiagnosticContext` for the coach. |
+| 07 planner | ✅ complete | Pure deterministic planner: templates (novice linear / double progression, APEX 3- and 4-day top-set + back-off with bench 2–3×/week, advanced undulating), 4-week blocks with a review week, RIR-based progression (one increment or ≤ +5%, miss → −5%, holds), safety and equipment precedence (swap or skip, urgent pauses all), accepted plateau changes applied, conditioning ≤ 6 min, time fitting by the session time model with transparent trimming (tendon work outranks optional accessories; rests and warm-ups never cut; infeasible → shorter-session advice), deterministic ties. Versioned `programs` (schema v5). Plan screen: plan setup/change with version history, day and time choice (20/30/50/75/custom), "feeling run down", plan preview with loads, rationale, estimate breakdown, what was left out and why, warnings; weekly review (adherence, planned vs actual, missed days continue without stacking). Runner: in-session suggestions (pain → stop; miss/harder → −5%; easy top set → one increment; over time → skip optional) applied only on tap. |
+| 08 AI transport | ✅ complete | Optional, off by default. Connections: your gateway (recommended, Anthropic Messages via scoped expiring token), direct to Anthropic (explicit risk acknowledgement; official SDK's documented browser header), model on this computer and OpenAI-compatible gateways (fetch adapter). Official `@anthropic-ai/sdk` 1.11.0 behind an APEX outbound boundary (origin re-check, credential attached only there, redirects refused, no cookies/referrer/cache, SDK fingerprint headers stripped, telemetry/logging off; ADR 0013). Vault: memory default, optional AES-GCM/PBKDF2-600k encrypted persistence bound to the endpoint origin, lock/unlock/auto-lock/forget. Pipeline gates: enabled → CSP-allowlisted address (never the APEX host, Vercel or OpenAI) → acknowledgement → per-category consent at egress → unlocked credential → known price → per-request/session/month worst-case budget → send; dedupe, cancel, bounded retry; usage ledger without content. Settings → AI coach (connection, credential, model + models endpoint, Fast/Balanced/Deep, refusal fallback, connection test, sharing toggles + exact preview, limits, trust boundary, honest limits, troubleshooting); Coach tab status card. Separate `apex-ai` database excluded from exports. Reference gateway in `gateway/` + contract in `docs/AI_GATEWAY.md`. |
+| 09 coach | ✅ complete | Intent-driven coach service (ADR 0014): typed, versioned one-tap intents resolved with fresh local context, led by "Review everything" (a cross-data review of trends, plateaus, workload, tendon load, goals and plan adherence that needs no question; on-device version without AI); 14 local read tools + 4 proposal tools with Zod inputs, bounds and evidence IDs on every fact; consent per tool and again at egress for every tool result; bounded agent loop (native Anthropic tool use with verbatim assistant echo, structured one-step fallback for other providers, cancel, one repair, budget reserved per remaining call); structured answers (observation / hypothesis / uncertainty / recommendation) with unresolvable citations removed; deterministic proposals (plan change, workout, set log, plateau change) applied once after confirmation, stale refused, declined no-op; on-device answers for every intent without AI; athlete-controlled memory; schema v6 conversations; Coach tab (starters, free text, conversations, memory, insights), conversation view with evidence drill-down, action cards, follow-ups, progress + Stop; scope confirmation (destination, categories, worst-case cost); "Review with the coach" hand-off from session review. Planner/plateau/resilience hook logic extracted into pure builders. |
+| 13 AI experience + brand | ✅ complete (core) | Executed before the optional, flag-gated 10–11 (it is core to release). Ask APEX on Home (inside "For you"), Train, Plan, the workout header, Progress, lift detail, Resilience and session review: two taps to an answer, no typing; bottom sheet on phones, side panel on desktop; the screen and any running workout stay mounted (timer, unsaved entries, scroll), focus returns; panel + coach engine lazy-loaded (startup bundle unchanged). 10 new intents (why today, explain load, technique cues, substitute, what to cut, trends, forecast, conditioning review, safety check, compare plans) + 3 in-workout tools (active session, exercise info, safe substitutes), each with an on-device answer; actions filtered by what local data supports. Proactive local suggestions on Home (safety, check-in, plateau/regression → Investigate, tendon spike/gap, post-session review, review week, goal reached) with snooze/dismiss, state-keyed invalidation and safety that cannot be hidden; nothing is sent without a tap. Optional model per LIVE/ANALYST/STRATEGIST tier (default: main model everywhere; one-tap "Use suggested: Haiku · Sonnet · Opus"). Settings setup checklist with real state. Brand: ADR 0011 (stage 04). ADR 0015. |
+| 10 lab | ✅ complete (behind flag `lab`, off by default) | Strength lab (ADR 0016): N-of-1 experiments (schema v7) from safe single-variable templates or the plateau check's top option; Start makes at most one plan change in the same transaction (revert / adjust / stop undo it, keep leaves it); pause excludes days and moves the review; live baseline-vs-follow-up analysis on comparable sets (trend projected only when reliable, robust noise, interval vs smallest worthwhile change, no p-values, confounder and regression-to-the-mean cautions, never causal); exploratory transfer associations (lagged rank correlation of support-exercise volume with main-lift change, sparse/chance/shared-fatigue caveats, testable next step); deterministic plan A/B comparison (time fit, workload, tendon minutes, trimming; no gain forecasts); Settings → Labs; Progress card + sidebar item; Home "ready for review" suggestion when due; coach read-only `get_experiments` + "How are my experiments going?" (on-device answer). |
+| 11 advanced interaction | 🟡 partial (behind flags, off by default) | Built: typed / spoken set entry (pure parser for “bench 245 for five, one left”, gym shorthand, units, RIR/RPE, side, set type, holds; preview with assumptions and questions; logs only on confirm through the normal idempotent path; voice only where the browser has speech recognition, after a disclosure that its speech service may process audio remotely; push-to-talk once; denial handled; typed fallback everywhere); body-weight import from a chosen CSV or Apple Health export (streamed, validated, ambiguous dates refused, de-duplicated, previewed, one audited transaction); screen wake lock during workouts (best effort, disabled with a reason when unsupported). Not built (flags reserved and hidden, no non-functional buttons): QR/NFC equipment tags, on-device video technique analysis. |
+| 12 release validation | ✅ automated gates pass — core release candidate, not declared production-ready | See "Stage 12 release report" below: clean install from the lockfile, all CI-equivalent gates, full-tour network capture, service-worker cache inspection, brand gates, long-history performance, README/deployment docs. Outstanding before calling it production-ready: a physical iPhone/Safari pass (not testable here) and, if AI is offered, one live provider check with an authorized key. Not deployed (not authorized). |
+
+## Creator-requested additions (2026-11-28)
+- **FFMI calculator + tracker** (schema v3 `bodyComps`, profile `heightCm`): Body screen tabs Weight /
+  Composition / Calculator; imperial ft/in + lb (metric for kg users); optional U.S. Navy tape
+  estimate; FFMI trend, fat (% or mass) and muscle (lean or scanned skeletal muscle) charts.
+- **Body heat map** (ADR 0012): tendon-focus heat and red/yellow/green muscle balance with
+  sticking-point weak-spot hypotheses and strength vs target; on Resilience and Progress.
+- **Anatomical figure revision** (ADR 0012 revision): original illustrated male and female
+  figures with separately drawn, shaded, fibre-textured muscles; Male/Female toggle; strength
+  heat map; "Weakest areas" with cropped thumbnails; e2e for the toggle (remembered), modes,
+  weakest areas, axe and contrast.
+- **Image placeholders for a later art hand-off** (final images will be made separately with
+  ChatGPT/Codex): `src/ui/AssetSlot.tsx` renders a labelled placeholder per slot and swaps in
+  `src/assets/images/<slot>.<ext>` automatically at build time; slots `onboarding-hero` (tall
+  screens only) and `exercise-<id>` (86 exercises). `docs/ASSETS.md` lists every slot with size,
+  format and alt text, plus the contracts for the brand mark, PWA icons, heat-map figures (region
+  IDs), exercise muscle map and icons. e2e: `assets.spec.ts`.
+
+## Stage 12 release report (2026-11-28)
+| Gate | Result | Evidence |
+| --- | --- | --- |
+| Clean install from lockfile | ✅ | `rm -rf node_modules && npx -y npm@11.6.2 ci` → 353 packages, 0 vulnerabilities; then `npm run verify` |
+| Lint (0 warnings), strict typecheck | ✅ | `eslint .`, `tsc -b` (app, service worker, node configs) |
+| Unit / integration / property tests | ✅ | `npm run verify`: 47 files, 411 tests (incl. hand-calculated goldens: Epley/Brzycki e1RM, plates per side, warm-up ramps, DOTS vs OpenPowerlifting coefficients, body-trend EWMA, tissue exposure 6.8-unit; fast-check properties) |
+| Production static build + header check | ✅ | `vite build`; `vercel.json` headers verified against `deploy/csp.json` |
+| Secret scan | ✅ | 444 tracked/untracked files |
+| Dependency audit | ✅ | `npm audit` production and dev: 0 vulnerabilities; unused `jsdom`, `@testing-library/dom`, `@testing-library/react` removed |
+| Playwright, mobile (Pixel 7) + desktop Chromium | ✅ | 177 passed, 1 skipped by design (a desktop-only sidebar check in the mobile project) |
+| Offline | ✅ | full workout offline incl. reload mid-session; offline onboarding via the service worker; offline AI → on-device answers |
+| Privacy / network capture | ✅ | `release.spec.ts` full tour of 24 screens + a workout + an in-place coach answer: only same-origin GETs, no request bodies, no query strings, no third parties; AI specs: the key and data go only to the chosen provider, nothing on launch, set completion or suggestions |
+| Service-worker cache inspection | ✅ | only same-origin static files (hashed scripts, shell, icons, manifest); no training data or API responses |
+| Creator attribution | ✅ | exact `jaredvogler.com` on welcome, Settings, About, desktop footer, manifest and meta; link opens only on click (new tab, `noopener noreferrer`, no referrer); zero automatic requests to the domain |
+| Long history | ✅ | two years of synthetic training (3,953 sets, 312 sessions): dashboard analytics in 65 ms (`perf.test.ts`, bound 4 s) |
+| Responsive 320–430 px, keyboard, screen reader, contrast | ✅ | 320 px checks with the CI-width font on all main screens; axe (WCAG 2.2 AA serious/critical) on main screens light + dark; keyboard-only logging |
+| CI | ✅ | latest completed run (11b2104) green; earlier red runs explained above |
+| Safari / WebKit | ❌ not tested | no WebKit in this container |
+| Physical iPhone (PWA install, workout) | ❌ not tested | needs a device |
+| Live AI provider | ❌ not tested | no authorized key; every provider response in tests is intercepted or mocked |
+| Deployment | not executed | not authorized; steps in README |
+
+**Security review.** Checked: dependency and secret scanning; no HTML-injection sinks (`dangerouslySetInnerHTML`, `innerHTML`, `eval`) in source; malicious import files (forbidden keys, checksum tamper, invalid records roll back, CSV formula injection, hostile XML scanned by attribute regex without entity expansion); prompt injection through notes and tool output delivered as tagged data, proposals still need the athlete; malformed and truncated streams; stale proposals refused; API key never in storage, caches, exports or logs; encrypted vault wrong-passphrase/tamper; CSP blocks inline script and unknown origins; redirects refused at the AI boundary; custom origins only via the deployment allowlist; delete-all removes both databases. No personal data, credentials or real training logs in the repository. Residual risks (not eliminated): XSS or a malicious extension while the vault is unlocked; provider/gateway retention; browser storage eviction (backups mitigate); speech-service processing when voice is used.
+
+**Strength analytics review.** Actual lifts and estimates are stored and displayed separately (goal totals count confirmed singles meeting the saved standard only); comparable series never mix standards or equipment; trends report ranges and minimum-data guards; plateau and experiment analyses refuse to conclude on sparse data; planner time estimates include warm-ups, setup, rests and transitions and trim lower priorities rather than rests. Fixed during validation: a variation plan change that crowded out tendon work.
+
+**UX review.** Screenshots inspected on every stage (`docs/screenshots/`: mobile home, workout, Ask APEX answer, lift detail, desktop home). Issues found and fixed in this pass: Plan screen overflow at 320 px with wide fonts, Home overflow with data, verbose checklist names, “Uncertain” label on a safety cue, wording leaks in on-device answers, a planner bug, Settings missing Equipment/Restrictions.
+
+**Supported.** Browsers: Chromium-based browsers on desktop and Android (tested); Safari/iOS and Firefox expected to work but untested here. AI modes: own gateway (Anthropic Messages, scoped token), direct to Anthropic (browser header, explicit acknowledgement), OpenAI-compatible gateway, model on this computer. Manual setup: none for core training; for AI, a gateway or key, and the gateway origin in `deploy/csp.json` before deploying.
+
+**Verdict.** Core release candidate: every automated gate in this container and in CI passes. Not called production-ready until the physical iPhone/Safari check is done and, if AI is offered, a live provider check is run with the creator's authorization.
 
 ## Tests actually run
+### Stage 11 (2026-11-28)
+- `npx vitest run src/domain/input src/domain/body/importWeights.test.ts` — 11 tests (parser: prompt example, gym shorthand incl. “four oh five” and “two hundred and five”, kg/lb, RPE/RIR precedence, effort vs side, set types, body weight + added load, “same weight”, holds, questions for missing reps/weight, implausible values, leftovers, determinism; import: CSV headers/units/semicolon decimals, refused rows with reasons, Apple Health records with offsets, dedupe vs logged).
+- `npx playwright test tests/e2e/input.spec.ts` — 12 pass (mobile + desktop): typed entry off by default, incomplete input asks and disables Log, another exercise refused, logged only on confirm (IndexedDB shows exactly one set 225 lb × 5, RIR 2), axe; voice with a stand-in recognizer (both `SpeechRecognition` names): disclosure before first use, one tap starts listening, text only, nothing logged from speech; denied microphone explained and typing still works; body import CSV + Apple Health XML with preview, skipped reasons, re-import finds nothing new; wake lock requested only in a workout once turned on, unsupported → disabled with a reason.
+- Full run: `npm run verify` pass (46 files, 410 unit tests, lint, typecheck, build, secret scan); `npx playwright test --workers=2` 171 pass, 1 skipped by design.
+- Real speech recognition, physical microphones and Safari/iOS behaviour were not testable in this container.
+
+### Stage 10 (2026-11-28)
+- `npx vitest run src/domain/lab src/data/repositories/experiments.test.ts src/coach/lab.test.ts src/domain/planner` — lab analysis 12 (known improvement, no effect, decline, pre-existing trend not credited, confounded by +5 % body weight and a plan change, technique/symptom veto, sleep caution, sparse with the exact missing count, incompatible records excluded and counted, paused days excluded, regression to the mean, determinism), transfer 4 (Spearman, lagged positive association, shared trend is not a link, sparse + chance caution), comparison 2, templates/safety 1; repository 8 (linked plan change, one per lift, atomic refusal, pause/resume, revert/keep/stop rollback semantics with training data untouched, delete, v6 import); coach 3 (tool evidence + comparison, on-device evaluation incl. none, due suggestion); planner regression (a variation no longer stacks extra secondary work onto every day — tendon work kept).
+- `npx playwright test tests/e2e/lab.spec.ts` — 6 pass (mobile + desktop): off by default (no Progress entry, /lab explains), turned on in Settings → Labs, Equipment and Restrictions now listed; experiment: options already in the plan not offered, no plan change until Start, then exactly one active change in IndexedDB, pause/resume, review early → revert → change abandoned, decision shown, zero cross-origin requests; plan comparison updates with the chosen template and states that it does not predict gains, exploratory caveats shown, axe on the lab and the new-experiment sheet, 320 px fit.
+- Full run: `npm run verify` pass (44 files, 399 unit tests, lint, typecheck, build, secret scan); `npx playwright test --workers=2` 155 pass, 1 skipped by design.
+- CI (Stage 13 run 46178012729) failed one check: at 320 px with the runner's wider system font the
+  Plan screen overflowed by 35 px (exercise name + role badges on one line; the fixed Start and
+  Resume bars widened with it). Fixed by letting the row wrap; the Stage 13/10 320 px checks now
+  inject DejaVu Sans like `foundation.spec.ts`, and a sweep of 16 screens at 320 px with that font
+  (desktop and mobile emulation) shows no overflow.
+- Visual review (mobile dark, desktop light): found the planner bug above (comparison showed tendon work dropping to 0 min after a paused-bench change) and that the paused-bench template was a no-op on the APEX 3-day plan (now hidden as "already in your plan"); fixed the Settings list, which had never shown Equipment or Restrictions since stages 02/05.
+
+### Stage 13 (2026-11-28)
+- `npx vitest run src/coach/stage13.test.ts` — 15 tests: every screen offers only valid, resolvable actions; the workout screen carries the current exercise and clamps minutes; Progress investigates a plateau only for a stalled lift; unsupported actions are not offered (new athlete); every screen action has an on-device answer whose evidence resolves and whose text and evidence labels never show `null`/`undefined`/`NaN`/`..` (this caught three wording bugs, fixed); in-workout tools read the active session, cues and safe substitutes with resolvable refs; suggestions sorted, unique, review within 36 h once, safety first and never hidden, snooze/dismiss/new situation, review week and plateau → Investigate; per-tier routing (Anthropic only), old saved settings still load, a quick in-workout question is sent to and priced at the quick model while a full review stays on the main model, cost estimate follows the tier.
+- `npx playwright test tests/e2e/ask-apex.spec.ts` — 10 pass (mobile + desktop): two taps to an on-device answer on Home, Train, Plan, Progress, lift detail, Resilience, session review and the live workout with zero cross-origin requests, and every header fits 320 px; during a workout the rest timer keeps counting and an unsaved reps change survives opening/closing, the entry point sits above the logging controls, focus returns to it; For you: a finished workout suggests a review, Not now persists across reload, a newer workout is suggested again and one tap reviews it in place, then it is not suggested again; with AI configured (direct mode, intercepted provider) nothing is sent on launch, set completion or suggestions, the panel shows connection and per-type models, the confirmation names the destination and Haiku 5.5, exactly one request is sent and its body carries `claude-haiku-5-5`, offline → on-device answer with no request or confirmation; axe (light + dark) on Home with a suggestion and the open panel, keyboard open/Escape/focus return, settings checklist moves focus to its section.
+- `coach.spec.ts` updated: "Review with the coach" now runs in place (asserts the on-device answer in the panel) instead of the removed hand-off to the Coach tab.
+- Visual review (mobile + desktop, light + dark, 320 px): found and fixed "null to go" in an evidence label, "not yet measurable to go", doubled full stops and raw region IDs in the on-device review; "What to cut?" offered when the plan fit easily (now only when running over); checklist rows used the whole status as their accessible name (now "Spending limits, complete" + description); a pre-existing 11 px horizontal overflow on Home at 320 px with data (lift tiles; the old 320 px test used an empty profile) — the grid column and tiles now shrink.
+- Startup bundle measured before/after with a static-import walk of the built entry: 197.7 → 198.0 kB gzip (the panel and coach engine load on first open).
+- Full run on the final code: `npm run verify` pass (41 files, 369 unit tests, lint, typecheck, build, secret scan); `npx playwright test` 149 pass, 1 skipped by design (desktop-only check in the mobile project).
+- **No live provider call was made.**
+
+### Stage 09 (2026-11-28)
+- `npx vitest run src/coach src/ai` — 110 tests incl. `coach.test.ts` (18): every tool ref resolves to evidence; input validation, allowlist and consent refusals; symptom data hidden from training tools without consent; native loop with evidence resolution and unverifiable-citation removal; structured fallback; consent on tool results mid-loop; prompt injection (delimited data, pending-only proposals, no DB change); step limit; budget reservation; cancellation; one repair; provider failure + on-device answer; proposal validation (loads, units, missing load, safety pause, time, template); apply once / stale / declined; set log once under concurrent accepts; workout refused while another runs; thread/memory deletion with no audit text; memories only with notes consent.
+- `npx playwright test tests/e2e/coach.spec.ts` — 12 pass (mobile + desktop): on-device answer with evidence → accept workout proposal → session starts, card shows Accepted, no network; AI path with scope sheet before the first request, official SDK tool loop against an intercepted provider (tool call → local tool → answer with resolvable evidence, 1 unverifiable citation removed, recovery tool not offered, static host only GETs, key only to the provider), second ask without re-confirmation; nothing shared → only the question leaves; failed request → on-device summary; memory add/delete, conversation delete, review hand-off never auto-sends; axe on coach screens.
+- Full run: `npm run verify` pass (40 files, 353 unit tests); `npx playwright test` 135 pass + the two direct-mode cases re-run green after a fix, 1 skipped by design.
+- `coach.test.ts` now 19 tests (adds "Review everything" on device and through the tool loop); `coach.spec.ts` 14 pass (adds the no-question review).
+- **No live provider call was made.** Model quality per tier is unmeasured (see Known limitations).
+
+### Stage 08 (2026-11-28)
+- `npx vitest run src/ai gateway` — 99 tests: origins (allowlist never widened, scheme, URL credentials/query/dot-segments, OpenAI/Vercel/self refusal, loopback), budget + routing, consent at egress + context minimization (demo label, notes only with consent, relative dates), vault (memory, encrypted round-trip, tamper, wrong passphrase, lock/forget, auto-lock, stable snapshots, credential checks), Anthropic adapter through the real SDK (direct + gateway headers/body, streaming text + usage, structured output valid/invalid/truncated, refusal, 401 with echoed key scrubbed, spend-cap 429 without retry, bounded 429 retry, network failure same-origin only, foreign origin refused before sending, locked credential, mid-stream abort, malformed and early-ended streams, models endpoint, SSE keep-alives), OpenAI-compatible adapter (chunk boundaries, usage, token/no token, JSON schema, malformed/truncated/content filter, HTTP mapping, one retry, abort, models), pipeline (off, origin, acknowledgement, credential origin binding, consent, budgets incl. planned tool loop, unknown price vs free local, usage without content, tier routing, dedupe, aborted cost estimate, structured validation, connection test minimality), reference gateway (preflight origin, token expiry/forgery, header stripping + provider key upstream, limits, error passthrough, misconfiguration).
+- `npx playwright test tests/e2e/ai.spec.ts` — 16 pass (mobile + desktop): off by default with zero AI requests; direct flow with risk acknowledgement, intercepted `api.anthropic.com` (only the test prompt and key sent; static host receives only credential-free GETs; only two origins contacted; console clean; memory-only credential gone after reload); encrypted vault (stored only as AES-GCM envelope; key absent from localStorage, sessionStorage, every IndexedDB store, Cache Storage and the JSON export; locked after reload; wrong passphrase refused; lock; forget empties the vault); aborted request reported without fallback; malformed stream reported; non-allowlisted gateway / OpenAI / loopback refused with no requests; sharing preview shows only allowed categories; axe.
+- Full run: `npm run verify` pass (39 files, 335 unit tests, build, secret scan); `npx playwright test` 121 pass, 1 skipped by design; `npm audit --omit=dev` 0 vulnerabilities.
+- **No live provider call was made** (no credential or authorization for paid usage was given); all provider traffic in tests is intercepted or faked.
+
+### Stage 07 (2026-11-28)
+- `npx vitest run src/domain/planner src/data/repositories/programs.test.ts src/data/migrations.test.ts` — planner 27 tests (budgets 20/30/50/75 incl. infeasible 12 min, time-model equality, tendon-before-accessory trimming, unknown baseline, baseline rounding, no bench, symptoms/urgent, hold, low readiness, duplicates across all templates, determinism, linear/missed/cap progression, plateau variation/add-backoff, review week, adaptation, weekly review); programs versioning; v4→v5 migration.
+- Full run: `npm run verify` pass (31 files, 236 unit tests); `npx playwright test` 105 pass, 1 skipped by design.
+- `npx playwright test tests/e2e/plan.spec.ts` — 6 pass (new athlete without invented loads + plan setup/versioning; budgets trim and report; axe; start planned session → missed top set → apply −5%).
+- Visual review: plan screen at 50 and 20 min (light/dark).
+
+### Stage 06 (2026-11-28)
+- `npm run verify` — pass; `npx vitest run` 29 files, 208 tests; adds `engine.test.ts` (13 synthetic-history scenarios), `report.test.ts` (hypotheses, ranking, safety, rejections/active, stable/insufficient guard, deterministic context), `interventions.test.ts` (one change per lift, rejection touches no training data, deloads), v3→v4 migration.
+- `npx playwright test` — 97 pass, 1 skipped by design; `plateau.spec.ts` 6 pass (new athlete: no guessing; seeded stalled bench: why/causes/evidence, not now → different first option, accept → active change → stop, planned deload → not judged, axe, 320 px; progress + lift detail status links).
+- Visual review: found and fixed same-load false positives from noise, heavy-day vs volume-day estimates masquerading as new bests (now week-to-week), causes listed for stable lifts, kg text for lb users.
+
+### Creator additions (2026-11-28)
+- `npm run verify` — pass; `npx vitest run` 26 files, 183 tests (incl. body composition goldens/
+  properties, v2→v3 migration from a frozen v2 database, muscle balance rules).
+- `npx playwright test` — 91 pass, 1 skipped by design (desktop-only check on mobile); adds `body.spec.ts` (calculator with tape
+  estimate → tracker, nearest weigh-in, delete/undo, profile height, metric, axe) and
+  `heatmap.spec.ts` (modes, tap-for-reasons, strength vs target, contrast ≥ 3:1 both themes, axe).
+- Visual review in light/dark (mobile + desktop): split fat and muscle charts after seeing lean/fat/
+  muscle flattened on one axis.
+
+### Stage 05 (2026-11-28)
+- `npm run verify` (lint, typecheck, unit tests, build, secret scan) — pass; `npx vitest run` — 24 files, 164 tests (adds exposure once-per-tissue + overlap 6.8-unit golden, measured vs estimated TUT, spike/gap, rolling-window status incl. "new week is not low" and "below usual", symptom classification, pain blocks bench/skull crusher but not squat, escalation and calm-follow-up resolution, caution lapse vs stop persistence, clinician review, urgent pauses all, cause precedence, caution blocks only high exposure, restrictions avoid/no-progression/max-load, next-day prompts, conditioning respects stops and the 8-minute cap, default rep ranges, `lastComparableSet` never crosses exercises, ROM note persistence + audit).
+- `npx playwright test` — 77 pass, 1 skipped by design (desktop-only check on mobile). Adds `resilience.spec.ts`: red-flag check-in → stop guidance → banners on Resilience, Home and the bench runner + safe-only swap sheet; stop not cleared by pain 3, cleared by a calm check-in; permanent delete; conditioning session with one-tap symptom chips that replace (not stack) records and trigger the caution banner; tempo boxes + "Pace me"; self-set avoid restriction blocks squat; axe + 320 px on Resilience/Restrictions. Session spec adds a regression for cross-exercise draft seeding.
+- Visual review (mobile light/dark, desktop dark): found and fixed the runner seeding a newly added exercise from the previous exercise's history while its own history loaded (leg press inherited bench's 190 lb × 6 — now history is tagged by exercise and the draft waits for it); "— reps" target for exercises without a plan target (now typical rep range, e.g. 6–10); status "in usual range" while the current calendar week was nearly empty (now rolling windows); swap sheet listed only affected alternatives; sidebar highlighted Train on Resilience; wrapping "Check in" button.
+- Also fixed a flaky unit assertion: encrypted-backup test checked that base64 ciphertext lacked the digits "315", which random ciphertext can contain (~4%/run); it now checks quoted plaintext keys that base64 cannot produce.
+
+### Stage 04 + brand (2026-11-28)
+- `npx vitest run` — 23 files, 146 tests pass (adds robust stats incl. order-invariance property, series/trend/forecast, goal status and standards gating, supporting targets, weekly metrics, body trend golden + property, DOTS golden + clamping, dashboard over demo history, revision invalidation after an edit, deterministic insights, demo atomicity/rollback).
+- `npx playwright test` — 63 pass, 1 skipped by design (desktop-only check in the mobile project): adds honest empty states for a new athlete, confirmed single vs estimate separation, chart table fallback + axe, goal totals separation, body-weight logging with undo, desktop sidebar.
+- Visual review: screenshots of welcome, home dashboard (demo), lift detail, runner (rest), light and dark, mobile and desktop. Found and fixed: demo seeding raced the onboarding redirect (now one atomic transaction, profile written last); toasts covered the runner's controls (now top); rest panel too tall (now one row); data-table region not keyboard-focusable.
+
 ### Stages 02–03 (2026-11-28)
 - `npx vitest run` — 18 files, 119 tests pass (adds catalog integrity/graph/substitution/comparability/search, plates golden + properties, warm-up golden + properties, rest timer, time model, e1RM golden + properties, PR detection incl. order-invariance property, session state, default prescriptions, session repository (idempotent double tap, deadline timer, edit/delete/undo audit trail, substitution, early end, soft delete/restore, repeat), schema v1→v2 migration from a frozen v1 DB, v1 export import, demo generator isolation).
 - `npx playwright test` — 54/54 pass on mobile + desktop Chromium: adds exercise library flows (alias search, supporters with evidence, favorites, custom exercise, equipment-driven substitution, plate validation) and the workout flow (log + reload mid-rest + finish + review, double-tap idempotency, baseline-seeded rounded-down load + undo, timed hold + add + swap + skip, repeat from history, fully offline session with reload, single-tab workout lock, keyboard + axe on the runner), plus a wide-font 320 px layout check (CI font metrics).
@@ -36,16 +156,60 @@ ADR 0010), then `npm run verify` and `npm run e2e`.
 - `node scripts/secret-scan.mjs` — pass.
 
 ## Decisions
-See `docs/adr/`. Key: Vite + React SPA, Dexie + Zod, canonical kg + entered values, demo DB
-isolation, custom SW, single-source CSP allowlist, gateway-preferred AI transport, SVG charts,
-pure deterministic domain, npm 11 lockfile.
+- Stage order: 13 (core) was executed after 09 and before the optional, feature-flagged 10–11, so
+  the core release is complete first; 10–11 follow, then 12 validates everything.
+- Ask APEX answers in place (sheet / side panel) instead of navigating to the Coach tab, so a
+  workout is never interrupted; the Coach tab keeps conversations, memory and free text. The
+  session review's "Review with the coach" now runs in place too (the old pending hand-off was
+  removed).
+- Per-tier models are opt-in: the default stays the main model (Claude Opus 5.5) for every tier
+  until the creator chooses; the suggested split is one tap away in Settings.
+- The AI runs only on an explicit tap (CLAUDE.md "no automatic sends"; stage 13 forbids automatic
+  paid requests on launch, set completion or weekly events). Always-on insight comes from the
+  on-device engine; "Review everything" gives a one-tap cross-data AI review. An opt-in automatic
+  review would need the creator to amend that rule (offered, not built).
+See `docs/adr/` (0011: creator-directed blue/black palette and jaredvogler.com identity; 0013:
+official Anthropic SDK behind an APEX-owned outbound boundary; 0014: coach agent architecture).
+Key: Vite + React SPA, Dexie + Zod,
+canonical kg + entered values, demo DB isolation, custom SW, single-source CSP allowlist,
+gateway-preferred AI transport, SVG charts, pure deterministic domain, npm 11 lockfile.
+- Images: the creator will have final images and illustrations produced separately (ChatGPT /
+  Codex) after the build. Ship clearly marked placeholders and a hand-off guide (`docs/ASSETS.md`)
+  instead of detailed artwork; keep functional SVG the app depends on (body heat-map regions) as
+  stand-in art.
 
 ## Feature flags
-_(none yet)_
+- `AVAILABLE_TRAIN_FEATURES.planner` = true (stage 07), `.resilience` = true (stage 05).
+- `flags.lab` (per device, Settings → Labs, default off): Strength lab (stage 10).
+- `flags.voice` (default off): typed / spoken set entry in the workout screen (stage 11).
+- `flags.bodyImport` (default off): body-weight import from a file (stage 11).
+- Screen wake lock is a normal setting (Display & timer, default off), not a flag.
+- `equipmentTags`, `videoAnnotation`, `wakeLock` flag IDs are reserved and never shown.
+- AI is not a build flag: it is a per-device setting, off by default (`apex-ai` config `enabled`).
 
 ## Known limitations
 - Safari/WebKit not testable in this container (no Playwright WebKit); physical iPhone testing
   outstanding.
+- Tissue exposure is a qualitative proxy from catalog tags (not tendon force or strain); upper-limb
+  tendon evidence is sparse and labelled as such.
+- Symptom thresholds are conservative product rules, not a clinical protocol; APEX never diagnoses
+  or prescribes rehab / return-to-sport timelines.
+- Coach model choice: optional per-tier models exist (stage 13) but default to the main model
+  (Claude Opus 5.5) everywhere; the suggested split (quick answers → Haiku 5.5, analysis → Sonnet
+  5.5, deep planning → Opus 5.5) is pending the creator's decision and, ideally, a small
+  authorized eval. Per-tier choices apply to Anthropic connections only.
+- AI: verified against intercepted responses and the installed SDK, not against the live Anthropic
+  API (no authorized credential). Gateways and local models need the deployer to add their origin
+  to `deploy/csp.json` and redeploy. Session spend resets on reload (the monthly ledger persists).
+  Costs are local estimates at list prices. JS strings cannot be wiped from memory; locking drops
+  references only.
 
 ## Next tasks
-- Stage 04 analytics (goal status / 1,000 lb club, body-mass trend, metrics, charts, worker).
+- Physical iPhone (Safari + installed PWA) pass of onboarding, a full workout, offline, backup/restore.
+- With the creator's authorization: one live provider check per offered AI mode, and a small eval
+  over the coach intents (schema validity, verified-citation rate, proposal validity, latency, cost);
+  then decide the per-tier model defaults.
+- Optional features: QR/NFC equipment tags; on-device video technique analysis (locally hosted pose
+  models, validation first).
+- Housekeeping: one-time repository-wide Prettier normalization (not enforced in CI today); startup
+  size — zod's JSON-schema processors (~20 kB gzip) load at startup.

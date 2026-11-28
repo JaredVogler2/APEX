@@ -2,19 +2,136 @@
 
 **by [jaredvogler.com](https://jaredvogler.com)**
 
-This repository contains the implementation prompt series for Claude Code. The application itself is not yet implemented.
+APEX is a local-first strength-training web app (installable PWA) built around a 1,000 lb
+squat + bench + deadlift total with a 315 lb bench, in 50-minute sessions that include warm-ups,
+rests and tendon work. It plans sessions that fit your time, logs sets one-handed and offline,
+tracks actual lifts separately from estimates, watches tendon load and symptoms conservatively,
+diagnoses plateaus with evidence, and can optionally use an AI coach that only sees what you
+allow. No account. Your training data stays in this browser.
 
-**Mission:** Build a world-class, local-first strength-training web application for a 1,000 lb bench/squat/deadlift total, a minimum 315 lb bench press, and productive 50-minute sessions. Integrate muscle and tendon conditioning, adaptive programming, objective analytics, and optional LLM coaching while keeping credentials and training data off Vercel infrastructure.
+> Status: core release candidate (stages 00–09, 13, validated in 12). Optional stages 10–11 are
+> behind flags (Settings → Labs). Not deployed. See [docs/BUILD_STATUS.md](docs/BUILD_STATUS.md)
+> for what is implemented, how it was tested, and known limitations.
 
-## Start Claude Code
+## What it does
+- **Train**: plan a session for the minutes you have (20/30/50/75/custom); warm-up ramps, plate
+  math per side, deadline-based rest timer that survives reloads and screen locks, holds and tempo
+  sets, swap/skip/add, undo/edit with an audit trail, early finish with a reason, single-tab lock.
+- **Progress**: estimated 1RM trends with honest ranges, confirmed singles versus estimates, goal and
+  1,000 lb total status, body weight and composition (FFMI), muscle-balance and tendon heat maps.
+- **Resilience**: tissue exposure, symptom check-ins with conservative safety gates (monitor /
+  caution / stop / urgent), restrictions, short conditioning that skips affected areas.
+- **Plateau check**: per-lift status, evidence-linked hypotheses, one reversible change to test.
+- **Ask APEX / Coach**: one-tap questions on every main screen, answered on the device without AI or
+  by your own AI connection; answers cite your records; changes are only proposals you accept.
+- **Labs (optional, off by default)**: Strength lab (N-of-1 experiments), typed/spoken set entry,
+  body-weight import from a CSV or Apple Health export.
 
-Clone/open this repository in Claude Code. Use the following instruction:
+## Local development
+Requirements: Node 22+, and npm 11.6.2 for installs (the lockfile needs it — see ADR 0010).
 
-> Read CLAUDE.md and every numbered Markdown file in prompts/. Build APEX in this repository, in order from stage 00 through 11, then stage 13, then final validation stage 12. Use the prompts as minimum functional requirements and acceptance criteria, not a restriction on creativity. Make architectural and design decisions independently where appropriate. Implement real functionality, run tests, maintain docs/BUILD_STATUS.md, and continue to the next stage when its prerequisites pass. Prioritize a reliable offline workout experience and the core release (00–09 plus 13 and final 12). Feature-flag optional stages 10–11 if necessary. Do not deploy to production, spend money or expose secrets without explicit authorization. Report blockers and unverified behavior accurately.
+```bash
+npx -y npm@11.6.2 ci
+```
 
-For later sessions: "Read CLAUDE.md, docs/BUILD_STATUS.md and the next incomplete prompt. Resume implementation, run the relevant tests, and update status."
+```bash
+npm run dev
+```
 
-## Prompt index
+Open http://localhost:5173. To try it without entering anything, choose **Explore with demo data**
+on the welcome screen (a separate, clearly labelled demo database).
+
+## Tests and quality gates
+
+```bash
+npm run verify
+```
+
+`verify` runs lint (ESLint, zero warnings), strict type-checking, Vitest unit/property tests, the
+production build (with a check that `vercel.json` headers match `deploy/csp.json`) and a secret scan.
+
+```bash
+npm run build && npm run e2e
+```
+
+Playwright runs every journey on a mobile (Pixel 7) and a desktop Chromium project against the
+production build served with production headers. CI (`.github/workflows/ci.yml`) runs `npm ci`,
+lint, typecheck, tests, build, the secret scan, `npm audit --omit=dev` and the e2e suite.
+
+## Install on a phone
+- **iPhone/iPad (Safari)**: open the site, tap Share → **Add to Home Screen**. Data lives in that
+  home-screen app's storage; Safari may evict website data that is not used for weeks, so keep
+  backups. Voice entry and vibration depend on what iOS allows.
+- **Android (Chrome)**: menu → **Install app**.
+- After the first visit the app works offline, including whole workouts.
+
+## Backup and restore
+Settings → **Data & backup**: export JSON (everything), CSV (sets), or an **encrypted backup**
+(AES-GCM, passphrase you choose); restore with a preview of what will change, applied in one
+transaction. AI settings and credentials are never included in exports. **Delete all data** removes
+the training database, the AI database, caches and preferences on this device.
+
+## AI coach: modes and trust boundaries
+AI is optional and off by default; everything else works without it. Requests go straight from
+your browser to the connection you choose — never through the APEX website or Vercel.
+- **Your gateway (recommended)**: a small server you run keeps the provider key; APEX holds a scoped,
+  expiring token. Reference implementation and contract: [gateway/](gateway/) and
+  [docs/AI_GATEWAY.md](docs/AI_GATEWAY.md).
+- **Direct to Anthropic (advanced)**: your API key in this browser after an explicit risk
+  acknowledgement, using the provider's documented browser mode.
+- **Model on this computer**: an OpenAI-compatible local server (e.g. Ollama, LM Studio).
+- **OpenAI-compatible gateway**: your gateway in front of another provider. Raw OpenAI secret keys
+  are refused in the browser.
+
+Credentials are kept in memory by default (optional passphrase-encrypted persistence, bound to the
+endpoint). You choose which data categories may be shared, see a preview, confirm the destination
+and worst-case cost before the first request, and set per-request/session/month spending limits.
+The AI explains and proposes; deterministic code does all math and safety checks, and nothing
+changes without your confirmation. A gateway or local model origin must be added to
+`deploy/csp.json` (then `npm run headers:generate`) and redeployed. Details: [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
+
+## Restrictions and safety
+APEX is not medical advice and does not diagnose. Red-flag symptoms (sudden pop, major weakness,
+numbness, rapid swelling…) pause training and tell you to get checked. Clinician or self-set
+restrictions (avoid, no progression, max load) are enforced by the planner and the workout screen.
+Rest timers and plans are guides; your judgment overrides them.
+
+## Exercise-science references
+Methods, sources, confidence and explicit non-claims: [docs/SCIENCE.md](docs/SCIENCE.md).
+
+## Deployment (static, Vercel) — run only when authorized
+The app is a static Vite build; Vercel serves files only (no functions, no server-side data).
+`vercel.json` sets: framework `vite`, install `npx -y npm@11.6.2 ci`, build `npm run build`,
+output `dist`, SPA rewrites, and security headers (CSP from `deploy/csp.json`, HSTS, nosniff,
+no referrer, permissions policy, `sw.js` not cached). Steps:
+1. Import the repository in Vercel (framework preset **Vite**; the settings above come from `vercel.json`).
+2. If you use a gateway or local model, add its origin to `deploy/csp.json`, run `npm run headers:generate`, commit.
+3. Deploy a **preview** and run through the release checklist below; then promote to production.
+
+Each origin has its own browser storage: data on a preview URL is separate from production, and
+moving to a new domain starts empty — export from the old origin and restore on the new one. The
+service worker versions its cache per build and never reloads during a workout.
+
+## Release checklist
+- [ ] `npx -y npm@11.6.2 ci && npm run verify` passes; `npm run build && npm run e2e` passes.
+- [ ] CI green on the release commit; `npm audit --omit=dev` shows no high-severity issues.
+- [ ] Preview deployment: install as PWA, complete an offline workout, export → delete all → restore.
+- [ ] Headers on the preview match `deploy/csp.json`; no requests to third parties in DevTools.
+- [ ] If AI is offered: gateway origin allowlisted; connection test passes; spending limits set.
+- [ ] Physical iPhone (Safari/PWA) check of the workout flow (not testable in CI).
+- [ ] BUILD_STATUS updated with what was verified and what was not.
+
+## Repository guide
+- `src/domain` — pure, deterministic logic (analytics, planner, safety, plateau, lab, parsers).
+- `src/data` — IndexedDB (Dexie) schema, migrations, audited repositories, export/import.
+- `src/ai`, `src/coach` — AI transport boundary, consent/budget gates, coach tools and agent.
+- `src/features`, `src/ui`, `src/app` — screens, components, routing, PWA wiring.
+- `docs/` — architecture, ADRs, data dictionary, threat model, test plan, requirements traceability.
+
+## Building with Claude Code
+This repository was built from the prompt series in [prompts/](prompts/) with [CLAUDE.md](CLAUDE.md)
+as the master instructions. To resume: "Read CLAUDE.md, docs/BUILD_STATUS.md and the next incomplete
+prompt. Resume implementation, run the relevant tests, and update status."
 
 | Stage | File |
 | --- | --- |
@@ -32,10 +149,6 @@ For later sessions: "Read CLAUDE.md, docs/BUILD_STATUS.md and the next incomplet
 | 10 | [10-strength-laboratory](prompts/10-strength-laboratory.md) |
 | 11 | [11-advanced-interaction](prompts/11-advanced-interaction.md) |
 | 13 | [13-seamless-ai-experience](prompts/13-seamless-ai-experience.md) — core AI UX and branding |
-| 12 | [12-release-validation](prompts/12-release-validation.md) — execute last |
+| 12 | [12-release-validation](prompts/12-release-validation.md) — executed last |
 
-## Design and security notes
-- Static Vercel hosting, IndexedDB, offline PWA, no server account required.
-- AI optional; provider-specific support, session-only or explicitly encrypted local credential storage where appropriate, preferred separately controlled gateway. No raw OpenAI secret in browser mode; no Vercel proxy. See stage 08.
-- Use actual logged records for statistics; no fabricated user baseline. Tendon exposure estimates are not medical diagnoses or injury risk predictions.
-- This public repo must never contain personal training history, credentials, private health information or real user fixtures.
+This public repository contains no personal training history, credentials or health records.

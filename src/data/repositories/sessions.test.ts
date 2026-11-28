@@ -205,6 +205,8 @@ describe('sessions', () => {
     )
     expect(edited.reps).toBe(4)
     expect(edited.loadKg).toBeCloseTo(230 * 0.45359237, 9)
+    const withRom = await updateSet(ctx, a.set.id, { romNote: 'Pain-free to parallel', isometricAngle: null }, edited.rev)
+    expect(withRom.romNote).toBe('Pain-free to parallel')
     await expect(updateSet(ctx, a.set.id, { reps: 3 }, a.set.rev)).rejects.toMatchObject({
       code: 'conflict',
     })
@@ -216,7 +218,7 @@ describe('sessions', () => {
       .where('[entity+entityId]')
       .equals(['set', a.set.id])
       .toArray()
-    expect(audit.map((x) => x.action)).toEqual(['create', 'update', 'delete', 'restore'])
+    expect(audit.map((x) => x.action)).toEqual(['create', 'update', 'update', 'delete', 'restore'])
   })
 
   it('substitutes an exercise, keeping the original as skipped and clearing loads', async () => {

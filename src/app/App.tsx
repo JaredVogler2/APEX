@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { DbProvider, useDb, useProfile, useSetting } from './db-context'
 import { ErrorBoundary } from './ErrorBoundary'
 import { BottomNav, tabForRoute } from './BottomNav'
+import { Sidebar } from './Sidebar'
 import { Link, navigate, useRoute, type Route } from './router'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useNow } from './useNow'
@@ -61,6 +62,34 @@ const History = lazy(() =>
 const SessionRunner = lazy(() =>
   import('../features/session/SessionRunner').then((m) => ({ default: m.SessionRunner })),
 )
+const Progress = lazy(() =>
+  import('../features/progress/Progress').then((m) => ({ default: m.Progress })),
+)
+const LiftDetail = lazy(() =>
+  import('../features/progress/LiftDetail').then((m) => ({ default: m.LiftDetail })),
+)
+const PlateauScreen = lazy(() =>
+  import('../features/progress/PlateauScreen').then((m) => ({ default: m.PlateauScreen })),
+)
+const PlanScreen = lazy(() => import('../features/train/PlanScreen').then((m) => ({ default: m.PlanScreen })))
+const BodyScreen = lazy(() =>
+  import('../features/progress/BodyScreen').then((m) => ({ default: m.BodyScreen })),
+)
+const ResilienceScreen = lazy(() => import('../features/resilience/ResilienceScreen').then((m) => ({ default: m.ResilienceScreen })))
+const SettingsRestrictions = lazy(() => import('../features/settings/SettingsRestrictions').then((m) => ({ default: m.SettingsRestrictions })))
+const CoachThread = lazy(() =>
+  import('../features/coach/CoachThread').then((m) => ({ default: m.CoachThread })),
+)
+const LabScreen = lazy(() => import('../features/lab/LabScreen').then((m) => ({ default: m.LabScreen })))
+const SettingsLabs = lazy(() =>
+  import('../features/settings/SettingsLabs').then((m) => ({ default: m.SettingsLabs })),
+)
+const SettingsAi = lazy(() =>
+  import('../features/settings/ai/SettingsAi').then((m) => ({ default: m.SettingsAi })),
+)
+const CoachScreen = lazy(() =>
+  import('../features/coach/CoachScreen').then((m) => ({ default: m.CoachScreen })),
+)
 const SessionReview = lazy(() =>
   import('../features/session/SessionReview').then((m) => ({ default: m.SessionReview })),
 )
@@ -88,6 +117,24 @@ function Screen({ route }: { route: Route }): ReactNode {
       return <SessionRunner id={route.id} />
     case 'session-review':
       return <SessionReview id={route.id} />
+    case 'progress':
+      return <Progress />
+    case 'coach':
+      return <CoachScreen />
+    case 'coach-thread':
+      return <CoachThread id={route.id} />
+    case 'resilience':
+      return <ResilienceScreen />
+    case 'lift':
+      return <LiftDetail liftKey={route.key} />
+    case 'body':
+      return <BodyScreen />
+    case 'plateau':
+      return <PlateauScreen />
+    case 'lab':
+      return <LabScreen />
+    case 'plan':
+      return <PlanScreen />
     case 'exercises':
       return <ExercisesScreen />
     case 'exercise':
@@ -110,6 +157,12 @@ function Screen({ route }: { route: Route }): ReactNode {
           return <SettingsPrivacy />
         case 'equipment':
           return <SettingsEquipment />
+        case 'restrictions':
+          return <SettingsRestrictions />
+        case 'ai':
+          return <SettingsAi />
+        case 'labs':
+          return <SettingsLabs />
         default:
           return <NotFound />
       }
@@ -153,7 +206,7 @@ function UpdatePrompt({ workoutActive }: { workoutActive: boolean }) {
 
 function ActiveWorkoutBar({ session, now }: { session: SessionRecord; now: number }) {
   return (
-    <div className="fixed inset-x-0 bottom-[calc(var(--nav-h)+env(safe-area-inset-bottom))] z-30 px-3 pb-2">
+    <div className="fixed inset-x-0 bottom-[calc(var(--nav-h)+env(safe-area-inset-bottom))] z-30 px-3 pb-2 lg:bottom-4 lg:pl-64">
       <Link
         to={{ name: 'session', id: session.id }}
         className="mx-auto flex max-w-xl items-center gap-3 rounded-2xl bg-text px-4 py-2.5 text-bg shadow-xl"
@@ -251,7 +304,7 @@ function Shell() {
           </Banner>
         </div>
       ) : null}
-      <main id="main">
+      <main id="main" className={showNav ? 'lg:pl-64' : ''}>
         <ErrorBoundary key={route.name}>
           <Suspense fallback={<Loading />}>
             {profile === undefined ? <Loading /> : <Screen route={route} />}
@@ -259,12 +312,13 @@ function Shell() {
         </ErrorBoundary>
       </main>
       {showNav ? (
-        <footer className="mx-auto hidden max-w-xl px-4 pb-6 pt-2 text-center text-[12px] text-text-3 lg:block">
+        <footer className="mx-auto hidden max-w-xl px-4 pb-6 pt-2 text-center text-[12px] text-text-3 lg:block lg:pl-64">
           APEX — by <CreatorLink />
         </footer>
       ) : null}
       {showNav && active ? <ActiveWorkoutBar session={active} now={now} /> : null}
       {showNav ? <BottomNav active={tab} /> : null}
+      {showNav ? <Sidebar active={tab} routeName={route.name} /> : null}
       <UpdatePrompt workoutActive={!!active} />
     </div>
   )

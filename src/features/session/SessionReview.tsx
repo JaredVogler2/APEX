@@ -38,6 +38,8 @@ import { ConfirmSheet, Sheet } from '../../ui/Sheet'
 import { useToast } from '../../ui/Toast'
 import { BackButton } from '../settings/SettingsPage'
 import { SetDetailsSheet } from './SetDetailsSheet'
+import { screenIntents, type IntentCall } from '../../coach/intents'
+import { AskApex } from '../coach/AskApex'
 
 const END_LABEL: Record<string, string> = {
   completed: 'Finished',
@@ -96,6 +98,8 @@ export function SessionReview({ id }: { id: string }) {
   const [templateOpen, setTemplateOpen] = useState(false)
   const [templateName, setTemplateName] = useState('')
   const [nextNote, setNextNote] = useState<string | null>(null)
+  const [askOpen, setAskOpen] = useState(false)
+  const [askCall, setAskCall] = useState<IntentCall | null>(null)
 
   const prs: PR[] = useMemo(() => {
     if (!bundle || !history) return []
@@ -149,7 +153,19 @@ export function SessionReview({ id }: { id: string }) {
     <div className="mx-auto max-w-xl px-4 pb-12">
       <header className="safe-top pt-4">
         <BackButton label="Back" onClick={() => back({ name: 'history' })} />
-        <h1 className="text-[28px] font-bold leading-tight">{session.title}</h1>
+        <div className="flex items-start justify-between gap-3">
+          <h1 className="min-w-0 text-[28px] font-bold leading-tight">{session.title}</h1>
+          <AskApex
+            className="shrink-0"
+            intents={screenIntents('review', { sessionId: session.id })}
+            open={askOpen}
+            autoStart={askCall}
+            onOpenChange={(v) => {
+              setAskOpen(v)
+              if (!v) setAskCall(null)
+            }}
+          />
+        </div>
         <p className="text-[15px] text-text-2">
           {formatLocalDate(session.localDate, { withYear: true })} ·{' '}
           {END_LABEL[session.endReason ?? 'completed'] ?? 'Finished'}
@@ -372,6 +388,18 @@ export function SessionReview({ id }: { id: string }) {
           }}
         >
           Repeat this workout
+        </Button>
+        <Button
+          variant="secondary"
+          block
+          icon="messageCircle"
+          onClick={() => {
+            // An explicit request: runs in place (after the scope confirmation on first use).
+            setAskCall({ id: 'review-session', params: { sessionId: session.id } })
+            setAskOpen(true)
+          }}
+        >
+          Review with the coach
         </Button>
         <Button
           variant="secondary"

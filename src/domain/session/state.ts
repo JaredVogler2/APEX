@@ -3,6 +3,7 @@
  * (pauses excluded), remaining-time estimate and initial values for the next set.
  */
 import type { CatalogExercise } from '../catalog/types'
+import { comparableKey, type SetLike } from '../lifts/comparable'
 import { estimateSession, type TimedItem } from '../timing/timeModel'
 import { estimate1rm, loadForReps } from '../strength/e1rm'
 
@@ -174,4 +175,24 @@ export function initialDraft(args: {
       }
   }
   return { load: null, reps, durationSec, source: 'none' }
+}
+
+/**
+ * The most recent completed, non-warm-up set from earlier sessions that is load-comparable with
+ * what is being done now. Sets of any other exercise are ignored outright: comparableKey() keys by
+ * the exercise passed in, so a stray set from another exercise must never reach it.
+ */
+export function lastComparableSet<T extends SetLike & { sessionId: string; setType: string; completed: boolean; completedAt: number }>(
+  history: readonly T[],
+  ex: CatalogExercise,
+  currentKey: string,
+  excludeSessionId: string,
+): T | null {
+  let best: T | null = null
+  for (const s of history) {
+    if (s.exerciseId !== ex.id || s.sessionId === excludeSessionId || s.setType === 'warmup' || !s.completed) continue
+    if (comparableKey(ex, s) !== currentKey) continue
+    if (!best || s.completedAt > best.completedAt) best = s
+  }
+  return best
 }

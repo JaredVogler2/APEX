@@ -77,6 +77,8 @@ export const ProfileSchema = z.object({
   preferredDays: z.array(z.number().int().min(0).max(6)).max(7),
   sessionMinutes: z.number().int().min(10).max(180),
   dotsCategory: z.enum(['male', 'female']).nullable(),
+  /** Standing height (cm), used for FFMI. Null until the athlete enters it (v3). */
+  heightCm: z.number().min(120).max(230).nullable(),
   liftStandards: LiftStandardsSchema,
   limitationsNote: LongText.optional(),
   onboardingCompletedAt: EpochSchema.nullable(),
@@ -380,6 +382,23 @@ export const BodyMetricSchema = z.object({
 })
 export type BodyMetric = z.infer<typeof BodyMetricSchema>
 
+/** A body-composition measurement (v3). Weight is optional; FFMI uses the nearest weigh-in if absent. */
+export const BodyCompSchema = z.object({
+  ...meta,
+  ...soft,
+  ...eventTime,
+  measuredAt: EpochSchema,
+  bodyFatPct: z.number().min(3).max(60),
+  method: z.enum(['dexa', 'bia-scale', 'bia-device', 'calipers', 'tape', 'bod-pod', 'visual', 'other']),
+  weightKg: z.number().min(30).max(300).nullable(),
+  weightEntered: EnteredMassSchema.nullable(),
+  /** Skeletal muscle mass reported by a scan or scale, if any. Not the same as lean mass. */
+  muscleMassKg: z.number().min(5).max(150).nullable(),
+  muscleEntered: EnteredMassSchema.nullable(),
+  note: ShortText.optional(),
+})
+export type BodyComp = z.infer<typeof BodyCompSchema>
+
 const Scale5 = z.number().int().min(1).max(5).nullable()
 export const ReadinessSchema = z.object({
   ...meta,
@@ -545,6 +564,158 @@ export const SlotDraftSchema = z.object({
   rationale: ShortText.optional(),
 })
 export type SlotDraft = z.infer<typeof SlotDraftSchema>
+
+/** Plateau interventions and planned deloads (v4). A rejected option is a preference record only. */
+export const InterventionSchema = z.object({
+  ...meta,
+  ...soft,
+  liftKey: z.enum(['bench', 'squat', 'deadlift', 'all']),
+  kind: z.enum([
+    'hold-load',
+    'smaller-increments',
+    'add-backoff',
+    'reduce-volume',
+    'redistribute-frequency',
+    'rep-range-lower',
+    'heavy-single',
+    'variation',
+    'accessory',
+    'technique-practice',
+    'recovery-focus',
+    'log-effort',
+    'keep-standard',
+    'deload',
+  ]),
+  title: ShortText,
+  hypothesis: z.string().max(40).nullable(),
+  evidenceIds: z.array(z.string().max(80)).max(200),
+  exerciseId: z.string().max(80).nullable(),
+  status: z.enum(['active', 'completed', 'abandoned', 'rejected']),
+  startedOn: LocalDateSchema,
+  reviewOn: LocalDateSchema.nullable(),
+  test: ShortText.nullable(),
+  analysisStatus: z.enum(['progressing', 'stable', 'plateau', 'regression', 'deload', 'insufficient']).nullable(),
+  outcome: z.enum(['improved', 'no-change', 'worse', 'inconclusive']).nullable(),
+  decidedAt: EpochSchema.nullable(),
+})
+export type Intervention = z.infer<typeof InterventionSchema>
+
+/** A weekly program (v5). Changing it creates a new version; old versions are kept (superseded). */
+export const ProgramSchema = z.object({
+  ...meta,
+  ...soft,
+  templateId: z.string().max(40),
+  name: ShortText,
+  daysPerWeek: z.number().int().min(2).max(4),
+  minutesPerSession: z.number().int().min(15).max(180),
+  startedOn: LocalDateSchema,
+  status: z.enum(['active', 'superseded', 'archived']),
+  version: z.number().int().min(1).max(10_000),
+  parentId: IdSchema.nullable(),
+  createdBy: z.enum(['user', 'planner', 'coach-proposal']),
+  changeNote: ShortText.nullable(),
+})
+export type Program = z.infer<typeof ProgramSchema>
+
+const CoachEvidenceSchema = z.object({
+  id: z.string().max(160),
+  kind: z.string().max(20),
+  label: z.string().max(200),
+  date: LocalDateSchema.optional(),
+  detail: z.string().max(400).optional(),
+  link: z.object({ route: z.string().max(30), id: z.string().max(160).optional() }).optional(),
+})
+
+/** A coach conversation (v6). Local only; deleting it deletes its messages. */
+export const CoachThreadSchema = z.object({
+  ...meta,
+  title: ShortText,
+  intentId: z.string().max(40),
+})
+export type CoachThread = z.infer<typeof CoachThreadSchema>
+
+/**
+ * One turn (v6). `answer` and `proposals` are JSON validated by the coach module when read
+ * (invalid ones are shown as unavailable and can never be applied). No hidden reasoning is stored.
+ */
+export const CoachMessageSchema = z.object({
+  ...meta,
+  threadId: IdSchema,
+  role: z.enum(['athlete', 'coach']),
+  text: z.string().max(1000),
+  intent: z.object({ id: z.string().max(40), params: z.record(z.string(), z.unknown()) }).nullable(),
+  answer: z.unknown().nullable(),
+  answerSource: z.enum(['ai', 'local']).nullable(),
+  model: z.string().max(130).nullable(),
+  costUsd: z.number().min(0).max(1000).nullable(),
+  evidence: z.array(CoachEvidenceSchema).max(120),
+  proposals: z.array(z.unknown()).max(6),
+  unverified: z.number().int().min(0).max(200),
+  error: z.string().max(300).nullable(),
+})
+export type CoachMessage = z.infer<typeof CoachMessageSchema>
+
+/** Something the athlete explicitly asked APEX to remember (v6). Never inferred by the model. */
+export const CoachMemorySchema = z.object({
+  ...meta,
+  kind: z.enum(['preference', 'note']),
+  text: z.string().min(1).max(280),
+})
+export type CoachMemory = z.infer<typeof CoachMemorySchema>
+
+/** An N-of-1 experiment (v7): one planned change compared on comparable sets of one lift. */
+export const ExperimentSchema = z.object({
+  ...meta,
+  ...soft,
+  templateId: z.string().max(40),
+  variable: z.enum([
+    'paused-bench',
+    'rest-duration',
+    'accessory-swap',
+    'progression-increment',
+    'tendon-distribution',
+    'plateau-change',
+  ]),
+  liftKey: z.enum(['bench', 'squat', 'deadlift']),
+  title: ShortText.min(1),
+  hypothesis: z.string().min(1).max(500),
+  change: z.string().min(1).max(300),
+  safety: z.string().max(300),
+  /** The plan change made for this experiment (rolled back on "revert"), if any. */
+  interventionId: IdSchema.nullable(),
+  evidenceIds: z.array(z.string().max(80)).max(50),
+  baselineStart: LocalDateSchema,
+  baselineEnd: LocalDateSchema,
+  startedOn: LocalDateSchema,
+  reviewOn: LocalDateSchema,
+  endedOn: LocalDateSchema.nullable(),
+  status: z.enum(['active', 'paused', 'completed', 'inconclusive', 'stopped']),
+  pauses: z
+    .array(z.object({ start: LocalDateSchema, end: LocalDateSchema.nullable() }))
+    .max(20),
+  reported: z.object({
+    sleep: z.boolean(),
+    technique: z.boolean(),
+    otherProgramming: z.boolean(),
+    note: z.string().max(300),
+  }),
+  /** Snapshot of the analysis when the athlete decided (the live analysis is recomputed). */
+  result: z
+    .object({
+      verdict: z.enum(['improved', 'no-clear-change', 'worse', 'inconclusive', 'insufficient']),
+      headline: z.string().max(300),
+      effectKg: z.number().nullable(),
+      low: z.number().nullable(),
+      high: z.number().nullable(),
+      baselineN: z.number().int().min(0),
+      followN: z.number().int().min(0),
+      computedOn: LocalDateSchema,
+    })
+    .nullable(),
+  decision: z.enum(['keep', 'modify', 'revert']).nullable(),
+  decidedAt: EpochSchema.nullable(),
+})
+export type Experiment = z.infer<typeof ExperimentSchema>
 
 export const TemplateSchema = z.object({
   ...meta,

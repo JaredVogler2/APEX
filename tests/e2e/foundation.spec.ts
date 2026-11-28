@@ -7,11 +7,11 @@ test.describe('foundation', () => {
     await page.goto('/')
     await expect(page.getByRole('heading', { name: /Get stronger/ })).toBeVisible()
     await onboardSkipping(page)
-    await expect(page.getByText('1,000 lb total')).toBeVisible()
-    await expect(page.getByText('315 lb bench')).toBeVisible()
+    await expect(page.getByText('Goal 1,000 lb')).toBeVisible()
+    await expect(page.getByText('315 lb goal')).toBeVisible()
     await page.reload()
-    await expect(page.getByRole('heading', { name: 'Today', level: 1 })).toBeVisible()
-    await expect(page.getByText('315 lb bench')).toBeVisible()
+    await expect(page.getByRole('heading', { name: "Today's training", level: 1 })).toBeVisible()
+    await expect(page.getByText('315 lb goal')).toBeVisible()
   })
 
   test('onboarding with a known lift stores it as a self-reported baseline', async ({ page }) => {
@@ -72,8 +72,8 @@ test.describe('foundation', () => {
     await page.getByTestId('import-file').setInputFiles(path!)
     await expect(page.getByTestId('import-preview')).toBeVisible()
     await page.getByRole('button', { name: 'Import', exact: true }).click()
-    await expect(page.getByRole('heading', { name: 'Today', level: 1 })).toBeVisible()
-    await expect(page.getByText('315 lb bench')).toBeVisible()
+    await expect(page.getByRole('heading', { name: "Today's training", level: 1 })).toBeVisible()
+    await expect(page.getByText('315 lb goal')).toBeVisible()
   })
 
   test('a corrupted import is rejected and changes nothing', async ({ page }) => {
@@ -92,7 +92,7 @@ test.describe('foundation', () => {
     await onboardSkipping(page)
     const other = await context.newPage()
     await other.goto('/')
-    await expect(other.getByRole('heading', { name: 'Today', level: 1 })).toBeVisible()
+    await expect(other.getByRole('heading', { name: "Today's training", level: 1 })).toBeVisible()
     await page.goto('/settings/display')
     await page.getByRole('radio', { name: 'Dark' }).click()
     await expect

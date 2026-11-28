@@ -1,0 +1,283 @@
+import { useState } from 'react'
+import { useDb, useProfile } from '../../app/db-context'
+import { back, navigate } from '../../app/router'
+import { usePlanner } from '../../app/usePlanner'
+import { RepoError } from '../../data/errors'
+import { startProgram } from '../../data/repositories/programs'
+import { getActiveSession, startSession } from '../../data/repositories/sessions'
+import type { PlannedSet } from '../../data/records'
+import { getExercise } from '../../domain/catalog/catalog'
+import type { PlannedSlot } from '../../domain/planner/generate'
+import { TEMPLATES } from '../../domain/planner/templates'
+import type { PlannedSetLike } from '../../domain/session/state'
+import { formatLocalDate } from '../../domain/time/time'
+import { fromKg, type MassUnit } from '../../domain/units/mass'
+import { Button } from '../../ui/Button'
+import { cx } from '../../ui/cx'
+import { Badge, Banner, Card, SectionTitle, Skeleton } from '../../ui/primitives'
+import { Sheet } from '../../ui/Sheet'
+import { Stepper } from '../../ui/Stepper'
+import { useToast } from '../../ui/Toast'
+import { BackButton } from '../settings/SettingsPage'
+import { screenIntents } from '../../coach/intents'
+import { AskApex } from '../coach/AskApex'
+
+const BUDGETS = [20, 30, 50, 75] as const
+const ROLE: Record<PlannedSlot['role'], string> = { main: 'Main lift', secondary: 'Supporting', accessory: 'Accessory', resilience: 'Tendon & stability' }
+
+function load(kg: number | null, unit: MassUnit) {
+  return kg === null ? null : `${Math.round(fromKg(kg, unit) * 10) / 10}`
+}
+
+/** Groups a prescription into readable lines: "Warm-up ×5", "Top 1 × 3 @ 225 lb · RIR 2", … */
+export function summarize(p: readonly PlannedSetLike[], unit: MassUnit): string[] {
+  const lines: string[] = []
+  const warm = p.filter((s) => s.setType === 'warmup')
+  if (warm.length) lines.push(`Warm-up × ${warm.length}`)
+  const groups: { key: string; n: number; s: PlannedSetLike }[] = []
+  for (const s of p.filter((x) => x.setType !== 'warmup')) {
+    const key = `${s.setType}|${s.targetReps}|${s.targetRepsMax}|${s.targetLoadKg}|${s.targetRir}|${s.targetDurationSec}|${s.side}`
+    const g = groups[groups.length - 1]
+    if (g && g.key === key) g.n++
+    else groups.push({ key, n: 1, s })
+  }
+  for (const g of groups) {
+    const s = g.s
+    const label = s.setType === 'top' ? 'Top' : s.setType === 'backoff' ? 'Back-off' : s.setType === 'timed' ? 'Hold' : 'Sets'
+    const reps = s.targetDurationSec ? `${s.targetDurationSec} s` : s.targetRepsMax ? `${s.targetReps}–${s.targetRepsMax}` : `${s.targetReps ?? '—'}`
+    const l = load(s.targetLoadKg, unit)
+    lines.push(`${label} ${g.n} × ${reps}${l ? ` @ ${l} ${unit}` : ''}${s.targetRir !== null ? ` · RIR ${s.targetRir}` : ''}${s.side !== 'both' ? ` · ${s.side}` : ''}`)
+  }
+  return lines
+}
+
+export function PlanScreen() {
+  const profile = useProfile()
+  const { db, ctx } = useDb()
+  const toast = useToast()
+  const [dayKey, setDayKey] = useState<string | null>(null)
+  const [budget, setBudget] = useState<number | null>(null)
+  const [readiness, setReadiness] = useState<'low' | 'normal'>('normal')
+  const [setup, setSetup] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const state = usePlanner({ dayKey, budgetMin: budget, readiness })
+  const unit: MassUnit = profile?.unitSystem ?? 'lb'
+  if (!state) return <div className="mx-auto max-w-3xl space-y-3 px-4 pt-10"><Skeleton className="h-32" /><Skeleton className="h-64" /></div>
+  const { plan, program, template, review } = state
+  const budgetMin = state.input.budgetMin
+  const est = plan.estimate
+  const pct = Math.min(1.25, est.total / plan.budgetSec)
+
+  async function start() {
+    setBusy(true)
+    try {
+      if (await getActiveSession(db)) {
+        toast({ message: 'Finish or end the current workout first.', tone: 'warn' })
+        return
+      }
+      const s = await startSession(ctx(), {
+        kind: 'generated',
+        title: plan.title,
+        timeBudgetMin: Math.round(budgetMin),
+        programId: program?.id ?? null,
+        planEstimateSec: est.total,
+        slots: plan.slots.map((x) => ({ exerciseId: x.exerciseId, equipmentId: null, role: x.role, prescription: x.prescription as PlannedSet[], supersetGroup: null, ...(x.rationale ? { rationale: x.rationale.slice(0, 200) } : {}) })),
+      })
+      navigate({ name: 'session', id: s.id })
+    } catch (e) {
+      toast({ message: e instanceof RepoError ? e.userMessage : 'Could not start.', tone: 'bad' })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="mx-auto max-w-3xl px-4 pb-32">
+      <header className="safe-top pt-4">
+        <BackButton label="Train" onClick={() => back({ name: 'train' })} />
+        <div className="flex items-start justify-between gap-3">
+          <h1 className="min-w-0 text-[28px] font-bold leading-tight">Plan a session</h1>
+          <AskApex intents={screenIntents('plan', { minutes: Math.round(budgetMin) })} className="shrink-0" />
+        </div>
+        <p className="text-[14px] text-text-2">Built from your logs, equipment, time and any symptoms. You can change anything in the workout.</p>
+      </header>
+
+      <Card className="mt-4 space-y-2">
+        {program ? (
+          <>
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className="font-semibold">{program.name} <span className="text-[12px] font-normal text-text-3">v{program.version}</span></p>
+                {review ? <p className="text-[13px] text-text-2">Week {review.weekIndex + 1} · block week {review.blockWeek} of 4 ({review.phase === 'review' ? 'lighter review week' : 'build'})</p> : null}
+              </div>
+              <Button size="sm" variant="secondary" onClick={() => setSetup(true)}>Change plan</Button>
+            </div>
+            {review ? <p className="text-[13px] text-text-2" data-testid="week-message">{review.message}</p> : null}
+          </>
+        ) : (
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-[14px] text-text-2">No weekly plan yet — this session uses <span className="font-semibold text-text">{template.name}</span>.</p>
+            <Button size="sm" variant="primary" onClick={() => setSetup(true)}>Set up plan</Button>
+          </div>
+        )}
+      </Card>
+
+      <SectionTitle>Day</SectionTitle>
+      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Day">
+        {template.days.map((d) => {
+          const st = review?.days.find((x) => x.key === d.key)?.status
+          const on = plan.dayKey === d.key
+          return (
+            <button key={d.key} type="button" role="radio" aria-checked={on} onClick={() => setDayKey(d.key)} className={cx('min-h-11 rounded-2xl border px-3 text-left text-[14px] font-semibold', on ? 'border-[var(--accent-bright)] bg-accent-soft text-accent-ink' : 'border-line text-text-2')}>
+              {d.label}{st === 'done' ? ' ✓' : st === 'next' ? ' · next' : ''}
+            </button>
+          )
+        })}
+      </div>
+
+      <SectionTitle>Time</SectionTitle>
+      <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label="Time budget">
+        {BUDGETS.map((b) => (
+          <button key={b} type="button" role="radio" aria-checked={Math.round(budgetMin) === b} onClick={() => setBudget(b)} className={cx('num min-h-11 min-w-16 rounded-2xl border px-3 text-[15px] font-semibold', Math.round(budgetMin) === b ? 'border-[var(--accent-bright)] bg-accent-soft text-accent-ink' : 'border-line text-text-2')}>
+            {b} min
+          </button>
+        ))}
+      </div>
+      <div className="mt-2 max-w-xs">
+        <Stepper value={Math.round(budgetMin)} onChange={(v) => setBudget(v ?? 50)} step={5} min={15} max={180} label="Minutes" unit="min" decimals={0} size="md" testId="budget-stepper" />
+      </div>
+      <label className="mt-3 flex min-h-11 items-center gap-3 text-[15px]">
+        <input type="checkbox" className="size-5" checked={readiness === 'low'} onChange={(e) => setReadiness(e.target.checked ? 'low' : 'normal')} />
+        Feeling run down today (lighter, more in reserve)
+      </label>
+
+      <SectionTitle>Plan</SectionTitle>
+      {plan.warnings.map((w) => <div key={w} className="mb-2"><Banner tone={plan.blocked ? 'bad' : 'warn'} role={plan.blocked ? 'alert' : undefined}>{w}</Banner></div>)}
+      {!plan.blocked ? (
+        <Card className="space-y-3" aria-label="Planned session">
+          <div>
+            <div className="flex items-baseline justify-between gap-2">
+              <p className="text-[18px] font-bold">{plan.title}</p>
+              <p className="num text-[14px] font-semibold" data-testid="plan-estimate">≈ {Math.round(est.total / 60)} of {Math.round(budgetMin)} min</p>
+            </div>
+            <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-surface-3" aria-hidden>
+              <div className={cx('h-full rounded-full', pct > 1 ? 'bg-warn' : 'bg-accent-bright')} style={{ width: `${Math.min(100, pct * 100)}%` }} />
+            </div>
+            <p className="num mt-1 text-[12px] text-text-3">
+              General warm-up {Math.round(est.generalWarmup / 60)} · setup {Math.round(est.setup / 60)} · work {Math.round(est.work / 60)} · rest {Math.round(est.rest / 60)} · buffer {Math.round(est.buffer / 60)} min — a planning estimate, not a timer you must beat.
+            </p>
+          </div>
+          <ol className="space-y-2">
+            {plan.slots.map((s, i) => (
+              <li key={s.exerciseId} className="rounded-2xl border border-[var(--card-border)] bg-surface-2/50 p-3" data-testid={`plan-slot-${i}`}>
+                <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
+                  <p className="min-w-0 font-semibold">{getExercise(s.exerciseId)?.name ?? s.exerciseId}</p>
+                  <div className="flex flex-wrap gap-1">
+                    {s.optional ? <Badge>Optional</Badge> : null}
+                    <Badge tone={s.role === 'main' ? 'accent' : s.role === 'resilience' ? 'info' : 'neutral'}>{ROLE[s.role]}</Badge>
+                  </div>
+                </div>
+                <ul className="num mt-1 space-y-0.5 text-[13px] text-text-2">
+                  {summarize(s.prescription, unit).map((l) => <li key={l}>{l}</li>)}
+                </ul>
+                {s.rationale ? <p className="mt-1 text-[12px] text-text-3">{s.rationale}</p> : null}
+              </li>
+            ))}
+          </ol>
+          {plan.trimmed.length ? (
+            <div className="rounded-xl bg-surface-2/60 p-3">
+              <p className="text-[13px] font-semibold">Left out to fit {Math.round(budgetMin)} min</p>
+              <ul className="mt-1 list-disc pl-5 text-[13px] text-text-2">
+                {plan.trimmed.map((t) => <li key={t.exerciseId + t.reason}>{t.what} — {t.reason.replace(/^Time: /, '')}</li>)}
+              </ul>
+            </div>
+          ) : null}
+          {plan.notes.length ? <ul className="list-disc space-y-0.5 pl-5 text-[13px] text-text-2">{plan.notes.map((n) => <li key={n}>{n}</li>)}</ul> : null}
+        </Card>
+      ) : null}
+
+      {review ? (
+        <>
+          <SectionTitle>This week</SectionTitle>
+          <Card className="space-y-2">
+            <div className="flex flex-wrap gap-2">
+              {review.days.map((d) => (
+                <Badge key={d.key} tone={d.status === 'done' ? 'good' : d.status === 'next' ? 'accent' : 'neutral'}>{d.label}{d.status === 'done' ? ' ✓' : ''}</Badge>
+              ))}
+            </div>
+            {review.adherence.length ? (
+              <p className="num text-[13px] text-text-2">Recent weeks: {review.adherence.map((w) => `${w.done}/${w.target}`).join(' · ')}</p>
+            ) : null}
+            {review.sessions.length ? (
+              <ul className="divide-y divide-[var(--line)] text-[13px]">
+                {review.sessions.slice(0, 5).map((s) => (
+                  <li key={s.id} className="flex justify-between gap-2 py-1.5">
+                    <span className="text-text-2">{formatLocalDate(s.localDate)} · {s.title}</span>
+                    <span className="num">{s.plannedMin !== null ? `${s.plannedMin} planned` : ''}{s.actualMin !== null ? ` · ${s.actualMin} actual` : ''}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </Card>
+        </>
+      ) : null}
+
+      {!plan.blocked ? (
+        <div className="fixed inset-x-0 bottom-[calc(var(--nav-h)+12px)] z-20 px-4 lg:bottom-6 lg:pl-64">
+          <div className="mx-auto max-w-3xl">
+            <Button variant="primary" size="xl" block loading={busy} onClick={() => void start()} data-testid="start-plan">
+              Start {plan.title.toLowerCase()} · ≈ {Math.round(est.total / 60)} min
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
+      <ProgramSheet open={setup} onClose={() => setSetup(false)} currentId={program?.templateId ?? null} minutes={program?.minutesPerSession ?? profile?.sessionMinutes ?? 50} onStart={async (templateId, minutes) => {
+        try {
+          await startProgram(ctx(), { templateId, minutesPerSession: minutes, changeNote: program ? 'Changed by the athlete' : null })
+          setSetup(false)
+          setDayKey(null)
+          setBudget(null)
+          toast({ message: program ? 'Plan updated. The previous version is kept in history.' : 'Plan started.', tone: 'good' })
+        } catch (e) {
+          toast({ message: e instanceof RepoError ? e.userMessage : 'Could not save.', tone: 'bad' })
+        }
+      }} history={state.programs} />
+    </div>
+  )
+}
+
+function ProgramSheet({ open, onClose, currentId, minutes, onStart, history }: { open: boolean; onClose: () => void; currentId: string | null; minutes: number; onStart: (templateId: string, minutes: number) => void; history: { id: string; name: string; version: number; status: string; startedOn: string }[] }) {
+  const [pick, setPick] = useState<string>(currentId ?? 'apex-3')
+  const [mins, setMins] = useState<number | null>(minutes)
+  return (
+    <Sheet open={open} onClose={onClose} title="Weekly plan" size="tall" footer={<Button variant="primary" block size="lg" onClick={() => onStart(pick, mins ?? 50)}>{currentId ? 'Save as new version' : 'Start plan'}</Button>}>
+      <div className="space-y-3 pb-2">
+        <div role="radiogroup" aria-label="Program" className="space-y-2">
+          {TEMPLATES.map((t) => (
+            <button key={t.id} type="button" role="radio" aria-checked={pick === t.id} onClick={() => setPick(t.id)} className={cx('w-full rounded-2xl border p-3 text-left', pick === t.id ? 'border-[var(--accent-bright)] bg-accent-soft' : 'border-line')}>
+              <span className="flex items-center justify-between gap-2">
+                <span className="font-semibold">{t.name}</span>
+                <Badge>{t.level}</Badge>
+              </span>
+              <span className="mt-0.5 block text-[13px] text-text-2">{t.description}</span>
+              <span className="mt-1 block text-[12px] text-text-3">{t.days.map((d) => d.label).join(' · ')}</span>
+            </button>
+          ))}
+        </div>
+        <div>
+          <p className="mb-1 text-[14px] font-semibold">Minutes per session (includes warm-up and rests)</p>
+          <Stepper value={mins} onChange={setMins} step={5} min={15} max={180} label="Minutes per session" unit="min" decimals={0} size="md" />
+        </div>
+        {history.length ? (
+          <div>
+            <p className="text-[13px] font-semibold text-text-2">Version history</p>
+            <ul className="mt-1 text-[13px] text-text-2">
+              {[...history].reverse().map((h) => <li key={h.id}>v{h.version} · {h.name} · {h.status} · since {formatLocalDate(h.startedOn)}</li>)}
+            </ul>
+          </div>
+        ) : null}
+      </div>
+    </Sheet>
+  )
+}

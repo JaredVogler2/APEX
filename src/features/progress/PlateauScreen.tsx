@@ -1,0 +1,229 @@
+import { useState } from 'react'
+import { useDb, useProfile } from '../../app/db-context'
+import { fromKg } from '../../domain/units/mass'
+import { back, navigate } from '../../app/router'
+import { usePlateau } from '../../app/usePlateau'
+import { RepoError } from '../../data/errors'
+import { abandonIntervention, acceptIntervention, completeIntervention, planDeload, rejectIntervention } from '../../data/repositories/interventions'
+import type { Intervention } from '../../data/records'
+import { STATUS_LABEL, type PlateauStatus } from '../../domain/plateau/engine'
+import type { Hypothesis } from '../../domain/plateau/diagnose'
+import type { InterventionOption } from '../../domain/plateau/interventions'
+import type { PlateauReport } from '../../domain/plateau/report'
+import { dayNumber, formatLocalDate } from '../../domain/time/time'
+import { Button } from '../../ui/Button'
+import { cx } from '../../ui/cx'
+import { Icon } from '../../ui/Icon'
+import { Badge, Banner, Card, Skeleton } from '../../ui/primitives'
+import { useToast } from '../../ui/Toast'
+import { BackButton } from '../settings/SettingsPage'
+
+const NAME = { bench: 'Bench press', squat: 'Squat', deadlift: 'Deadlift' } as const
+const TONE: Record<PlateauStatus, 'good' | 'info' | 'warn' | 'bad' | 'neutral'> = {
+  progressing: 'good',
+  stable: 'info',
+  plateau: 'warn',
+  regression: 'bad',
+  deload: 'info',
+  insufficient: 'neutral',
+}
+const LEVEL_LABEL: Record<Hypothesis['level'], string> = { likely: 'Likely', possible: 'Possible', unlikely: 'Unlikely', unknown: 'Unknown' }
+const FATIGUE = ['No extra fatigue', 'Some extra fatigue', 'More fatigue']
+
+/** Plateau check: observed status per lift, why, possible causes, and one reversible change. */
+export function PlateauScreen() {
+  const state = usePlateau()
+  const { ctx } = useDb()
+  const toast = useToast()
+  if (!state) return <div className="mx-auto max-w-3xl space-y-3 px-4 pt-10"><Skeleton className="h-40" /><Skeleton className="h-40" /></div>
+  const deload = state.interventions.find((i) => i.kind === 'deload' && i.status === 'active')
+  return (
+    <div className="mx-auto max-w-3xl px-4 pb-12">
+      <header className="safe-top pt-4">
+        <BackButton label="Progress" onClick={() => back({ name: 'progress' })} />
+        <h1 className="text-[28px] font-bold leading-tight">Plateau check</h1>
+        <p className="text-[14px] text-text-2">What your comparable sessions show first, possible causes second. Nothing changes unless you accept it.</p>
+      </header>
+      <div className="mt-4">
+        {deload ? (
+          <Banner tone="info" title={`Deload until ${formatLocalDate(deload.reviewOn ?? deload.startedOn)}`} action={<Button size="sm" variant="secondary" onClick={() => void abandonIntervention(ctx(), deload.id)}>End deload</Button>}>
+            Sessions in this window aren't judged as plateaus or regressions.
+          </Banner>
+        ) : (
+          <Button variant="secondary" size="sm" icon="calendarDays" onClick={async () => {
+            try {
+              await planDeload(ctx(), 7)
+              toast({ message: 'Deload week planned. Sessions in it won’t be judged.', tone: 'good' })
+            } catch (e) {
+              toast({ message: e instanceof RepoError ? e.userMessage : 'Could not plan.', tone: 'bad' })
+            }
+          }}>Plan a deload week</Button>
+        )}
+      </div>
+      <div className="mt-4 space-y-4">
+        {state.reports.map((r) => (
+          <LiftReport key={r.lift} report={r} active={state.interventions.find((i) => i.liftKey === r.lift && i.status === 'active' && i.kind !== 'deload') ?? null} asOf={state.asOf} />
+        ))}
+      </div>
+      <p className="mt-6 text-[12px] text-text-3">
+        Deterministic and offline: the same logs always give the same result. Causes are hypotheses with evidence for and against — never a diagnosis. Sticking points alone don't prove a muscle is weak.
+      </p>
+    </div>
+  )
+}
+
+function LiftReport({ report: r, active, asOf }: { report: PlateauReport; active: Intervention | null; asOf: string }) {
+  const { ctx } = useDb()
+  const unit = useProfile()?.unitSystem ?? 'lb'
+  const formatKg = (kg: number) => `${Math.round(fromKg(kg, unit))}`
+  const toast = useToast()
+  const [busy, setBusy] = useState(false)
+  const a = r.analysis
+  const draft = (o: InterventionOption) => ({
+    liftKey: r.lift,
+    kind: o.kind,
+    title: o.title,
+    hypothesis: o.addresses[0] ?? null,
+    evidenceIds: a.evidence.sessionIds,
+    exerciseId: o.exerciseId ?? null,
+    reviewDays: o.reviewDays,
+    test: o.test,
+    analysisStatus: a.status,
+  })
+  const act = async (fn: () => Promise<unknown>, msg: string) => {
+    setBusy(true)
+    try {
+      await fn()
+      toast({ message: msg, tone: 'good' })
+    } catch (e) {
+      toast({ message: e instanceof RepoError ? e.userMessage : 'Could not save.', tone: 'bad' })
+    } finally {
+      setBusy(false)
+    }
+  }
+  const due = active?.reviewOn ? dayNumber(asOf) >= dayNumber(active.reviewOn) : false
+
+  return (
+    <Card className="space-y-3" aria-labelledby={`pl-${r.lift}`}>
+      <div className="flex items-start justify-between gap-3">
+        <h2 id={`pl-${r.lift}`} className="text-[20px] font-bold leading-tight">{NAME[r.lift]}</h2>
+        <Badge tone={TONE[a.status]}>{STATUS_LABEL[a.status]}</Badge>
+      </div>
+      <p className="text-[15px] font-semibold" data-testid={`plateau-headline-${r.lift}`}>{a.headline}</p>
+      <p className="text-[12px] text-text-3">
+        Confidence {a.confidence} · {a.metrics.exposures} comparable session{a.metrics.exposures === 1 ? '' : 's'}{a.metrics.spanDays ? ` over ${Math.round(a.metrics.spanDays / 7)} weeks` : ''}
+      </p>
+      {r.safety !== 'ok' || a.symptomContext ? (
+        <Banner tone="warn" title="Symptoms or restrictions apply to this lift">
+          No load increases are suggested. <button type="button" className="font-semibold text-accent-ink underline" onClick={() => navigate({ name: 'resilience' })}>See Resilience</button>
+        </Banner>
+      ) : null}
+
+      {a.reasons.length || a.missing.length ? (
+        <details className="group rounded-xl bg-surface-2/60 px-3 py-2">
+          <summary className="flex min-h-9 cursor-pointer items-center justify-between text-[14px] font-semibold">{a.status === 'progressing' || a.status === 'stable' ? 'How this was judged' : 'Why this was flagged'}<Icon name="chevronDown" size={16} className="text-text-3 transition-transform group-open:rotate-180" /></summary>
+          <ul className="mt-1 list-disc space-y-1 pl-5 text-[13px] text-text-2">
+            {a.reasons.map((x) => <li key={x}>{x}</li>)}
+            {a.missing.map((x) => <li key={x}><span className="font-semibold">Missing:</span> {x}</li>)}
+          </ul>
+          {a.evidence.points.length ? (
+            <div className="mt-2">
+              <p className="text-[12px] font-semibold text-text-2">Sessions used (estimated max)</p>
+              <div className="mt-1 flex flex-wrap gap-1.5">
+                {a.evidence.points.slice(-8).map((p) => (
+                  <button key={p.sessionId} type="button" onClick={() => navigate({ name: 'session-review', id: p.sessionId })} className={cx('num min-h-9 rounded-full border px-3 text-[12px] font-semibold hover:bg-surface', a.outlier?.sessionId === p.sessionId ? 'border-warn text-warn' : 'border-line text-text-2')} aria-label={`Open session from ${formatLocalDate(p.localDate)}`}>
+                    {formatLocalDate(p.localDate)} · {formatKg(p.e1rm)}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null}
+        </details>
+      ) : null}
+
+      {r.hypotheses.length ? (
+        <details className="group rounded-xl bg-surface-2/60 px-3 py-2">
+          <summary className="flex min-h-9 cursor-pointer items-center justify-between text-[14px] font-semibold">Possible causes<Icon name="chevronDown" size={16} className="text-text-3 transition-transform group-open:rotate-180" /></summary>
+          <ul className="mt-1 space-y-2">
+            {r.hypotheses.map((h) => (
+              <li key={h.id} className="rounded-xl bg-surface p-3">
+                <p className="flex items-center justify-between gap-2 text-[14px] font-semibold">
+                  {h.title}
+                  <Badge tone={h.level === 'likely' ? 'warn' : h.level === 'possible' ? 'info' : 'neutral'}>{LEVEL_LABEL[h.level]}</Badge>
+                </p>
+                {h.for.length ? <EvidenceList label="Evidence for" items={h.for.map((e) => e.text)} /> : null}
+                {h.against.length ? <EvidenceList label="Evidence against" items={h.against.map((e) => e.text)} /> : null}
+                {h.missing.length ? <EvidenceList label="Missing" items={h.missing} /> : null}
+                <p className="mt-1 text-[12px] text-text-2"><span className="font-semibold">How to check safely:</span> {h.check}</p>
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
+
+      {active ? (
+        <div className="rounded-2xl border border-[var(--card-border)] bg-accent-soft/40 p-3">
+          <p className="text-[12px] font-semibold uppercase tracking-wide text-accent-ink">Active change</p>
+          <p className="mt-0.5 font-semibold">{active.title}</p>
+          {active.test ? <p className="text-[13px] text-text-2">{active.test}</p> : null}
+          <p className="mt-1 text-[12px] text-text-3">Started {formatLocalDate(active.startedOn)}{active.reviewOn ? ` · review ${formatLocalDate(active.reviewOn)}` : ''}</p>
+          {due ? (
+            <div className="mt-2">
+              <p className="text-[13px] font-semibold">How did it go?</p>
+              <div className="mt-1 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                {([['improved', 'Improved'], ['no-change', 'No change'], ['worse', 'Worse'], ['inconclusive', 'Not sure']] as const).map(([o, l]) => (
+                  <Button key={o} size="sm" variant="secondary" disabled={busy} onClick={() => void act(() => completeIntervention(ctx(), active.id, o), 'Outcome saved.')}>{l}</Button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <Button size="sm" variant="ghost" className="mt-1" disabled={busy} onClick={() => void act(() => abandonIntervention(ctx(), active.id), 'Change stopped.')}>Stop this change</Button>
+          )}
+        </div>
+      ) : r.recommended ? (
+        <div className="rounded-2xl border-2 border-[var(--accent-bright)]/50 p-3" data-testid={`plateau-recommended-${r.lift}`}>
+          <p className="text-[12px] font-semibold uppercase tracking-wide text-accent-ink">Suggested change</p>
+          <p className="mt-0.5 text-[16px] font-bold">{r.recommended.title}</p>
+          <p className="text-[13px] text-text-2">{r.recommended.detail}</p>
+          <p className="mt-1 text-[13px]"><span className="font-semibold">Test:</span> {r.recommended.test}</p>
+          <p className="text-[12px] text-text-3">{FATIGUE[r.recommended.fatigue]} · {r.recommended.minutesPerWeek > 0 ? `about ${r.recommended.minutesPerWeek} min/week` : 'no extra time'} · review {r.reviewOn ? formatLocalDate(r.reviewOn) : '—'}</p>
+          <div className="mt-2 flex gap-2">
+            <Button variant="primary" className="flex-1" disabled={busy} onClick={() => void act(() => acceptIntervention(ctx(), draft(r.recommended!)), 'Change accepted. Review date set.')}>Accept</Button>
+            <Button variant="secondary" disabled={busy} onClick={() => void act(() => rejectIntervention(ctx(), draft(r.recommended!)), 'Noted. It won’t be suggested first again soon.')}>Not now</Button>
+          </div>
+          {r.options.length > 1 ? (
+            <details className="group mt-2">
+              <summary className="flex min-h-9 cursor-pointer items-center justify-between text-[13px] font-semibold text-text-2">Other options<Icon name="chevronDown" size={16} className="text-text-3 transition-transform group-open:rotate-180" /></summary>
+              <ul className="mt-1 space-y-1.5">
+                {r.options.slice(1).map((o) => (
+                  <li key={o.kind} className="flex items-start justify-between gap-2 rounded-xl bg-surface-2/60 p-2.5">
+                    <span className="min-w-0">
+                      <span className="block text-[14px] font-semibold">{o.title}</span>
+                      <span className="block text-[12px] text-text-2">{FATIGUE[o.fatigue]} · {o.minutesPerWeek > 0 ? `${o.minutesPerWeek} min/week` : 'no extra time'}</span>
+                    </span>
+                    <Button size="sm" variant="secondary" disabled={busy} onClick={() => void act(() => acceptIntervention(ctx(), draft(o)), 'Change accepted. Review date set.')}>Choose</Button>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          ) : null}
+        </div>
+      ) : a.status === 'progressing' ? (
+        <p className="text-[14px] text-text-2">Keep going — no change needed.</p>
+      ) : a.status === 'stable' ? (
+        <p className="text-[14px] text-text-2">Holding steady. Worth watching; not yet a plateau.</p>
+      ) : null}
+    </Card>
+  )
+}
+
+function EvidenceList({ label, items }: { label: string; items: string[] }) {
+  return (
+    <div className="mt-1">
+      <p className={cx('text-[12px] font-semibold', label === 'Evidence against' ? 'text-text-2' : label === 'Missing' ? 'text-text-3' : 'text-text')}>{label}</p>
+      <ul className="list-disc pl-5 text-[13px] text-text-2">
+        {items.map((x) => <li key={x}>{x}</li>)}
+      </ul>
+    </div>
+  )
+}

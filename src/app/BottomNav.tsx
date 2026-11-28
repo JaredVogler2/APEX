@@ -46,7 +46,7 @@ export function BottomNav({ active }: { active: Tab | null }) {
   return (
     <nav
       aria-label="Main"
-      className="safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface/92 backdrop-blur-md"
+      className="safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface/92 backdrop-blur-md lg:hidden"
     >
       <ul className="mx-auto flex h-[var(--nav-h)] max-w-xl items-stretch justify-around">
         {TABS.map((t) => {

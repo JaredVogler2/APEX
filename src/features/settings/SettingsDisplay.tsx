@@ -1,4 +1,5 @@
 import { useSetting } from '../../app/db-context'
+import { wakeLockSupported } from '../../app/useWakeLock'
 import { SETTINGS } from '../../data/settings'
 import { Card, SectionTitle, Segmented, Toggle } from '../../ui/primitives'
 import { SettingsPage } from './SettingsPage'
@@ -9,7 +10,9 @@ export function SettingsDisplay() {
   const [oneHand, setOneHand] = useSetting(SETTINGS.oneHand)
   const [sound, setSound] = useSetting(SETTINGS.timerSound)
   const [haptics, setHaptics] = useSetting(SETTINGS.timerHaptics)
+  const [wake, setWake] = useSetting(SETTINGS.wakeLock)
   const vibrationSupported = typeof navigator !== 'undefined' && 'vibrate' in navigator
+  const wakeSupported = wakeLockSupported()
   return (
     <SettingsPage title="Display & timer">
       <SectionTitle>Appearance</SectionTitle>
@@ -55,6 +58,17 @@ export function SettingsDisplay() {
           checked={haptics && vibrationSupported}
           disabled={!vibrationSupported}
           onChange={(v) => void setHaptics(v)}
+        />
+        <Toggle
+          label="Keep the screen on during workouts"
+          description={
+            wakeSupported
+              ? 'While a workout is open. The device may still dim or sleep (for example in low-power mode).'
+              : 'Not available in this browser.'
+          }
+          checked={wake && wakeSupported}
+          disabled={!wakeSupported}
+          onChange={(v) => void setWake(v)}
         />
         <p className="pt-1 text-[13px] text-text-2">
           Browsers pause background tabs, so alerts may not fire while the screen is locked. The

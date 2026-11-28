@@ -26,6 +26,8 @@ import {
   type StorageHealth,
 } from '../../data/storage'
 import { postTabMessage } from '../../data/tabs'
+import { closeAiDb } from '../../ai/store'
+import { vault } from '../../ai/vault'
 import { setSetting } from '../../data/repositories/settings'
 import { exerciseName } from '../../domain/catalog/catalog'
 import { formatLocalDate, localDateOf } from '../../domain/time/time'
@@ -536,6 +538,8 @@ function DeleteAllSheet({ open, onClose }: { open: boolean; onClose: () => void 
       onConfirm={async () => {
         setBusy(true)
         db.close()
+        closeAiDb()
+        vault().lock()
         await deleteEverything()
         postTabMessage({ type: 'data-reset' })
         window.location.replace('/')

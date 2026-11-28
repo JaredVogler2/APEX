@@ -38,6 +38,8 @@ export interface OnboardingInput {
   trainingDaysPerWeek: number | null
   sessionMinutes: number
   dotsCategory: 'male' | 'female' | null
+  /** Optional standing height in cm (for FFMI). */
+  heightCm?: number | null
   standards: LiftStandards
   limitationsNote?: string
   baselines: {
@@ -118,6 +120,7 @@ export async function completeOnboarding(ctx: RepoCtx, input: OnboardingInput): 
       preferredDays: [],
       sessionMinutes: input.sessionMinutes,
       dotsCategory: input.dotsCategory,
+      heightCm: input.heightCm ?? null,
       liftStandards: input.standards,
       ...(input.limitationsNote ? { limitationsNote: input.limitationsNote } : {}),
       onboardingCompletedAt: now,

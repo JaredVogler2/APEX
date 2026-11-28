@@ -41,8 +41,9 @@ rounding drift. Comparisons use an epsilon of 1e-6 kg. Display converts with `1 
 ### `profiles` (one active profile)
 `displayName?` (optional, never required), `unitSystem` (`lb`/`kg`), `experience`
 (`new`/`novice`/`intermediate`/`advanced`/`unknown`), `trainingDaysPerWeek?`, `preferredDays?`
-(0–6), `sessionMinutes` (default 50), `dotsCategory?` (`male`/`female`; optional, only for the DOTS
-coefficient set), `liftStandards` (bench pause `paused`/`touch-and-go`, squat depth
+(0–6), `sessionMinutes` (default 50), `dotsCategory?` (`male`/`female`; optional reference
+category: DOTS coefficient set and FFMI reference points), `heightCm` (v3; null until entered; FFMI
+only), `liftStandards` (bench pause `paused`/`touch-and-go`, squat depth
 `competition`/`parallel`/`unspecified`, deadlift style `conventional`/`sumo`/`either`, gear
 `raw`/`wraps`/`equipped`, deadlift straps allowed), `limitationsNote?`, `onboardingCompletedAt?`.
 
@@ -102,6 +103,14 @@ log with the same `opId` returns the existing set), `order`, `setType` (`warmup`
 `kind` (`body-mass`), `valueKg`, `entered`, `measuredAt`, `tz`, `localDate`, `context?`
 (`morning`/`evening`/`post-workout`/`other`), `note?`.
 
+### `bodyComps` (v3)
+Body-composition readings: `measuredAt`, `tz`, `localDate`, `bodyFatPct` (3–60), `method`
+(`dexa`/`bia-scale`/`bia-device`/`calipers`/`tape`/`bod-pod`/`visual`/`other`), `weightKg?` +
+`weightEntered?` (weight at the reading; if absent the nearest weigh-in within 3 days is used, never
+interpolated), `muscleMassKg?` + `muscleEntered?` (skeletal muscle mass reported by a scan/scale —
+distinct from lean mass), `note?`, soft delete. Derived (never stored): fat mass, lean (fat-free)
+mass, FFMI and normalized FFMI.
+
 ### `readiness`
 `at`, `sessionId?`, `sleepHours?`, `sleepQuality?` (1–5), `energy?`, `soreness?`, `stress?`
 (1–5), `note?`. All optional; missing ≠ neutral.
@@ -119,15 +128,25 @@ category; individually deletable; included in exports (user-controlled), exclude
 `no-progression`/`max-load`/`rom-limit`), `maxLoadKg?`, `note?`, `startsOn`, `reviewOn?`,
 `active`. Clinician restrictions are entered by the user; APEX never diagnoses.
 
-### `programs`
-`name`, `templateId`, `version`, `parentId?` (previous version), `status` (`active`/
-`superseded`/`archived`/`draft`), `startedOn`, `blocks[]` (phase, weeks, day templates, slot
-specs, progression policies), `weekIndex`, `createdBy` (`user`/`planner`/`coach-proposal`).
+### `programs` (v5, stage 07)
+`templateId` (code-defined template: days, slot specs, schemes, progression policy), `name`,
+`daysPerWeek`, `minutesPerSession`, `startedOn` (week index and 4-week block phase derive from
+it), `status` (`active`/`superseded`/`archived`), `version`, `parentId?` (previous version),
+`createdBy` (`user`/`planner`/`coach-proposal`), `changeNote?`. Sessions started from a plan
+carry `programId`, the day label as `title` and `planEstimateSec` for planned-vs-actual.
 
-### `interventions` / `experiments`
-Plateau interventions (stage 06) and N-of-1 experiments (stage 10): `liftKey`, `hypothesis`,
-`evidenceIds[]`, `change` (structured), `status`, `baselineWindow`, `followUpWindow`, `reviewOn`,
-`confounders[]`, `outcome?`, `decision?`.
+### `interventions` (v4, stage 06)
+Plateau changes and planned deloads: `liftKey` (`bench`/`squat`/`deadlift`/`all`), `kind`
+(`hold-load`, `smaller-increments`, `add-backoff`, `reduce-volume`, `redistribute-frequency`,
+`rep-range-lower`, `heavy-single`, `variation`, `accessory`, `technique-practice`,
+`recovery-focus`, `log-effort`, `keep-standard`, `deload`), `title`, `hypothesis?`,
+`evidenceIds[]` (session IDs), `exerciseId?`, `status` (`active`/`completed`/`abandoned`/
+`rejected` — a rejection is a preference record only), `startedOn`, `reviewOn?`, `test?`,
+`analysisStatus?`, `outcome?` (`improved`/`no-change`/`worse`/`inconclusive`), `decidedAt?`.
+One active change per lift at a time; deloads may overlap.
+
+### `experiments` (stage 10, planned)
+N-of-1 experiments: baseline and follow-up windows, confounders, outcome, decision.
 
 ### Coach tables
 `coachThreads` (`title`, `summary?`, `summaryProvenance?`), `coachMessages` (`threadId`, `role`,
@@ -144,27 +163,77 @@ No hidden chain-of-thought is stored.
 `before?`, `after?` (compact JSON, no credentials).
 
 ### `settings` (key/value)
-Theme, units, feature flags, timer sound/haptics, AI configuration **without credentials**
-(provider, model, endpoint origin, consent categories, budgets, usage counters), storage nudges.
+Theme, units, feature flags (`lab`, `voice`, `bodyImport`; others reserved), timer sound/haptics,
+screen wake lock (`timer.wakeLock`), `input.voiceConsentAt` (when the voice disclosure was accepted),
+body-figure choice, storage nudges,
+`coach.suggestionsHidden` (suggestion ID → hidden-until epoch ms, written by "Not now" / dismiss on
+Home's For you; pruned of expired entries on write; safety notices ignore it). (AI configuration
+lives in the separate device-level `apex-ai` database below.)
 
-## Credential database `apex-vault` (separate, never exported)
-`credentials`: `providerConfigId`, `label`, `kdf` (`PBKDF2`, `SHA-256`, `iterations`, `salt`),
-`cipher` (`AES-GCM`, `iv`), `ciphertext`, `createdAt`. Present only when the user opts into
-encrypted persistence. Plaintext credentials exist only in memory.
+### `coachThreads`, `coachMessages`, `coachMemories` (v6)
+- `coachThreads`: `title`, `intentId`. Deleting a thread deletes its messages.
+- `coachMessages`: `threadId`, `role` (`athlete`/`coach`), `text` (the athlete's question),
+  `intent` (`{id, params}`), `answer` (structured coach answer JSON, re-validated on read),
+  `answerSource` (`ai`/`local`), `model`, `costUsd` (estimate), `evidence` (snapshot of the cited
+  local records: id, kind, label, date, link), `proposals` (JSON, re-validated before display or
+  apply), `unverified` (citations removed), `error`. No hidden model reasoning is stored.
+- `coachMemories`: `kind` (`preference`/`note`), `text` (≤ 280). Only what the athlete adds.
+Audit entries for these tables never copy their text.
+
+### `experiments` (v7, Strength lab)
+`templateId`, `variable` (`paused-bench`/`rest-duration`/`accessory-swap`/`progression-increment`/
+`tendon-distribution`/`plateau-change`), `liftKey`, `title`, `hypothesis`, `change`, `safety`,
+`interventionId` (the plan change made on Start, or null), `evidenceIds`, `baselineStart`,
+`baselineEnd`, `startedOn`, `reviewOn`, `endedOn`, `status` (`active`/`paused`/`completed`/
+`inconclusive`/`stopped`), `pauses[]` ({start, end}), `reported` ({sleep, technique,
+otherProgramming, note}), `result` (snapshot at decision: verdict, headline, effect kg, interval,
+sessions before/after, computedOn), `decision` (`keep`/`modify`/`revert`), `decidedAt`. Exported
+with the athlete's data; v6 files import with an empty table. Deleting an experiment is permanent.
+
+## AI database `apex-ai` (separate, device-level, never exported)
+Shared by the real and demo training databases; deleted by "Delete all data".
+- `config` (key `ai`): `enabled`, `provider` (`anthropic`/`openai-compatible`), `mode`
+  (`gateway`/`direct`/`loopback`), `endpoint` (base URL, no credentials or query), `model`,
+  `depth` (`fast`/`balanced`/`deep`), `tierModels` (`live`/`analyst`/`strategist` → model ID or
+  null = main model; Anthropic connections only; absent in older configs → all null),
+  `fallbacks`, `consent` (`training`, `recovery`, `profile`,
+  `notes`, `media` — all false by default), `limits` (`perCallUsd`, `perSessionUsd`,
+  `perMonthUsd`, `maxOutputTokens`), `customPrice`, `directAcknowledgedAt`, `autoLockMinutes`,
+  `coachAck` (destination origin + categories the athlete confirmed for coach requests), `lastTest`.
+  Validated by Zod on read (corrupt → defaults).
+- `vault` (key `credential`): `{ envelope, hint, createdAt }` where `envelope` is the
+  `data/crypto.ts` AES-GCM-256 envelope (PBKDF2-SHA-256, 600,000 iterations, 16-byte salt, 12-byte
+  IV, header bound as AAD) of `{ v, secret, origin }` — the origin is authenticated, so the
+  credential stays bound to the address it was entered for. `hint` is the last 4 characters.
+  Present only when the athlete chooses encrypted persistence; otherwise the credential exists only
+  in memory.
+- `usage`: `id`, `at`, `month`, `purpose`, `provider`, `model`, token counts (input, output, cache
+  read/write), `costUsd` (estimate), `estimated`, `status` (`ok`/`error`/`aborted`), `errorKind`.
+  Never prompts, replies or athlete data.
 
 ## Export formats
 - **JSON (lossless)**: `{ format: 'apex-export', formatVersion, schemaVersion, appVersion,
-  exportedAt, mode: 'real', tables: {…}, checksum }`. Credentials and the vault are never included.
+  exportedAt, mode: 'real', tables: {…}, checksum }`. Credentials and the `apex-ai` database are
+  never included.
 - **CSV**: `sets` and `body-mass` with explicit unit columns.
 - **Encrypted backup** (`.apexbackup`): the JSON export encrypted with AES-GCM, PBKDF2-SHA-256 key
   from a passphrase; header carries KDF parameters, salt and IV.
 
 ## Retention
 Data stays until the user deletes it. Soft-deleted rows are purged after 30 days (configurable).
-Audit events are kept for 1 year by default. "Delete all data" removes both databases, caches and
-the vault after confirmation.
+Audit events are kept for 1 year by default. "Delete all data" removes the training databases,
+the `apex-ai` database (settings, saved credential, usage log), caches and local preferences after
+confirmation.
 
 ## Migrations
+- v1 → v2 (stage 03): `templates` table (additive).
+- v2 → v3: `bodyComps` table; `profiles.heightCm = null` on existing profiles (same pure
+  `upgradeProfileV3` used by the IndexedDB upgrade and by import of v1/v2 files).
+- v3 → v4 (stage 06): `interventions` table (additive).
+- v5 → v6 (stage 09): `coachThreads`, `coachMessages`, `coachMemories` (additive; imports of older
+  files get empty tables).
+- v4 → v5 (stage 07): `programs` table (additive).
+
 Dexie `version(n).stores(...).upgrade(fn)`. Rules: never drop user data silently; each upgrade has a
 test that opens a frozen fixture of the previous version and verifies the result; import of an
 older export runs the same pure migration functions before validation.

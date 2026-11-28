@@ -26,7 +26,11 @@ const SKIP = [/^package-lock\.json$/, /\.png$/, /\.ico$/, /^public\/icons\//]
 
 function tracked() {
   try {
-    return execSync('git ls-files', { encoding: 'utf8' }).split('\n').filter(Boolean)
+    // Tracked files plus new files not yet committed (but not ignored), so local runs catch
+    // problems before they are committed.
+    return execSync('git ls-files --cached --others --exclude-standard', { encoding: 'utf8' })
+      .split('\n')
+      .filter(Boolean)
   } catch {
     return []
   }
