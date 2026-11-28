@@ -21,6 +21,8 @@ import { useToast } from '../../ui/Toast'
 import { BackButton } from '../settings/SettingsPage'
 import { CompositionPanel } from '../body/CompositionPanel'
 import { FfmiCalculator } from '../body/FfmiCalculator'
+import { BodyImport } from '../body/BodyImport'
+import { useFlag } from '../../app/useFlag'
 
 type BodyTab = 'weight' | 'composition' | 'ffmi'
 const TABS: readonly BodyTab[] = ['weight', 'composition', 'ffmi']
@@ -84,6 +86,7 @@ function WeightPanel() {
   const last = entries?.[entries.length - 1]
   const [value, setValue] = useState<number | null>(null)
   const [context, setContext] = useState<BodyMetric['context']>('morning')
+  const [importOn] = useFlag('bodyImport')
   const shown = value ?? (last ? Math.round(fromKg(last.valueKg, unit) * 10) / 10 : null)
   const trend = bodyTrend(
     (entries ?? []).map((e) => ({
@@ -137,6 +140,7 @@ function WeightPanel() {
         <Button variant="primary" size="lg" block onClick={() => void save()}>
           Save weigh-in
         </Button>
+        {importOn && entries ? <BodyImport existing={entries} unit={unit} /> : null}
       </Card>
 
       <Card className="mt-4">

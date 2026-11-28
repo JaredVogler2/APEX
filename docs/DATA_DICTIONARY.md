@@ -163,7 +163,9 @@ No hidden chain-of-thought is stored.
 `before?`, `after?` (compact JSON, no credentials).
 
 ### `settings` (key/value)
-Theme, units, feature flags, timer sound/haptics, body-figure choice, storage nudges,
+Theme, units, feature flags (`lab`, `voice`, `bodyImport`; others reserved), timer sound/haptics,
+screen wake lock (`timer.wakeLock`), `input.voiceConsentAt` (when the voice disclosure was accepted),
+body-figure choice, storage nudges,
 `coach.suggestionsHidden` (suggestion ID → hidden-until epoch ms, written by "Not now" / dismiss on
 Home's For you; pruned of expired entries on write; safety notices ignore it). (AI configuration
 lives in the separate device-level `apex-ai` database below.)

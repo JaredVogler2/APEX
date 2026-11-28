@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useDb, useProfile } from '../../app/db-context'
+import { useDb, useProfile, useSetting } from '../../app/db-context'
+import { useWakeLock } from '../../app/useWakeLock'
+import { SETTINGS } from '../../data/settings'
 import { navigate } from '../../app/router'
 import { useNow } from '../../app/useNow'
 import { useCatalog, useEquipment, inventoryOf } from '../../app/useCatalog'
@@ -54,6 +56,8 @@ import { HoldTimer } from './HoldTimer'
 import { loadingContext, toUnit, type LoadingContext } from './loading'
 import { RestPanel } from './RestPanel'
 import { SessionMenu } from './SessionMenu'
+import { SetEntrySheet, type EntryValues } from './SetEntrySheet'
+import { useFlag } from '../../app/useFlag'
 import { screenIntents } from '../../coach/intents'
 import { AskApex } from '../coach/AskApex'
 import { SetDetailsSheet } from './SetDetailsSheet'
@@ -89,6 +93,19 @@ interface Draft {
   source: string
 }
 
+/** The draft with values from typed or spoken entry (only the parts that were given). */
+function applyEntry(d: Draft, v: EntryValues): Draft {
+  return {
+    ...d,
+    load: v.load !== undefined ? v.load : d.load,
+    reps: v.reps !== undefined ? v.reps : d.reps,
+    rir: v.rir !== undefined ? v.rir : d.rir,
+    side: v.side ?? d.side,
+    setType: v.setType ?? d.setType,
+    hold: v.holdSec !== undefined ? { sec: v.holdSec, measured: false } : d.hold,
+  }
+}
+
 export function SessionRunner({ id }: { id: string }) {
   const { db, ctx, mode } = useDb()
   const toast = useToast()
@@ -101,11 +118,14 @@ export function SessionRunner({ id }: { id: string }) {
   const now = useNow(500)
   const resilience = useResilience()
   const inProgress = bundle?.session.status === 'in-progress'
+  const [keepAwake] = useSetting(SETTINGS.wakeLock)
+  useWakeLock(keepAwake && !!inProgress)
   const lock = useWorkoutLock(id, !!inProgress)
   const [busy, setBusy] = useState(false)
   const [sheet, setSheet] = useState<
-    null | 'add' | 'swap' | 'menu' | 'finish' | 'details' | 'set-type' | 'machine'
+    null | 'add' | 'swap' | 'menu' | 'finish' | 'details' | 'set-type' | 'machine' | 'entry'
   >(null)
+  const [voiceFlag] = useFlag('voice')
   const [detailsSet, setDetailsSet] = useState<SetLog | null>(null)
   const unitPref = profile?.unitSystem ?? 'lb'
 
@@ -336,20 +356,20 @@ export function SessionRunner({ id }: { id: string }) {
     }
   }
 
-  async function doLog() {
-    if (!activeSlot || !ex || !draft || !loading || !session) return
+  async function doLog(d: Draft | null = draft) {
+    if (!activeSlot || !ex || !d || !loading || !session) return
     primeAudio()
-    const timed = draft.setType === 'timed'
-    if (!timed && (draft.reps === null || draft.reps < 0))
+    const timed = d.setType === 'timed'
+    if (!timed && (d.reps === null || d.reps < 0))
       return toast({ message: 'Enter reps (0 for a missed attempt).', tone: 'warn' })
-    if (timed && !(draft.hold.sec && draft.hold.sec > 0))
+    if (timed && !(d.hold.sec && d.hold.sec > 0))
       return toast({ message: 'Time the hold or enter seconds.', tone: 'warn' })
     const needsLoad =
       ex.loadConvention === 'total' ||
       ex.loadConvention === 'per-hand' ||
       ex.loadConvention === 'stack' ||
       ex.loadConvention === 'plate-loaded'
-    if (needsLoad && (draft.load === null || draft.load <= 0))
+    if (needsLoad && (d.load === null || d.load <= 0))
       return toast({ message: 'Enter the weight.', tone: 'warn' })
     const isLastPlanned =
       progress !== null &&
@@ -357,31 +377,31 @@ export function SessionRunner({ id }: { id: string }) {
       progress.nextIndex === progress.planned - 1
     const restAfter = planned?.restSec ?? ex.typical.restSec[0]
     const input: LogSetInput = {
-      opId: draft.opId,
+      opId: d.opId,
       sessionId: session.id,
       slotId: activeSlot.id,
       exerciseId: ex.id,
       equipmentId: activeSlot.equipmentId ?? loading.equipment?.id ?? null,
-      setType: draft.setType,
-      side: draft.side,
+      setType: d.setType,
+      side: d.side,
       entered:
-        draft.load !== null &&
+        d.load !== null &&
         ex.loadConvention !== 'none' &&
         ex.loadConvention !== 'band' &&
         ex.loadConvention !== 'assistance'
-          ? { value: draft.load, unit: loading.unit }
+          ? { value: d.load, unit: loading.unit }
           : null,
       assistanceEntered:
-        ex.loadConvention === 'assistance' && draft.assistance !== null
-          ? { value: draft.assistance, unit: loading.unit }
+        ex.loadConvention === 'assistance' && d.assistance !== null
+          ? { value: d.assistance, unit: loading.unit }
           : null,
-      bandLabel: draft.band,
-      reps: timed ? null : draft.reps,
-      completed: timed ? true : (draft.reps ?? 0) > 0,
-      failedReps: !timed && draft.reps === 0 ? 1 : null,
-      durationSec: timed ? draft.hold.sec : null,
-      durationMeasured: timed ? draft.hold.measured : false,
-      rir: draft.rir,
+      bandLabel: d.band,
+      reps: timed ? null : d.reps,
+      completed: timed ? true : (d.reps ?? 0) > 0,
+      failedReps: !timed && d.reps === 0 ? 1 : null,
+      durationSec: timed ? d.hold.sec : null,
+      durationMeasured: timed ? d.hold.measured : false,
+      rir: d.rir,
       rpe: null,
       tempo: planned?.tempo ?? null,
       standard: currentStandard,
@@ -858,6 +878,18 @@ export function SessionRunner({ id }: { id: string }) {
             >
               <Icon name="notebookPen" size={22} />
             </Button>
+            {voiceFlag ? (
+              <Button
+                variant="secondary"
+                size="xl"
+                className="shrink-0 px-4"
+                aria-label="Type or say a set"
+                disabled={readOnly || paused}
+                onClick={() => setSheet('entry')}
+              >
+                <Icon name="keyboard" size={22} />
+              </Button>
+            ) : null}
             <Button
               variant="primary"
               size="xl"
@@ -873,6 +905,28 @@ export function SessionRunner({ id }: { id: string }) {
             </Button>
           </div>
         </section>
+      ) : null}
+
+      {voiceFlag && ex && draft && loading ? (
+        <SetEntrySheet
+          open={sheet === 'entry'}
+          onClose={() => setSheet(null)}
+          exercise={ex}
+          exercises={exercises}
+          unit={loading.unit}
+          currentLoad={draft.load}
+          voice={voiceFlag}
+          onFill={(v) => {
+            setDraft(applyEntry(draft, v))
+            setSheet(null)
+          }}
+          onLog={(v) => {
+            const next = applyEntry(draft, v)
+            setDraft(next)
+            setSheet(null)
+            void doLog(next)
+          }}
+        />
       ) : null}
 
       <SessionMenu

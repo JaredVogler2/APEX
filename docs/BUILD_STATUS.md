@@ -19,7 +19,7 @@ ADR 0010), then `npm run verify` and `npm run e2e`.
 | 09 coach | ✅ complete | Intent-driven coach service (ADR 0014): typed, versioned one-tap intents resolved with fresh local context, led by "Review everything" (a cross-data review of trends, plateaus, workload, tendon load, goals and plan adherence that needs no question; on-device version without AI); 14 local read tools + 4 proposal tools with Zod inputs, bounds and evidence IDs on every fact; consent per tool and again at egress for every tool result; bounded agent loop (native Anthropic tool use with verbatim assistant echo, structured one-step fallback for other providers, cancel, one repair, budget reserved per remaining call); structured answers (observation / hypothesis / uncertainty / recommendation) with unresolvable citations removed; deterministic proposals (plan change, workout, set log, plateau change) applied once after confirmation, stale refused, declined no-op; on-device answers for every intent without AI; athlete-controlled memory; schema v6 conversations; Coach tab (starters, free text, conversations, memory, insights), conversation view with evidence drill-down, action cards, follow-ups, progress + Stop; scope confirmation (destination, categories, worst-case cost); "Review with the coach" hand-off from session review. Planner/plateau/resilience hook logic extracted into pure builders. |
 | 13 AI experience + brand | ✅ complete (core) | Executed before the optional, flag-gated 10–11 (it is core to release). Ask APEX on Home (inside "For you"), Train, Plan, the workout header, Progress, lift detail, Resilience and session review: two taps to an answer, no typing; bottom sheet on phones, side panel on desktop; the screen and any running workout stay mounted (timer, unsaved entries, scroll), focus returns; panel + coach engine lazy-loaded (startup bundle unchanged). 10 new intents (why today, explain load, technique cues, substitute, what to cut, trends, forecast, conditioning review, safety check, compare plans) + 3 in-workout tools (active session, exercise info, safe substitutes), each with an on-device answer; actions filtered by what local data supports. Proactive local suggestions on Home (safety, check-in, plateau/regression → Investigate, tendon spike/gap, post-session review, review week, goal reached) with snooze/dismiss, state-keyed invalidation and safety that cannot be hidden; nothing is sent without a tap. Optional model per LIVE/ANALYST/STRATEGIST tier (default: main model everywhere; one-tap "Use suggested: Haiku · Sonnet · Opus"). Settings setup checklist with real state. Brand: ADR 0011 (stage 04). ADR 0015. |
 | 10 lab | ✅ complete (behind flag `lab`, off by default) | Strength lab (ADR 0016): N-of-1 experiments (schema v7) from safe single-variable templates or the plateau check's top option; Start makes at most one plan change in the same transaction (revert / adjust / stop undo it, keep leaves it); pause excludes days and moves the review; live baseline-vs-follow-up analysis on comparable sets (trend projected only when reliable, robust noise, interval vs smallest worthwhile change, no p-values, confounder and regression-to-the-mean cautions, never causal); exploratory transfer associations (lagged rank correlation of support-exercise volume with main-lift change, sparse/chance/shared-fatigue caveats, testable next step); deterministic plan A/B comparison (time fit, workload, tendon minutes, trimming; no gain forecasts); Settings → Labs; Progress card + sidebar item; Home "ready for review" suggestion when due; coach read-only `get_experiments` + "How are my experiments going?" (on-device answer). |
-| 11 advanced interaction | ⏳ optional | |
+| 11 advanced interaction | 🟡 partial (behind flags, off by default) | Built: typed / spoken set entry (pure parser for “bench 245 for five, one left”, gym shorthand, units, RIR/RPE, side, set type, holds; preview with assumptions and questions; logs only on confirm through the normal idempotent path; voice only where the browser has speech recognition, after a disclosure that its speech service may process audio remotely; push-to-talk once; denial handled; typed fallback everywhere); body-weight import from a chosen CSV or Apple Health export (streamed, validated, ambiguous dates refused, de-duplicated, previewed, one audited transaction); screen wake lock during workouts (best effort, disabled with a reason when unsupported). Not built (flags reserved and hidden, no non-functional buttons): QR/NFC equipment tags, on-device video technique analysis. |
 | 12 release validation | ⏳ | |
 
 ## Creator-requested additions (2026-11-28)
@@ -40,6 +40,12 @@ ADR 0010), then `npm run verify` and `npm run e2e`.
   IDs), exercise muscle map and icons. e2e: `assets.spec.ts`.
 
 ## Tests actually run
+### Stage 11 (2026-11-28)
+- `npx vitest run src/domain/input src/domain/body/importWeights.test.ts` — 11 tests (parser: prompt example, gym shorthand incl. “four oh five” and “two hundred and five”, kg/lb, RPE/RIR precedence, effort vs side, set types, body weight + added load, “same weight”, holds, questions for missing reps/weight, implausible values, leftovers, determinism; import: CSV headers/units/semicolon decimals, refused rows with reasons, Apple Health records with offsets, dedupe vs logged).
+- `npx playwright test tests/e2e/input.spec.ts` — 12 pass (mobile + desktop): typed entry off by default, incomplete input asks and disables Log, another exercise refused, logged only on confirm (IndexedDB shows exactly one set 225 lb × 5, RIR 2), axe; voice with a stand-in recognizer (both `SpeechRecognition` names): disclosure before first use, one tap starts listening, text only, nothing logged from speech; denied microphone explained and typing still works; body import CSV + Apple Health XML with preview, skipped reasons, re-import finds nothing new; wake lock requested only in a workout once turned on, unsupported → disabled with a reason.
+- Full run: `npm run verify` pass (46 files, 410 unit tests, lint, typecheck, build, secret scan); `npx playwright test --workers=2` 171 pass, 1 skipped by design.
+- Real speech recognition, physical microphones and Safari/iOS behaviour were not testable in this container.
+
 ### Stage 10 (2026-11-28)
 - `npx vitest run src/domain/lab src/data/repositories/experiments.test.ts src/coach/lab.test.ts src/domain/planner` — lab analysis 12 (known improvement, no effect, decline, pre-existing trend not credited, confounded by +5 % body weight and a plan change, technique/symptom veto, sleep caution, sparse with the exact missing count, incompatible records excluded and counted, paused days excluded, regression to the mean, determinism), transfer 4 (Spearman, lagged positive association, shared trend is not a link, sparse + chance caution), comparison 2, templates/safety 1; repository 8 (linked plan change, one per lift, atomic refusal, pause/resume, revert/keep/stop rollback semantics with training data untouched, delete, v6 import); coach 3 (tool evidence + comparison, on-device evaluation incl. none, due suggestion); planner regression (a variation no longer stacks extra secondary work onto every day — tendon work kept).
 - `npx playwright test tests/e2e/lab.spec.ts` — 6 pass (mobile + desktop): off by default (no Progress entry, /lab explains), turned on in Settings → Labs, Equipment and Restrictions now listed; experiment: options already in the plan not offered, no plan change until Start, then exactly one active change in IndexedDB, pause/resume, review early → revert → change abandoned, decision shown, zero cross-origin requests; plan comparison updates with the chosen template and states that it does not predict gains, exploratory caveats shown, axe on the lab and the new-experiment sheet, 320 px fit.
@@ -142,9 +148,11 @@ gateway-preferred AI transport, SVG charts, pure deterministic domain, npm 11 lo
 
 ## Feature flags
 - `AVAILABLE_TRAIN_FEATURES.planner` = true (stage 07), `.resilience` = true (stage 05).
-- `flags.lab` (per device, Settings → Labs, default off): Strength lab (stage 10). Remaining
-  flag IDs (`voice`, `equipmentTags`, `videoAnnotation`, `wakeLock`, `bodyImport`) are reserved
-  for stage 11 and not shown until implemented.
+- `flags.lab` (per device, Settings → Labs, default off): Strength lab (stage 10).
+- `flags.voice` (default off): typed / spoken set entry in the workout screen (stage 11).
+- `flags.bodyImport` (default off): body-weight import from a file (stage 11).
+- Screen wake lock is a normal setting (Display & timer, default off), not a flag.
+- `equipmentTags`, `videoAnnotation`, `wakeLock` flag IDs are reserved and never shown.
 - AI is not a build flag: it is a per-device setting, off by default (`apex-ai` config `enabled`).
 
 ## Known limitations
@@ -165,9 +173,10 @@ gateway-preferred AI transport, SVG charts, pure deterministic domain, npm 11 lo
   references only.
 
 ## Next tasks
-- Stage 11 behind feature flags (typed/voice entry, QR/NFC equipment tags, video notes, wake
-  lock, imports), then stage 12 release validation (clean install, all gates, offline, privacy
-  and network capture incl. the jaredvogler.com link-only check, security review, docs).
+- Stage 12 release validation (clean install, all gates, offline, privacy and network capture
+  incl. the jaredvogler.com link-only check, security review, docs).
+- Later, optional: QR/NFC equipment tags; on-device video technique analysis (needs locally hosted
+  pose models and validation).
 - Possible startup-size win for stage 12: zod's JSON-schema processors (≈20 kB gzip) load at
   startup today (they did before stage 13 too).
 - Optional with authorization: live provider verification and a small model eval over the 8

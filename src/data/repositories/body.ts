@@ -1,6 +1,7 @@
 import { localDateOf } from '../../domain/time/time'
 import { enteredToKg, type EnteredMass } from '../../domain/units/mass'
 import type { ApexDB } from '../db'
+import { RepoError } from '../errors'
 import type { BodyComp, BodyMetric } from '../records'
 import { baseMeta, tx, updateRecord, validate, writeAudit, type RepoCtx } from '../repo'
 import { BodyCompSchema, BodyMetricSchema } from '../schema'
@@ -46,6 +47,48 @@ export async function addBodyMass(
       summary: 'Logged body mass',
     })
     return rec
+  })
+}
+
+/**
+ * Adds imported weigh-ins (already validated and de-duplicated by `planImport`) in one
+ * transaction with a single audit entry. The entered value and unit are kept as in the file.
+ */
+export async function importBodyMass(
+  ctx: RepoCtx,
+  rows: readonly { at: number; localDate: string; value: number; unit: 'lb' | 'kg' }[],
+  source: 'csv' | 'apple-health',
+): Promise<number> {
+  if (rows.length > 20_000) throw new RepoError('validation', 'Import at most 20,000 weigh-ins at a time.')
+  const tz = ctx.clock.timeZone()
+  const recs = rows.map((r) =>
+    validate(
+      BodyMetricSchema,
+      {
+        ...baseMeta(ctx),
+        deletedAt: null,
+        tz,
+        // The file's own date (date-only rows carry noon UTC, which is another day in UTC+12).
+        localDate: r.localDate,
+        kind: 'body-mass',
+        valueKg: enteredToKg({ value: r.value, unit: r.unit }),
+        entered: { value: r.value, unit: r.unit },
+        measuredAt: r.at,
+        context: null,
+        note: source === 'apple-health' ? 'Imported from Apple Health export' : 'Imported from file',
+      },
+      'body mass',
+    ),
+  )
+  return tx(ctx, [ctx.db.bodyMetrics], async () => {
+    await ctx.db.bodyMetrics.bulkAdd(recs)
+    await writeAudit(ctx, {
+      entity: 'bodyMetric',
+      entityId: 'import',
+      action: 'import',
+      summary: `Imported ${recs.length} weigh-ins (${source === 'apple-health' ? 'Apple Health export' : 'CSV'})`,
+    })
+    return recs.length
   })
 }
 
