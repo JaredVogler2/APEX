@@ -9,6 +9,7 @@ import { fromKg, type MassUnit } from '../../domain/units/mass'
 import { BodyMap } from '../../ui/BodyMap'
 import { BarChart, Sparkline } from '../../ui/charts'
 import { Icon } from '../../ui/Icon'
+import { BodyMapPanel } from '../body/BodyMapPanel'
 import { Badge, Card, EmptyState, PageHeader, SectionTitle, Skeleton } from '../../ui/primitives'
 
 const LIFT_NAME = { bench: 'Bench press', squat: 'Squat', deadlift: 'Deadlift' } as const
@@ -111,6 +112,10 @@ export function Progress() {
           </div>
           <div>
             <TrainingLoad dash={dash} />
+          </div>
+          <div className="lg:col-span-2">
+            <SectionTitle>Muscle balance &amp; weak spots</SectionTitle>
+            <BodyMapPanel defaultMode="balance" />
           </div>
         </div>
       )}

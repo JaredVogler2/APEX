@@ -6,8 +6,10 @@ import type { RegionId, TissueId } from '../body/regions'
 import type { TissueExposure, ExposureStatus } from './exposure'
 import type { SafetyConstraints, SafetyLevel } from './safety'
 
+export type AreaGroupId = 'shoulder' | 'elbow' | 'wrist' | 'back' | 'hip' | 'groin' | 'knee' | 'achilles'
+
 export interface AreaGroup {
-  id: 'shoulder' | 'elbow' | 'wrist' | 'back' | 'hip' | 'groin' | 'knee' | 'achilles'
+  id: AreaGroupId
   label: string
   tissues: readonly TissueId[]
   regions: readonly RegionId[]
@@ -80,4 +82,20 @@ export function areaStatusLabel(s: AreaStatus): { text: string; tone: 'good' | '
     default:
       return { text: 'No recent data', tone: 'neutral' }
   }
+}
+
+/**
+ * Relative tendon-load focus per area for the heat map: last-7-day exposure divided by the busiest
+ * area's (0–1), plus whether the area carries a symptom flag. Descriptive only.
+ */
+export function focusIntensities(areas: readonly AreaSummary[]): Record<AreaGroupId, { intensity: number; flagged: boolean }> {
+  const max = Math.max(0, ...areas.map((a) => a.unitsLast7))
+  const out = {} as Record<AreaGroupId, { intensity: number; flagged: boolean }>
+  for (const a of areas) {
+    out[a.group.id] = {
+      intensity: max > 0 ? Math.round((a.unitsLast7 / max) * 1000) / 1000 : 0,
+      flagged: a.status.kind === 'symptom' && a.status.level !== 'monitor',
+    }
+  }
+  return out
 }

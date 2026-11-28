@@ -87,5 +87,5 @@ Status legend: ✅ implemented + tested · 🟡 partial (see note) · ⏳ planne
 | --- | --- | --- | --- | --- |
 | U1 | Creator, 2026-11-28 | FFMI calculator with imperial height (ft/in) and weight (lb); metric for kg users | `composition.test.ts` goldens; `body.spec.ts` calculator flow | ✅ |
 | U2 | Creator, 2026-11-28 | FFMI tracker with fat and muscle graphs | `bodyComps` (schema v3 + migration tests); Composition tab charts (FFMI, body fat % / fat mass, lean / skeletal muscle); `body.spec.ts` | ✅ |
-| U3 | Creator, 2026-11-28 | Body visualization as heat maps: tendon focus areas and red/yellow/green muscle balance / weak spots, clearly visible on dark and light backgrounds | see heat-map rows below | ⏳ |
+| U3 | Creator, 2026-11-28 | Body visualization as heat maps: tendon focus areas and red/yellow/green muscle balance / weak spots, clearly visible on dark and light backgrounds | `muscleBalance.test.ts`; `heatmap.spec.ts` (modes, tap-for-reasons, strength vs target, ≥ 3:1 outline contrast in both themes, axe); ADR 0012 | ✅ |
 

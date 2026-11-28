@@ -30,6 +30,9 @@ Two first-class themes: **Midnight** (dark) and **Daylight** (light); System fol
 | `--warn` | `#8a5d00` | `#f5b83d` | caution (always icon + text) |
 | `--bad` | `#b42318` | `#ff7a7a` | stop / red flag (always icon + text) |
 | `--info` | `#4338ca` | `#a5b4fc` | estimates, neutral info |
+| `--body-panel` / `--body-base` / `--body-outline` | `#e7edf5` / `#c2cdda` / `#3f4f66` | `#0f1824` / `#2a3a52` / `#a8bbd6` | body heat map panel, silhouette, outline (outline ≥ 3:1 vs panel, page and body — e2e-checked) |
+| `--heat-green` / `-yellow` / `-red` | `#15803d` / `#e0a800` / `#dc2626` | `#34d399` / `#fbbf24` / `#f87171` | muscle balance (red is also hatched; legend + list carry the text) |
+| `--heat-1` → `-3` | `#93c5fd` → `#2563eb` → `#172554` | `#1d4ed8` → `#22d3ee` → `#f0f9ff` | tendon-focus heat ramp (darkens on light, glows on dark); `--heat-flag` dashed rings for symptom flags |
 
 Type: system UI stack (no web fonts); italic heavy wordmark; numerals in tabular figures.
 Radius 12/16/20/24 px; spacing on a 4 px grid; motion 120–220 ms, off under reduced motion.

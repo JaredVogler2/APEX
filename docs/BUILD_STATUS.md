@@ -21,7 +21,23 @@ ADR 0010), then `npm run verify` and `npm run e2e`.
 | 11 advanced interaction | ⏳ optional | |
 | 12 release validation | ⏳ | |
 
+## Creator-requested additions (2026-11-28)
+- **FFMI calculator + tracker** (schema v3 `bodyComps`, profile `heightCm`): Body screen tabs Weight /
+  Composition / Calculator; imperial ft/in + lb (metric for kg users); optional U.S. Navy tape
+  estimate; FFMI trend, fat (% or mass) and muscle (lean or scanned skeletal muscle) charts.
+- **Body heat map** (ADR 0012): tendon-focus heat and red/yellow/green muscle balance with
+  sticking-point weak-spot hypotheses and strength vs target; on Resilience and Progress.
+
 ## Tests actually run
+### Creator additions (2026-11-28)
+- `npm run verify` — pass; `npx vitest run` 26 files, 183 tests (incl. body composition goldens/
+  properties, v2→v3 migration from a frozen v2 database, muscle balance rules).
+- `npx playwright test` — 91 pass, 1 skipped by design (desktop-only check on mobile); adds `body.spec.ts` (calculator with tape
+  estimate → tracker, nearest weigh-in, delete/undo, profile height, metric, axe) and
+  `heatmap.spec.ts` (modes, tap-for-reasons, strength vs target, contrast ≥ 3:1 both themes, axe).
+- Visual review in light/dark (mobile + desktop): split fat and muscle charts after seeing lean/fat/
+  muscle flattened on one axis.
+
 ### Stage 05 (2026-11-28)
 - `npm run verify` (lint, typecheck, unit tests, build, secret scan) — pass; `npx vitest run` — 24 files, 164 tests (adds exposure once-per-tissue + overlap 6.8-unit golden, measured vs estimated TUT, spike/gap, rolling-window status incl. "new week is not low" and "below usual", symptom classification, pain blocks bench/skull crusher but not squat, escalation and calm-follow-up resolution, caution lapse vs stop persistence, clinician review, urgent pauses all, cause precedence, caution blocks only high exposure, restrictions avoid/no-progression/max-load, next-day prompts, conditioning respects stops and the 8-minute cap, default rep ranges, `lastComparableSet` never crosses exercises, ROM note persistence + audit).
 - `npx playwright test` — 77 pass, 1 skipped by design (desktop-only check on mobile). Adds `resilience.spec.ts`: red-flag check-in → stop guidance → banners on Resilience, Home and the bench runner + safe-only swap sheet; stop not cleared by pain 3, cleared by a calm check-in; permanent delete; conditioning session with one-tap symptom chips that replace (not stack) records and trigger the caution banner; tempo boxes + "Pace me"; self-set avoid restriction blocks squat; axe + 320 px on Resilience/Restrictions. Session spec adds a regression for cross-exercise draft seeding.

@@ -42,6 +42,13 @@ practice-based convention. Citations were curated from the literature as known t
 | Body-mass trend | Time-aware exponential smoothing (irregular intervals). | Walker J. *The Hacker's Diet*, 1991 (exponentially smoothed moving average) |
 | DOTS | Optional; requires body mass and the user's chosen coefficient set; formula and categories shown. | DOTS formula (2019) as implemented in open powerlifting tooling; coefficients verified by unit tests against published reference values. |
 
+## Muscle balance (body heat map)
+| Topic | Use | Sources | Confidence / limits |
+| --- | --- | --- | --- |
+| Weekly volume ranges | Typical ranges per region: major 8–22, minor 4–16 weekly sets (primary 1, secondary 0.5); < 4 / < 2 reads "very low — possible weak spot"; above range reads "check recovery". Wide on purpose. | Schoenfeld BJ, Ogborn D, Krieger JW. J Sports Sci 2017;35(11):1073–1082 (graded dose–response for hypertrophy) | Moderate for hypertrophy; ranges are product rules, not individual prescriptions. |
+| Balance ratios | Pulling < 60% of pressing, rear delts < 35% of front delts, hamstrings < 50% of quads flag the lagging side. | Common coaching practice | Low; shown as "check", never as injury risk. |
+| Sticking points | A dominant noted sticking point (≥ 3 notes, ≥ 50% at one range in 8 weeks) marks associated muscles as a hypothesis. | Coaching practice; biomechanics of sticking regions is debated | Low; explicitly "a hypothesis to test, not a diagnosis". |
+
 ## Body composition
 | Topic | Use | Sources | Confidence / limits |
 | --- | --- | --- | --- |

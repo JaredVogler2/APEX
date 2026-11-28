@@ -48,6 +48,8 @@ export interface RawSet {
   side: AnalyticsSet['side']
   durationSec: number | null
   deletedAt: number | null
+  /** Where a hard rep slowed or failed, if the athlete noted it (stage 03 set details). */
+  stickingPoint?: string | null
 }
 
 export interface RawSession {
@@ -102,6 +104,8 @@ export interface Dashboard {
   supporting: ReturnType<typeof supportingTargets>
   avgSessionMin: number | null
   computedFromSets: number
+  /** Sticking-point reports per competition lift over the last 8 weeks (work sets only). */
+  sticking: Record<LiftGroup, Record<string, number>>
 }
 
 export function toAnalyticsSet(s: RawSet): AnalyticsSet | null {
@@ -319,5 +323,25 @@ export function computeDashboard(input: DashboardInput): Dashboard {
       ? durations.reduce((a, b) => a + b, 0) / durations.length
       : null,
     computedFromSets: sets.length,
+    sticking: stickingCounts(input.sets, completedIds, asOf),
   }
+}
+
+/** Counts noted sticking points per lift group over the last 56 days (work sets, live sessions). */
+export function stickingCounts(
+  raw: readonly RawSet[],
+  sessionIds: ReadonlySet<string>,
+  asOf: LocalDate,
+): Record<LiftGroup, Record<string, number>> {
+  const out: Record<LiftGroup, Record<string, number>> = { bench: {}, squat: {}, deadlift: {} }
+  const end = dayNumber(asOf)
+  for (const s of raw) {
+    if (!s.stickingPoint || s.deletedAt !== null || !sessionIds.has(s.sessionId) || s.setType === 'warmup') continue
+    const d = dayNumber(s.localDate)
+    if (d > end || end - d > 56) continue
+    const lift = getExercise(s.exerciseId)?.liftGroup
+    if (!lift) continue
+    out[lift][s.stickingPoint] = (out[lift][s.stickingPoint] ?? 0) + 1
+  }
+  return out
 }

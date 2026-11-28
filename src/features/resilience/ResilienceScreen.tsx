@@ -22,7 +22,7 @@ import { BackButton } from '../settings/SettingsPage'
 import { HoldTimer } from '../session/HoldTimer'
 import { CheckinSheet } from './CheckinSheet'
 import { TempoGuide } from './TempoGuide'
-import { TissueMap } from './TissueMap'
+import { BodyMapPanel } from '../body/BodyMapPanel'
 
 export function ResilienceScreen() {
   const { db, ctx } = useDb()
@@ -94,11 +94,10 @@ export function ResilienceScreen() {
         </div>
       ) : null}
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,320px)_1fr]">
-        <Card className="flex flex-col items-center">
-          <TissueMap areas={areas} />
-          <p className="mt-2 text-center text-[12px] text-text-3">Markers summarize the list. Exposure is a proxy from logged sets — not tendon force, a health score or injury risk.</p>
-        </Card>
+      <div className="mt-4">
+        <BodyMapPanel
+          defaultMode="focus"
+          focusList={
         <section aria-labelledby="areas-h">
           <h2 id="areas-h" className="sr-only">Areas</h2>
           <ul className="card divide-y divide-[var(--line)] p-0">
@@ -123,6 +122,8 @@ export function ResilienceScreen() {
             })}
           </ul>
         </section>
+          }
+        />
       </div>
 
       <SectionTitle>Suggested conditioning</SectionTitle>
