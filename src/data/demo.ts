@@ -14,59 +14,62 @@ export async function seedDemo(db: ApexDB, now = Date.now()): Promise<void> {
   if (db.mode !== 'demo')
     throw new RepoError('state', 'Demo data can only be created in demo mode.')
   if (await getProfile(db)) return
-  const ctx = ctxFor(db, 'system', {
-    now: () => now,
-    timeZone: () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+  const ctx = ctxFor(db, 'system', { now: () => now, timeZone: () => tz })
+  // One atomic transaction: an interrupted run (tab closed, error) leaves no partial demo data.
+  // The profile is written last, so the app only leaves onboarding once everything exists.
+  await db.transaction('rw', db.tables, async () => {
+    for (const t of db.tables) await t.clear()
+    const rand = mulberry32(20261128)
+    const days = 56
+    for (let d = days; d >= 0; d -= 2) {
+      const at = now - d * 86_400_000 - 7 * 3_600_000
+      const trend = 206 - (days - d) * 0.03
+      const value = Math.round((trend + (rand() - 0.5) * 2.4) * 10) / 10
+      await addBodyMass(
+        { ...ctx, clock: { now: () => at, timeZone: ctx.clock.timeZone } },
+        { entered: { value, unit: 'lb' }, context: 'morning' },
+      )
+    }
+    await seedDemoTraining(db, now)
+    await completeOnboarding(ctx, {
+      unitSystem: 'lb',
+      goalPreset: 'apex',
+      benchTarget: { value: 315, unit: 'lb' },
+      totalTarget: { value: 1000, unit: 'lb' },
+      bodyMass: null,
+      experience: 'intermediate',
+      trainingDaysPerWeek: 3,
+      sessionMinutes: 50,
+      dotsCategory: null,
+      standards: COMPETITION_STANDARDS,
+      baselines: [
+        {
+          liftGroup: 'squat',
+          exerciseId: 'back-squat',
+          entered: { value: 315, unit: 'lb' },
+          reps: 5,
+          rir: 2,
+          performedOn: null,
+        },
+        {
+          liftGroup: 'bench',
+          exerciseId: 'bench-press',
+          entered: { value: 235, unit: 'lb' },
+          reps: 5,
+          rir: 2,
+          performedOn: null,
+        },
+        {
+          liftGroup: 'deadlift',
+          exerciseId: 'deadlift',
+          entered: { value: 385, unit: 'lb' },
+          reps: 3,
+          rir: 2,
+          performedOn: null,
+        },
+      ],
+      equipmentPreset: 'commercial-lb',
+    })
   })
-  await completeOnboarding(ctx, {
-    unitSystem: 'lb',
-    goalPreset: 'apex',
-    benchTarget: { value: 315, unit: 'lb' },
-    totalTarget: { value: 1000, unit: 'lb' },
-    bodyMass: null,
-    experience: 'intermediate',
-    trainingDaysPerWeek: 4,
-    sessionMinutes: 50,
-    dotsCategory: null,
-    standards: COMPETITION_STANDARDS,
-    baselines: [
-      {
-        liftGroup: 'squat',
-        exerciseId: 'back-squat',
-        entered: { value: 315, unit: 'lb' },
-        reps: 5,
-        rir: 2,
-        performedOn: null,
-      },
-      {
-        liftGroup: 'bench',
-        exerciseId: 'bench-press',
-        entered: { value: 235, unit: 'lb' },
-        reps: 5,
-        rir: 2,
-        performedOn: null,
-      },
-      {
-        liftGroup: 'deadlift',
-        exerciseId: 'deadlift',
-        entered: { value: 385, unit: 'lb' },
-        reps: 3,
-        rir: 2,
-        performedOn: null,
-      },
-    ],
-    equipmentPreset: 'commercial-lb',
-  })
-  const rand = mulberry32(20261128)
-  const days = 56
-  for (let d = days; d >= 0; d -= 2) {
-    const at = now - d * 86_400_000 - 7 * 3_600_000
-    const trend = 206 - (days - d) * 0.03
-    const value = Math.round((trend + (rand() - 0.5) * 2.4) * 10) / 10
-    await addBodyMass(
-      { ...ctx, clock: { now: () => at, timeZone: ctx.clock.timeZone } },
-      { entered: { value, unit: 'lb' }, context: 'morning' },
-    )
-  }
-  await seedDemoTraining(db, now)
 }

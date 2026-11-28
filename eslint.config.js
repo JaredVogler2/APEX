@@ -38,11 +38,14 @@ export default tseslint.config(
       'react-hooks/set-state-in-effect': 'off',
       'jsx-a11y/no-autofocus': 'off',
       'jsx-a11y/label-has-associated-control': 'off',
+      // Scrollable regions (data tables) must be keyboard-focusable (WCAG 2.1.1).
+      'jsx-a11y/no-noninteractive-tabindex': ['error', { roles: ['tabpanel', 'region'] }],
     },
   },
   {
     // Layering: pure domain modules may not import UI, data, AI, workers or React.
     files: ['src/domain/**/*.ts'],
+    ignores: ['src/domain/**/*.test.ts'],
     rules: {
       'no-restricted-imports': [
         'error',

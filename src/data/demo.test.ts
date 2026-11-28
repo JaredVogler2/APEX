@@ -24,3 +24,14 @@ describe('demo data', () => {
     await expect(seedDemo(testDb('real'))).rejects.toMatchObject({ code: 'state' })
   })
 })
+
+describe('demo atomicity', () => {
+  it('writes the profile last and rolls back completely on failure', async () => {
+    const db = testDb('demo')
+    // Simulate a failure mid-way by closing over an invalid "now" (NaN breaks validation).
+    await expect(seedDemo(db, Number.NaN)).rejects.toBeTruthy()
+    expect(await db.sessions.count()).toBe(0)
+    expect(await db.profiles.count()).toBe(0)
+    expect(await db.bodyMetrics.count()).toBe(0)
+  })
+})

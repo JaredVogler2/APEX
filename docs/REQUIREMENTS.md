@@ -16,7 +16,7 @@ Status legend: ✅ implemented + tested · 🟡 partial (see note) · ⏳ planne
 | C8 | LLM proposals only; user approves; rejected plan cannot change data | proposals | proposal tests | ⏳ |
 | C9 | 50 min includes warm-up/setup/rest/transitions/tendon work; trim lower priorities, never compress safety | planner time model | planner fixtures | ⏳ |
 | C10 | One-handed, accessible, minimal typing, works without network/API key | session runner | session.spec | ✅ |
-| C11 | No invented athlete history; demo isolated and labelled; actual vs estimated separate | demo DB, initialDraft never invents loads | demo.test, state.test, foundation.spec | 🟡 analytics separation in stage 04 |
+| C11 | No invented athlete history; demo isolated and labelled; actual vs estimated separate | demo DB (atomic), initialDraft never invents loads, goals count confirmed singles only | demo.test, state.test, analytics.test, progress.spec | ✅ |
 | C12 | No personal data in public repo | synthetic fixtures only | `scan:secrets` | ⏳ |
 
 ## Stage acceptance criteria
@@ -42,11 +42,11 @@ Status legend: ✅ implemented + tested · 🟡 partial (see note) · ⏳ planne
 | S03.4 | 03 | Screen reader and one-hand flow | session.spec (axe + keyboard); controls in bottom panel | ✅ (physical screen-reader pass outstanding) |
 | S03.5 | 03 | Edge cases and edit/undo tested | sessions.test | ✅ |
 | S03.6 | 03 | 50-minute default includes all overhead | timeModel.test, state.test | 🟡 planner fixtures in stage 07 |
-| S04.1 | 04 | Hand-calculated golden fixtures | strength tests | ⏳ |
-| S04.2 | 04 | Property tests (units, invariance, duplicates) | property tests | ⏳ |
-| S04.3 | 04 | Real vs estimated separation | analytics + UI | ⏳ |
-| S04.4 | 04 | Sparse/irregular data, performant histories | tests | ⏳ |
-| S04.5 | 04 | Charts driven by actual records only | UI tests | ⏳ |
+| S04.1 | 04 | Hand-calculated golden fixtures | e1rm.test, analytics.test, body.test, robust.test | ✅ |
+| S04.2 | 04 | Property tests (units, invariance, duplicates) | analytics.test, prs.test, robust.test, body.test, sessions.test (idempotency) | ✅ |
+| S04.3 | 04 | Real vs estimated separation | goals (estimates never achievements), progress.spec | ✅ |
+| S04.4 | 04 | Sparse/irregular data, performant histories | series trend minimums, worker + memoized client | ✅ (very long history perf check in stage 12) |
+| S04.5 | 04 | Charts driven by actual records only | progress.spec empty states, dashboard.ts | ✅ |
 | S05.1 | 05 | Timed/tempo and standard sets logged | tests | ⏳ |
 | S05.2 | 05 | Exposure computed once (no double counting) | resilience tests | ⏳ |
 | S05.3 | 05 | Next-day check-in, no-data states | UI + tests | ⏳ |
@@ -68,3 +68,12 @@ Status legend: ✅ implemented + tested · 🟡 partial (see note) · ⏳ planne
 | S10.1 | 10 | Known-improvement, no-effect, confounded, sparse cases; incompatible records excluded | lab tests | ⏳ |
 | S11.1 | 11 | Feature detection/fallback; voice preview confirmation; QR mapping; video uncertainty/no upload | tests | ⏳ |
 | S12.1 | 12 | Clean install, all gates, offline, privacy, security review, docs | final report | ⏳ |
+
+## Stage 13 (core, executed before 12)
+| ID | Requirement | Status |
+| --- | --- | --- |
+| S13.1 | APEX — by jaredvogler.com identity: local logo/icons/metadata, signature on welcome/About/Settings/desktop footer, intentional link only | ✅ brand (ADR 0011); link-only behavior to be re-verified in stage 12 network capture |
+| S13.2 | Creator palette: blues/blacks, dark + light themes (supersedes green suggestion) | ✅ |
+| S13.3 | Contextual one-tap AI actions ≤ 2 taps on every major screen, no typing, never obstruct workout controls | ⏳ (after stage 09) |
+| S13.4 | Intent registry, consent at tool egress, reasoning modes/tiers, budget reservations, proactive local suggestions | ⏳ |
+| S13.5 | AI connection wizard, locked/offline/failed recovery | ⏳ |

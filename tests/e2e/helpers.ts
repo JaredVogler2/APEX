@@ -9,7 +9,7 @@ export async function onboardSkipping(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Skip for now' }).click() // lifts
   await page.getByRole('button', { name: 'Continue' }).click() // equipment
   await page.getByRole('button', { name: 'Start training' }).click()
-  await expect(page.getByRole('heading', { name: 'Today', level: 1 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: "Today's training", level: 1 })).toBeVisible()
 }
 
 export async function onboardWithLifts(page: Page): Promise<void> {
@@ -25,7 +25,7 @@ export async function onboardWithLifts(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Continue' }).click()
   await expect(page.getByText('Bench press 245×5')).toBeVisible()
   await page.getByRole('button', { name: 'Start training' }).click()
-  await expect(page.getByRole('heading', { name: 'Today', level: 1 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: "Today's training", level: 1 })).toBeVisible()
 }
 
 /** Asserts the page has no horizontal overflow; names the widest offending elements if it does. */
