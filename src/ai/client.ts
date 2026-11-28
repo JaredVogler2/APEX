@@ -15,12 +15,9 @@ import {
   worstCaseUsd,
   type ModelPrice,
 } from './budget'
-import {
-  assertEgressAllowed,
-  DATA_HANDLING_INSTRUCTION,
-  renderFragments,
-  type ContextFragment,
-} from './consent'
+import { capabilitiesFor } from './capabilities'
+import { assertEgressAllowed, DATA_HANDLING_INSTRUCTION, type ContextFragment } from './consent'
+import { carriesData, estimateRequestTokens, fragmentsOf } from './messages'
 import { AiError, asAiError } from './errors'
 import { appOrigin, checkEndpoint, deploymentAllowlist } from './origins'
 import { route } from './routing'
@@ -35,6 +32,7 @@ import type {
   ProviderAdapter,
   ProviderKind,
   Tier,
+  ToolSpec,
 } from './types'
 import { vault, type CredentialVault } from './vault'
 
@@ -116,10 +114,18 @@ export interface RunRequest<T> {
   tier: Tier
   /** Task instructions (system prompt). The data-handling rule is appended automatically. */
   instructions: string
-  question: string
+  /** Simple form: the athlete's question, with optional history and tagged data fragments. */
+  question?: string
   history?: AiMessage[]
   /** Athlete data, each fragment tagged with its consent category. */
   fragments?: ContextFragment[]
+  /**
+   * Full conversation (tool loops). Used instead of question/history/fragments. Every `data` and
+   * `tool-result` part is consent-checked at egress like any other fragment.
+   */
+  messages?: AiMessage[]
+  /** Native tools for this call (ignored by adapters without native tool use). */
+  tools?: ToolSpec[]
   schema?: z.ZodType<T>
   /** Calls a bounded tool loop still plans to make (all must fit the budget). */
   plannedCalls?: number
@@ -178,7 +184,20 @@ export async function runAi<T>(
       detail: 'Acknowledge the direct-connection risks first.',
     })
   const fragments = req.fragments ?? []
-  assertEgressAllowed(fragments, config.consent)
+  const messages: AiMessage[] = req.messages ?? [
+    ...(req.history ?? []),
+    {
+      role: 'user',
+      content: fragments.length
+        ? [
+            ...fragments.map((fragment) => ({ type: 'data' as const, fragment })),
+            { type: 'text' as const, text: req.question ?? '' },
+          ]
+        : (req.question ?? ''),
+    },
+  ]
+  // Consent at egress: every piece of athlete data in the conversation, including tool results.
+  assertEgressAllowed(fragmentsOf(messages), config.consent)
   await deps.vault.init()
   deps.vault.setAutoLockMinutes(config.autoLockMinutes)
   const ac = adapterConfig(config, target, deps.vault)
@@ -189,19 +208,15 @@ export async function runAi<T>(
     req.maxOutputTokens ?? r.maxOutputTokens,
     config.limits.maxOutputTokens,
   )
-  const userContent = fragments.length
-    ? `${renderFragments(fragments)}\n\n${req.question}`
-    : req.question
-  const messages: AiMessage[] = [...(req.history ?? []), { role: 'user', content: userContent }]
   // The data-handling rule is added whenever any message carries athlete data.
-  const carriesData = messages.some((m) => m.content.includes('<apex_data'))
-  const system = carriesData
+  const system = carriesData(messages)
     ? `${req.instructions}\n\n${DATA_HANDLING_INSTRUCTION}`
     : req.instructions
+  const tools = capabilitiesFor(config.provider).toolCalls ? req.tools : undefined
 
   const price = priceFor(config.model, config.customPrice, config.mode)
   if (!price) throw new AiError('pricing-unknown')
-  const inputTokens = estimateTokens(system + messages.map((m) => m.content).join('\n')) + 64
+  const inputTokens = estimateRequestTokens(system, messages, tools)
   const perCall = worstCaseUsd(price, inputTokens, maxOutputTokens)
   const verdict = checkBudget(
     config.limits,
@@ -227,6 +242,7 @@ export async function runAi<T>(
     maxOutputTokens,
     effort,
     Boolean(req.schema),
+    tools?.map((t) => t.name) ?? [],
   ])
   const existing = inflight.get(key)
   if (existing) return existing as Promise<AiRunResult<T>>
@@ -244,6 +260,7 @@ export async function runAi<T>(
 
   const run = (async (): Promise<AiRunResult<T>> => {
     try {
+      if (req.signal?.aborted) throw new AiError('aborted')
       const adapter = await deps.createAdapter(ac)
       const res = await adapter.send<T>({
         model: config.model,
@@ -252,6 +269,7 @@ export async function runAi<T>(
         maxOutputTokens,
         effort: adapter.capabilities.effort ? effort : undefined,
         schema: req.schema,
+        tools: adapter.capabilities.toolCalls ? tools : undefined,
         signal: req.signal,
         onText: (d) => {
           streamedChars += d.length

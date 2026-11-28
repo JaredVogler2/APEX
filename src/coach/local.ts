@@ -1,0 +1,328 @@
+/**
+ * On-device answers: the same local tools and deterministic modules, composed into the same
+ * answer shape without any model or network. Used when AI is off, offline, locked, over budget
+ * or failed — the coach always has something truthful to show.
+ */
+import type { Consent } from '../ai/consent'
+import type { CoachAnswer, FinalAnswer } from './answer'
+import { finalizeAnswer } from './answer'
+import type { CoachEnv } from './env'
+import { EvidenceRegistry } from './evidence'
+import { resolveIntent, type IntentCall } from './intents'
+import { buildIntervention, buildWorkout, ProposalError, ProposalStore } from './proposals'
+import { runTool, TOOL_NAMES, type ToolName } from './tools'
+import { planSession } from '../domain/planner/generate'
+
+type Point = CoachAnswer['points'][number]
+
+// Nothing leaves the device here, so every category is readable locally.
+const ALL: Consent = { training: true, recovery: true, profile: true, notes: true, media: false }
+
+interface Row {
+  [k: string]: unknown
+}
+
+export interface LocalResult extends FinalAnswer {
+  source: 'local'
+}
+
+export async function localAnswer(call: IntentCall, env: CoachEnv): Promise<LocalResult> {
+  const local: CoachEnv = { ...env, consent: ALL }
+  const registry = new EvidenceRegistry()
+  const proposals = new ProposalStore()
+  const read = async (name: ToolName, input: Row = {}): Promise<Row | null> => {
+    const r = await runTool(name, input, TOOL_NAMES, local, { proposals })
+    if (!r.ok || !r.result) return null
+    registry.add(...r.result.evidence)
+    return r.result.data as Row
+  }
+  const answer = (a: Partial<CoachAnswer> & Pick<CoachAnswer, 'headline'>): LocalResult => ({
+    ...finalizeAnswer(
+      {
+        kind: 'evidence-report',
+        summary: '',
+        points: [],
+        proposalIds: [],
+        followUps: [],
+        needs: [],
+        ...a,
+      },
+      registry,
+      proposals,
+    ),
+    source: 'local',
+  })
+  const resolved = resolveIntent(call)
+  if (!resolved)
+    return answer({ kind: 'insufficient-data', headline: 'That action is not available.' })
+  const p = resolved.params
+
+  switch (call.id) {
+    case 'why-plateau': {
+      const lift = p.lift as 'bench' | 'squat' | 'deadlift'
+      const data = await read('detect_plateaus', { lift })
+      const row = (data?.lifts as Row[] | undefined)?.[0]
+      if (!row)
+        return answer({
+          kind: 'insufficient-data',
+          headline: 'Not enough comparable sessions to judge yet.',
+          needs: ['Log a few more sessions of this lift with RIR.'],
+        })
+      const ref = row.ref as string
+      const recent = (row.recentPoints as string[]).slice(-3)
+      const points: Point[] = [
+        ...(row.reasons as string[])
+          .slice(0, 3)
+          .map((t): Point => ({ type: 'observation', text: t, evidence: [ref, ...recent] })),
+        ...(row.hypotheses as Row[]).slice(0, 2).map((h): Point => ({
+          type: 'hypothesis',
+          text: `${h.title as string}${(h.for as string[])[0] ? ` — ${(h.for as string[])[0]}` : ''}`,
+          evidence: [ref],
+        })),
+      ]
+      const opts = row.safeOptions as Row[]
+      if (opts[0])
+        points.push({
+          type: 'recommendation',
+          text: `${opts[0].title as string}. Test: ${opts[0].test as string} (review in ${opts[0].reviewDays as number} days).`,
+          evidence: [ref],
+        })
+      for (const m of (row.missingData as string[]).slice(0, 1))
+        points.push({ type: 'uncertainty', text: m, evidence: [ref] })
+      if (row.recommended && (row.status === 'plateau' || row.status === 'regression')) {
+        try {
+          proposals.add(
+            buildIntervention(local, {
+              lift,
+              kind: row.recommended as string,
+              reason: 'Top-ranked safe option from the on-device plateau check.',
+            }),
+          )
+        } catch (e) {
+          if (!(e instanceof ProposalError)) throw e
+        }
+      }
+      return answer({
+        headline: row.headline as string,
+        summary: `${row.confidence as string} confidence.`,
+        points,
+      })
+    }
+    case 'allocate-minutes': {
+      const minutes = p.minutes as number
+      const data = await read('optimize_session', { minutes })
+      if (!data)
+        return answer({ kind: 'insufficient-data', headline: 'The planner is not ready yet.' })
+      const ref = data.ref as string
+      const ex = data.exercises as Row[]
+      const points: Point[] = [
+        ...ex
+          .filter((e) => e.role === 'main' || e.role === 'secondary')
+          .map((e): Point => ({
+            type: 'observation',
+            text: `${e.exercise as string}: ${e.sets as string}`,
+            evidence: [ref],
+          })),
+        ...(data.leftOut as Row[]).slice(0, 3).map((l): Point => ({
+          type: 'observation',
+          text: `Left out: ${l.exercise as string}${l.what && l.what !== l.exercise ? ` (${l.what as string})` : ''} — ${l.reason as string}`,
+          evidence: [ref],
+        })),
+        ...(data.warnings as string[])
+          .slice(0, 2)
+          .map((w): Point => ({ type: 'uncertainty', text: w, evidence: [ref] })),
+      ]
+      if (local.planner && !(await env.data.activeSession())) {
+        try {
+          const plan = planSession({ ...local.planner.input, budgetMin: minutes })
+          proposals.add(
+            buildWorkout(local, plan, {
+              minutes,
+              reason: `Planned on-device for ${minutes} minutes.`,
+            }),
+          )
+        } catch (e) {
+          if (!(e instanceof ProposalError)) throw e
+        }
+      }
+      return answer({
+        headline: `${data.title as string}: about ${data.estimatedMinutes as number} of ${minutes} minutes, warm-ups and rests included.`,
+        points,
+      })
+    }
+    case 'support-lift': {
+      const data = await read('get_exercise_supports', { lift: p.lift })
+      const supports = (data?.supports as Row[] | undefined) ?? []
+      const points = supports.slice(0, 6).map((s): Point => ({
+        type: 'observation',
+        text: `${s.exercise as string}${s.phase ? ` — often used for ${String(s.phase).replace('-', ' ')}` : ''} (evidence: ${s.evidence as string}).`,
+        evidence: [s.ref as string],
+      }))
+      return answer({
+        headline: supports.length
+          ? `${supports.length} exercises are commonly used to support this lift.`
+          : 'No curated support relationships for this lift.',
+        points,
+      })
+    }
+    case 'compare-blocks': {
+      const weeks = p.weeks as number
+      const data = await read('compare_blocks', { weeks })
+      if (!data)
+        return answer({ kind: 'insufficient-data', headline: 'Not enough training to compare.' })
+      const ref = data.ref as string
+      const a = data.recent as Row
+      const b = data.previous as Row
+      const points: Point[] = [
+        {
+          type: 'observation',
+          text: `Sessions: ${a.sessions as number} vs ${b.sessions as number}. Hard sets: ${a.hardSets as number} vs ${b.hardSets as number}.`,
+          evidence: [ref],
+        },
+        ...Object.entries(a.lifts as Record<string, Row>).map(([lift, v]): Point => ({
+          type: 'observation',
+          text: `${lift}: best estimate ${(v.bestEstimatedMax as string) ?? '—'} vs ${((b.lifts as Record<string, Row>)[lift]?.bestEstimatedMax as string) ?? '—'}.`,
+          evidence: [ref],
+        })),
+        { type: 'uncertainty', text: data.note as string, evidence: [ref] },
+      ]
+      return answer({ headline: `Last ${weeks} weeks compared with the ${weeks} before.`, points })
+    }
+    case 'goal-status': {
+      const data = await read('get_goal_status')
+      const goals = (data?.goals as Row[] | undefined) ?? []
+      const points = goals.map((g): Point => ({
+        type: 'observation',
+        text: g.achieved
+          ? `${g.title as string}: achieved (${g.achievedValue as string}).`
+          : `${g.title as string}: ${(g.remaining as string | null) ?? 'not yet measurable'} to go${g.estimatedTotalFromEstimates ? `; estimates put you at ${g.estimatedTotalFromEstimates as string}` : ''}.`,
+        evidence: [g.ref as string, ...((g.qualifyingSets as string[]) ?? []).slice(0, 3)],
+      }))
+      return answer({
+        headline: goals.length
+          ? `${goals.filter((g) => g.achieved).length} of ${goals.length} goals achieved.`
+          : 'No goals set yet.',
+        summary: 'Goals count confirmed singles only; estimates are shown separately.',
+        points,
+      })
+    }
+    case 'review-session': {
+      const data = await read('get_session_summary', p.sessionId ? { sessionId: p.sessionId } : {})
+      if (!data || data.found === false)
+        return answer({ kind: 'insufficient-data', headline: 'No logged workout to review yet.' })
+      const ref = data.ref as string
+      const points: Point[] = (data.exercises as Row[]).slice(0, 6).map((e): Point => ({
+        type: 'observation',
+        text: `${e.exercise as string}: ${(e.sets as Row[]).length} sets, ${e.hardSets as number} hard.`,
+        evidence: [ref, ...(e.sets as Row[]).slice(0, 2).map((s) => s.ref as string)],
+      }))
+      return answer({
+        headline: `${data.title as string}: ${data.durationMinutes as number} of ${data.timeBudgetMinutes as number} planned minutes, ${data.hardSets as number} hard sets.`,
+        points,
+      })
+    }
+    case 'explain-exposure': {
+      const data = await read('get_tendon_exposure')
+      const areas = (data?.areas as Row[] | undefined) ?? []
+      const notable = areas.filter(
+        (a) => !['In usual range', 'No recent data'].includes(a.status as string),
+      )
+      const points = (notable.length ? notable : areas.slice(0, 3)).slice(0, 6).map((a): Point => ({
+        type: 'observation',
+        text: `${a.area as string}: ${a.status as string} (${a.last7DaysUnits as number} units in 7 days${a.baselineWeeklyUnits !== null ? ` vs ~${a.baselineWeeklyUnits as number} usual` : ''}).`,
+        evidence: [a.ref as string],
+      }))
+      return answer({
+        headline: notable.length
+          ? `${notable.length} area${notable.length === 1 ? '' : 's'} differ from usual this week.`
+          : 'Tendon load is in your usual range.',
+        summary: 'A qualitative proxy from exercise tags, not tendon force.',
+        points,
+      })
+    }
+    case 'full-review': {
+      // Cross-data review on this device: the most important finding from each area, ranked.
+      const points: Point[] = []
+      const plateaus = ((await read('detect_plateaus'))?.lifts as Row[] | undefined) ?? []
+      for (const r of plateaus.filter((x) => x.status === 'plateau' || x.status === 'regression'))
+        points.push({
+          type: 'observation',
+          text: `${r.headline as string}`,
+          evidence: [r.ref as string, ...(r.recentPoints as string[]).slice(-2)],
+        })
+      const goals = ((await read('get_goal_status'))?.goals as Row[] | undefined) ?? []
+      for (const g of goals.filter((x) => !x.achieved).slice(0, 2))
+        points.push({
+          type: 'observation',
+          text: `${g.title as string}: ${(g.remaining as string | null) ?? 'not yet measurable'} to go${g.estimatedTotalFromEstimates ? ` (estimates: ${g.estimatedTotalFromEstimates as string})` : ''}.`,
+          evidence: [g.ref as string],
+        })
+      const work = await read('get_muscle_workload')
+      const regions = ((work?.regions as Row[] | undefined) ?? []).filter(
+        (r) => r.status === 'red' || r.weakSpotHypothesis,
+      )
+      for (const r of regions.slice(0, 2))
+        points.push({
+          type: 'hypothesis',
+          text: `${String(r.region).replace('-', ' ')}: ${(r.reasons as string[])[0] ?? 'below its typical range'}.`,
+          evidence: [r.ref as string],
+        })
+      const tendon = ((await read('get_tendon_exposure'))?.areas as Row[] | undefined) ?? []
+      for (const a of tendon
+        .filter((x) => !['In usual range', 'No recent data'].includes(x.status as string))
+        .slice(0, 2))
+        points.push({
+          type: 'uncertainty',
+          text: `${a.area as string}: ${a.status as string} this week.`,
+          evidence: [a.ref as string],
+        })
+      const top = plateaus.find(
+        (x) =>
+          (x.status === 'plateau' || x.status === 'regression') && (x.safeOptions as Row[]).length,
+      )
+      if (top) {
+        const o = (top.safeOptions as Row[])[0]!
+        points.push({
+          type: 'recommendation',
+          text: `${top.lift as string}: ${o.title as string}. Test: ${o.test as string}.`,
+          evidence: [top.ref as string],
+        })
+        try {
+          proposals.add(
+            buildIntervention(local, {
+              lift: top.lift as 'bench' | 'squat' | 'deadlift',
+              kind: o.kind as string,
+              reason: 'Top-ranked safe option from the on-device review.',
+            }),
+          )
+        } catch (e) {
+          if (!(e instanceof ProposalError)) throw e
+        }
+      }
+      const findings = points.length
+      const program = await read('get_program')
+      const week = program?.thisWeek as Row | null | undefined
+      if (week)
+        points.push({
+          type: 'observation',
+          text: `Plan: ${week.message as string}`,
+          evidence: program?.active ? [(program.active as Row).ref as string] : [],
+        })
+      return answer({
+        headline: points.length
+          ? `${findings} thing${findings === 1 ? '' : 's'} stand out across your training.`
+          : 'Nothing stands out — training looks on track.',
+        summary:
+          'On-device review of trends, plateaus, workload, tendon load, goals and your plan.',
+        points: points.slice(0, 8),
+      })
+    }
+    case 'ask':
+      return answer({
+        kind: 'insufficient-data',
+        headline: 'Free-form questions need an AI connection.',
+        summary: 'The quick actions above work on this device without AI.',
+        points: [],
+      })
+  }
+}

@@ -38,6 +38,7 @@ import { ConfirmSheet, Sheet } from '../../ui/Sheet'
 import { useToast } from '../../ui/Toast'
 import { BackButton } from '../settings/SettingsPage'
 import { SetDetailsSheet } from './SetDetailsSheet'
+import { setPendingIntent } from '../coach/pendingIntent'
 
 const END_LABEL: Record<string, string> = {
   completed: 'Finished',
@@ -372,6 +373,18 @@ export function SessionReview({ id }: { id: string }) {
           }}
         >
           Repeat this workout
+        </Button>
+        <Button
+          variant="secondary"
+          block
+          icon="messageCircle"
+          onClick={() => {
+            // Hands the coach a one-tap action; nothing is sent until the athlete taps Ask.
+            setPendingIntent({ id: 'review-session', params: { sessionId: session.id } })
+            navigate({ name: 'coach' })
+          }}
+        >
+          Review with the coach
         </Button>
         <Button
           variant="secondary"

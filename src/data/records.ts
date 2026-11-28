@@ -31,5 +31,8 @@ export type {
   RedFlags,
   Template,
   SlotDraft,
+  CoachThread,
+  CoachMessage,
+  CoachMemory,
 } from './schema'
 export type { Session as SessionRecord } from './schema'

@@ -166,6 +166,16 @@ No hidden chain-of-thought is stored.
 Theme, units, feature flags, timer sound/haptics, body-figure choice, storage nudges. (AI
 configuration lives in the separate device-level `apex-ai` database below.)
 
+### `coachThreads`, `coachMessages`, `coachMemories` (v6)
+- `coachThreads`: `title`, `intentId`. Deleting a thread deletes its messages.
+- `coachMessages`: `threadId`, `role` (`athlete`/`coach`), `text` (the athlete's question),
+  `intent` (`{id, params}`), `answer` (structured coach answer JSON, re-validated on read),
+  `answerSource` (`ai`/`local`), `model`, `costUsd` (estimate), `evidence` (snapshot of the cited
+  local records: id, kind, label, date, link), `proposals` (JSON, re-validated before display or
+  apply), `unverified` (citations removed), `error`. No hidden model reasoning is stored.
+- `coachMemories`: `kind` (`preference`/`note`), `text` (≤ 280). Only what the athlete adds.
+Audit entries for these tables never copy their text.
+
 ## AI database `apex-ai` (separate, device-level, never exported)
 Shared by the real and demo training databases; deleted by "Delete all data".
 - `config` (key `ai`): `enabled`, `provider` (`anthropic`/`openai-compatible`), `mode`
@@ -203,6 +213,8 @@ confirmation.
 - v2 → v3: `bodyComps` table; `profiles.heightCm = null` on existing profiles (same pure
   `upgradeProfileV3` used by the IndexedDB upgrade and by import of v1/v2 files).
 - v3 → v4 (stage 06): `interventions` table (additive).
+- v5 → v6 (stage 09): `coachThreads`, `coachMessages`, `coachMemories` (additive; imports of older
+  files get empty tables).
 - v4 → v5 (stage 07): `programs` table (additive).
 
 Dexie `version(n).stores(...).upgrade(fn)`. Rules: never drop user data silently; each upgrade has a

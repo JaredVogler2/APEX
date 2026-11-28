@@ -77,6 +77,9 @@ const BodyScreen = lazy(() =>
 )
 const ResilienceScreen = lazy(() => import('../features/resilience/ResilienceScreen').then((m) => ({ default: m.ResilienceScreen })))
 const SettingsRestrictions = lazy(() => import('../features/settings/SettingsRestrictions').then((m) => ({ default: m.SettingsRestrictions })))
+const CoachThread = lazy(() =>
+  import('../features/coach/CoachThread').then((m) => ({ default: m.CoachThread })),
+)
 const SettingsAi = lazy(() =>
   import('../features/settings/ai/SettingsAi').then((m) => ({ default: m.SettingsAi })),
 )
@@ -114,6 +117,8 @@ function Screen({ route }: { route: Route }): ReactNode {
       return <Progress />
     case 'coach':
       return <CoachScreen />
+    case 'coach-thread':
+      return <CoachThread id={route.id} />
     case 'resilience':
       return <ResilienceScreen />
     case 'lift':

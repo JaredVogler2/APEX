@@ -11,24 +11,11 @@ import { boundaryFetch } from '../boundary'
 import { AiError, asAiError, scrub, type AiErrorKind } from '../errors'
 import { readSse } from '../sse'
 import { parseStructured } from '../structured'
-import type {
-  AdapterRequest,
-  AdapterResult,
-  AiUsage,
-  Capabilities,
-  ProviderAdapter,
-} from '../types'
+import { OPENAI_COMPATIBLE_CAPABILITIES } from '../capabilities'
+import { messageText } from '../messages'
+import type { AdapterRequest, AdapterResult, AiUsage, ProviderAdapter } from '../types'
 
-export const OPENAI_COMPATIBLE_CAPABILITIES: Capabilities = {
-  streaming: true,
-  structuredOutput: 'prompted',
-  toolCalls: false,
-  vision: false,
-  modelList: true,
-  usage: true,
-  effort: false,
-  refusalFallback: false,
-}
+export { OPENAI_COMPATIBLE_CAPABILITIES }
 
 export interface OpenAiCompatibleOptions {
   mode: 'gateway' | 'loopback'
@@ -141,7 +128,11 @@ export function createOpenAiCompatibleAdapter(o: OpenAiCompatibleOptions): Provi
         stream: true,
         stream_options: { include_usage: true },
         max_tokens: req.maxOutputTokens,
-        messages: [{ role: 'system', content: system }, ...req.messages],
+        // No native tool use here: tool calls and results travel as text (structured fallback).
+        messages: [
+          { role: 'system', content: system },
+          ...req.messages.map((m) => ({ role: m.role, content: messageText(m) })),
+        ],
         ...(schemaJson && o.jsonSchema !== false
           ? {
               response_format: {
@@ -244,6 +235,8 @@ export function createOpenAiCompatibleAdapter(o: OpenAiCompatibleOptions): Provi
         stopReason: finish,
         fallbackUsed: false,
         requestId: null,
+        toolCalls: [],
+        raw: null,
       }
     },
 

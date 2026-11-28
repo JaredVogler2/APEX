@@ -44,6 +44,15 @@ export const AiConfigSchema = z.object({
   directAcknowledgedAt: z.number().int().nullable(),
   /** Idle minutes before the credential is locked (or forgotten if memory-only). 0 = until closed. */
   autoLockMinutes: z.number().int().min(0).max(1440),
+  /** Destination and data categories the athlete confirmed for coach requests (shown again on change). */
+  coachAck: z
+    .object({
+      origin: z.string().max(300),
+      categories: z.array(z.string().max(20)).max(10),
+      at: z.number().int(),
+    })
+    .nullable()
+    .optional(),
   lastTest: z
     .object({
       at: z.number().int(),

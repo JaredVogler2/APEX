@@ -4,12 +4,12 @@ import { useDb } from './db-context'
 import { useNow } from './useNow'
 import { listRestrictions, listSymptoms } from '../data/repositories/symptoms'
 import { getExercise } from '../domain/catalog/catalog'
-import { localDateOf, systemClock, addDays } from '../domain/time/time'
+import { localDateOf, systemClock, addDays, type LocalDate } from '../domain/time/time'
 import { tissueExposure, type TissueExposure } from '../domain/resilience/exposure'
 import { evaluateSafety, type SafetyConstraints } from '../domain/resilience/safety'
 import { pendingCheckins, type CheckinPrompt } from '../domain/resilience/checkins'
 import type { TissueId } from '../domain/body/regions'
-import type { Restriction, Symptom } from '../data/records'
+import type { Restriction, SessionRecord, SetLog, Symptom } from '../data/records'
 
 export interface ResilienceState {
   asOf: string
@@ -35,15 +35,49 @@ export function useResilience(): ResilienceState | undefined {
     ])
     return { sets: sets.filter((s) => s.deletedAt === null), sessions, symptoms, restrictions }
   }, [db, asOf])
-  return useMemo(() => {
-    if (!data) return undefined
-    const exposure = tissueExposure(
-      data.sets.map((s) => ({ id: s.id, exerciseId: s.exerciseId, setType: s.setType, side: s.side, reps: s.reps, durationSec: s.durationSec, durationMeasured: s.durationMeasured, tempo: s.tempo, completed: s.completed, localDate: s.localDate })),
-      getExercise,
-      asOf,
-    )
-    const constraints = evaluateSafety(data.symptoms, data.restrictions, asOf)
-    const prompts = pendingCheckins({ sessions: data.sessions, sets: data.sets, symptoms: data.symptoms, regions: constraints.regions, asOf })
-    return { asOf, exposure, constraints, prompts, symptoms: data.symptoms, restrictions: data.restrictions }
-  }, [data, asOf])
+  return useMemo(() => (data ? resilienceState(data, asOf) : undefined), [data, asOf])
+}
+
+/** Pure: exposure, safety constraints and check-in prompts from recent local records. */
+export function resilienceState(
+  data: {
+    sets: SetLog[]
+    sessions: SessionRecord[]
+    symptoms: Symptom[]
+    restrictions: Restriction[]
+  },
+  asOf: LocalDate,
+): ResilienceState {
+  const exposure = tissueExposure(
+    data.sets.map((s) => ({
+      id: s.id,
+      exerciseId: s.exerciseId,
+      setType: s.setType,
+      side: s.side,
+      reps: s.reps,
+      durationSec: s.durationSec,
+      durationMeasured: s.durationMeasured,
+      tempo: s.tempo,
+      completed: s.completed,
+      localDate: s.localDate,
+    })),
+    getExercise,
+    asOf,
+  )
+  const constraints = evaluateSafety(data.symptoms, data.restrictions, asOf)
+  const prompts = pendingCheckins({
+    sessions: data.sessions,
+    sets: data.sets,
+    symptoms: data.symptoms,
+    regions: constraints.regions,
+    asOf,
+  })
+  return {
+    asOf,
+    exposure,
+    constraints,
+    prompts,
+    symptoms: data.symptoms,
+    restrictions: data.restrictions,
+  }
 }

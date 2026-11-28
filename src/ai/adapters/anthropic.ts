@@ -11,6 +11,7 @@
  * boundaryFetch attaches the credential only after checking the request's origin.
  */
 import Anthropic, {
+  type Anthropic as AnthropicTypes,
   APIConnectionError,
   APIConnectionTimeoutError,
   APIError,
@@ -28,24 +29,55 @@ import Anthropic, {
 } from '@anthropic-ai/sdk'
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod'
 import { boundaryFetch } from '../boundary'
+import { ANTHROPIC_CAPABILITIES } from '../capabilities'
+import { renderFragments } from '../consent'
 import { AiError, asAiError } from '../errors'
+import { renderToolResult } from '../messages'
 import { parseStructured } from '../structured'
-import type { AdapterRequest, AdapterResult, Capabilities, ProviderAdapter } from '../types'
+import type { AdapterRequest, AdapterResult, AiMessage, ProviderAdapter, ToolCall } from '../types'
+
+type MessageParam = AnthropicTypes.Beta.Messages.BetaMessageParam
+type ContentBlockParam = AnthropicTypes.Beta.Messages.BetaContentBlockParam
+type ToolParam = AnthropicTypes.Beta.Messages.BetaTool
 
 export const REFUSAL_FALLBACK_BETA = 'server-side-fallback-2026-07-01'
 
 /** Model families that accept `output_config.effort`. */
 const EFFORT_MODELS = /^claude-(opus|sonnet|haiku|fable|mythos)-(5|4-[6-9])/
 
-export const ANTHROPIC_CAPABILITIES: Capabilities = {
-  streaming: true,
-  structuredOutput: 'native',
-  toolCalls: true,
-  vision: true,
-  modelList: true,
-  usage: true,
-  effort: true,
-  refusalFallback: true,
+export { ANTHROPIC_CAPABILITIES }
+
+/**
+ * Maps provider-neutral messages to Messages API params. Assistant turns from a tool loop are
+ * echoed verbatim (`raw`), which keeps reasoning blocks valid; tool results lead their message.
+ */
+export function toAnthropicMessages(messages: readonly AiMessage[]): MessageParam[] {
+  return messages.map((m): MessageParam => {
+    if (m.role === 'assistant' && Array.isArray(m.raw))
+      return { role: 'assistant', content: m.raw as ContentBlockParam[] }
+    if (typeof m.content === 'string') return { role: m.role, content: m.content }
+    const blocks: ContentBlockParam[] = []
+    const results: ContentBlockParam[] = []
+    for (const p of m.content) {
+      if (p.type === 'text') blocks.push({ type: 'text', text: p.text })
+      else if (p.type === 'data') blocks.push({ type: 'text', text: renderFragments([p.fragment]) })
+      else if (p.type === 'tool-call')
+        blocks.push({
+          type: 'tool_use',
+          id: p.id,
+          name: p.name,
+          input: p.input as Record<string, unknown>,
+        })
+      else
+        results.push({
+          type: 'tool_result',
+          tool_use_id: p.callId,
+          content: renderToolResult(p),
+          ...(p.error ? { is_error: true } : {}),
+        })
+    }
+    return { role: m.role, content: [...results, ...blocks] }
+  })
 }
 
 export interface AnthropicAdapterOptions {
@@ -128,7 +160,18 @@ export function createAnthropicAdapter(o: AnthropicAdapterOptions): ProviderAdap
             model: req.model,
             max_tokens: req.maxOutputTokens,
             system: [{ type: 'text', text: req.system, cache_control: { type: 'ephemeral' } }],
-            messages: req.messages.map((m) => ({ role: m.role, content: m.content })),
+            messages: toAnthropicMessages(req.messages),
+            ...(req.tools?.length
+              ? {
+                  tools: req.tools.map((t): ToolParam => ({
+                    name: t.name,
+                    description: t.description,
+                    input_schema: t.inputSchema as ToolParam['input_schema'],
+                    // Inputs stream as generated; APEX validates every input itself.
+                    eager_input_streaming: true,
+                  })),
+                }
+              : {}),
             ...(Object.keys(outputConfig).length ? { output_config: outputConfig } : {}),
             ...(o.fallbacks
               ? { betas: [REFUSAL_FALLBACK_BETA], fallbacks: 'default' as const }
@@ -139,12 +182,18 @@ export function createAnthropicAdapter(o: AnthropicAdapterOptions): ProviderAdap
         if (req.onText) stream.on('text', (delta) => req.onText?.(delta))
         const msg = await stream.finalMessage()
         const text = msg.content.map((b) => (b.type === 'text' ? b.text : '')).join('')
+        const toolCalls: ToolCall[] = msg.content.flatMap((b) =>
+          b.type === 'tool_use' ? [{ id: b.id, name: b.name, input: b.input }] : [],
+        )
         if (msg.stop_reason === 'refusal')
           throw new AiError('refusal', { detail: msg.stop_details?.explanation ?? null })
-        if (format && msg.stop_reason === 'max_tokens') throw new AiError('truncated')
+        // A cut-off turn never runs its tools or yields a structured answer.
+        if ((format || toolCalls.length) && msg.stop_reason === 'max_tokens')
+          throw new AiError('truncated')
+        const wantsTools = toolCalls.length > 0 && msg.stop_reason === 'tool_use'
         return {
           text,
-          parsed: req.schema ? parseStructured(text, req.schema) : null,
+          parsed: req.schema && !wantsTools ? parseStructured(text, req.schema) : null,
           usage: {
             inputTokens: msg.usage.input_tokens,
             outputTokens: msg.usage.output_tokens,
@@ -155,6 +204,8 @@ export function createAnthropicAdapter(o: AnthropicAdapterOptions): ProviderAdap
           stopReason: msg.stop_reason,
           fallbackUsed: msg.content.some((b) => b.type === 'fallback'),
           requestId: msg.id,
+          toolCalls: wantsTools ? toolCalls : [],
+          raw: msg.content,
         }
       } catch (e) {
         throw toAiError(e, secret)

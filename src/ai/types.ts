@@ -3,6 +3,7 @@
  * instead of pretending every provider supports one universal API.
  */
 import type { z } from 'zod'
+import type { ContextFragment } from './consent'
 
 export type ProviderKind = 'anthropic' | 'openai-compatible'
 /** gateway: a user-operated HTTPS gateway; direct: provider API from the browser; loopback: localhost. */
@@ -25,9 +26,41 @@ export interface Capabilities {
   refusalFallback: boolean
 }
 
+/**
+ * Message content. Athlete data only ever travels as tagged `data` / `tool-result` parts, so the
+ * pipeline can enforce consent on every piece at egress — including tool results mid-loop.
+ */
+export type ContentPart =
+  | { type: 'text'; text: string }
+  | { type: 'data'; fragment: ContextFragment }
+  | { type: 'tool-call'; id: string; name: string; input: unknown }
+  | {
+      type: 'tool-result'
+      callId: string
+      name: string
+      /** Tagged data returned by a local tool (null when the tool failed or returned nothing). */
+      fragment: ContextFragment | null
+      error?: string
+    }
+
 export interface AiMessage {
   role: 'user' | 'assistant'
-  content: string
+  content: string | ContentPart[]
+  /** Provider-native assistant content, echoed back verbatim (keeps reasoning blocks valid). */
+  raw?: unknown
+}
+
+/** A local tool offered to the model (JSON Schema input). */
+export interface ToolSpec {
+  name: string
+  description: string
+  inputSchema: Record<string, unknown>
+}
+
+export interface ToolCall {
+  id: string
+  name: string
+  input: unknown
 }
 
 export interface AdapterRequest<T = unknown> {
@@ -36,8 +69,10 @@ export interface AdapterRequest<T = unknown> {
   messages: AiMessage[]
   maxOutputTokens: number
   effort?: Effort
-  /** Structured output: the reply must parse as JSON and validate against this schema. */
+  /** Structured output: the final reply must parse as JSON and validate against this schema. */
   schema?: z.ZodType<T>
+  /** Native tools (only for adapters with `capabilities.toolCalls`). */
+  tools?: ToolSpec[]
   signal?: AbortSignal
   onText?: (delta: string) => void
 }
@@ -59,6 +94,10 @@ export interface AdapterResult<T = unknown> {
   stopReason: string | null
   fallbackUsed: boolean
   requestId: string | null
+  /** Tool calls requested by the model (native tool use); empty for a final reply. */
+  toolCalls: ToolCall[]
+  /** Provider-native assistant content to append verbatim when continuing a tool loop. */
+  raw: unknown
 }
 
 export interface ModelOption {

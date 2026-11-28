@@ -5,6 +5,7 @@
  */
 import { estimateTokens } from '../budget'
 import { AiError } from '../errors'
+import { messageText } from '../messages'
 import { parseStructured } from '../structured'
 import type {
   AdapterRequest,
@@ -12,10 +13,15 @@ import type {
   Capabilities,
   ModelOption,
   ProviderAdapter,
+  ToolCall,
 } from '../types'
 
 export interface MockOptions {
-  reply?: (req: AdapterRequest<unknown>) => string | AiError
+  /** Scripted reply per call: text, tool calls (native tool use), or an error to throw. */
+  reply?: (
+    req: AdapterRequest<unknown>,
+    call: number,
+  ) => string | AiError | { text?: string; toolCalls?: ToolCall[] }
   chunkSize?: number
   /** Called between chunks; tests use it to abort mid-stream. */
   onChunk?: (index: number) => void
@@ -44,9 +50,12 @@ export function createMockAdapter(opts: MockOptions = {}): ProviderAdapter & {
       ...opts.capabilities,
     },
     async send<T>(req: AdapterRequest<T>): Promise<AdapterResult<T>> {
+      if (req.signal?.aborted) throw new AiError('aborted')
       calls.push(req as AdapterRequest<unknown>)
-      const out = opts.reply ? opts.reply(req as AdapterRequest<unknown>) : 'OK'
-      if (out instanceof AiError) throw out
+      const scripted = opts.reply ? opts.reply(req as AdapterRequest<unknown>, calls.length) : 'OK'
+      if (scripted instanceof AiError) throw scripted
+      const out = typeof scripted === 'string' ? scripted : (scripted.text ?? '')
+      const toolCalls = typeof scripted === 'string' ? [] : (scripted.toolCalls ?? [])
       const size = opts.chunkSize ?? 8
       for (let i = 0, n = 0; i < out.length; i += size, n++) {
         if (req.signal?.aborted) throw new AiError('aborted')
@@ -57,17 +66,29 @@ export function createMockAdapter(opts: MockOptions = {}): ProviderAdapter & {
       }
       return {
         text: out,
-        parsed: req.schema ? parseStructured(out, req.schema) : null,
+        parsed: req.schema && !toolCalls.length ? parseStructured(out, req.schema) : null,
         usage: {
-          inputTokens: estimateTokens(req.system + req.messages.map((m) => m.content).join('')),
+          inputTokens: estimateTokens(req.system + req.messages.map(messageText).join('')),
           outputTokens: estimateTokens(out),
           cacheReadTokens: 0,
           cacheWriteTokens: 0,
         },
         model: opts.servedModel ?? req.model,
-        stopReason: 'end_turn',
+        stopReason: toolCalls.length ? 'tool_use' : 'end_turn',
         fallbackUsed: false,
         requestId: null,
+        toolCalls,
+        raw: toolCalls.length
+          ? [
+              ...(out ? [{ type: 'text', text: out }] : []),
+              ...toolCalls.map((c) => ({
+                type: 'tool_use',
+                id: c.id,
+                name: c.name,
+                input: c.input,
+              })),
+            ]
+          : null,
       }
     },
     async listModels() {

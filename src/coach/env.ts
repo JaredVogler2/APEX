@@ -1,0 +1,49 @@
+/**
+ * Everything the coach's local tools can read. Built from the same hooks and deterministic
+ * modules the rest of the app uses, so the coach and the screens never disagree.
+ */
+import type { Consent } from '../ai/consent'
+import type { PlannerState } from '../app/usePlanner'
+import type { PlateauState } from '../app/usePlateau'
+import type { ResilienceState } from '../app/useResilience'
+import type { Equipment, Profile, Program, SessionRecord, SetLog } from '../data/records'
+import type { Dashboard } from '../domain/analytics/dashboard'
+import type { CatalogExercise } from '../domain/catalog/types'
+import type { LocalDate } from '../domain/time/time'
+import type { MassUnit } from '../domain/units/mass'
+
+export interface CoachMemoryItem {
+  id: string
+  kind: 'preference' | 'note'
+  text: string
+  updatedAt: number
+}
+
+export interface CoachData {
+  session(id: string): Promise<SessionRecord | undefined>
+  /** Most recent sessions first (completed and abandoned; never in progress unless asked). */
+  recentSessions(limit: number): Promise<SessionRecord[]>
+  activeSession(): Promise<SessionRecord | undefined>
+  setsForSession(id: string): Promise<SetLog[]>
+  sets(ids: readonly string[]): Promise<SetLog[]>
+  setsSince(date: LocalDate): Promise<SetLog[]>
+}
+
+export interface CoachEnv {
+  now: number
+  asOf: LocalDate
+  unit: MassUnit
+  /** The open database is the isolated demo database (answers say so). */
+  demo: boolean
+  consent: Consent
+  profile: Profile | null
+  dashboard: Dashboard
+  resilience: ResilienceState
+  plateau: PlateauState | null
+  planner: PlannerState | null
+  programs: Program[]
+  equipment: Equipment[]
+  exercises: readonly CatalogExercise[]
+  memories: CoachMemoryItem[]
+  data: CoachData
+}

@@ -13,7 +13,7 @@ Status legend: ✅ implemented + tested · 🟡 partial (see note) · ⏳ planne
 | C5 | Gateway preferred; browser-direct only where documented + risk ack; no raw OpenAI secret in browser | gateway default; Anthropic direct after acknowledgement (SDK browser header); OpenAI hosts and provider-shaped gateway tokens refused | `anthropic.test.ts`, `origins.test.ts`, `vault.test.ts`, `ai.spec.ts` | ✅ |
 | C6 | Session-memory credentials default; optional passphrase-encrypted persistence | `CredentialVault` (memory default; AES-GCM/PBKDF2 600k; origin-bound; auto-lock) | `vault.test.ts`, `ai.spec.ts` | ✅ |
 | C7 | Deterministic, tested math/safety/timing/records/state | `src/domain` (pure, lint-enforced layering) | domain unit + property tests (strength, timing, resilience, plateau, planner) | ✅ |
-| C8 | LLM proposals only; user approves; rejected plan cannot change data | proposals | proposal tests | ⏳ |
+| C8 | LLM proposals only; user approves; rejected plan cannot change data | `coach/proposals.ts` (deterministic builders, Zod re-validation, apply once, stale refusal) | `coach.test.ts` proposals, `coach.spec.ts` accept/decline | ✅ |
 | C9 | 50 min includes warm-up/setup/rest/transitions/tendon work; trim lower priorities, never compress safety | planner time model | `timeModel.test.ts`, `planner.test.ts` budgets | ✅ |
 | C10 | One-handed, accessible, minimal typing, works without network/API key | session runner | session.spec | ✅ |
 | C11 | No invented athlete history; demo isolated and labelled; actual vs estimated separate | demo DB (atomic), initialDraft never invents loads, goals count confirmed singles only | demo.test, state.test, analytics.test, progress.spec | ✅ |
@@ -75,10 +75,15 @@ Status legend: ✅ implemented + tested · 🟡 partial (see note) · ⏳ planne
 | S08.7 | 08 | Custom endpoint requires CSP allowlist; HTTPS; no URL secrets; no redirects with credentials; loopback only when configured | `origins.test.ts`, boundary tests, `ai.spec.ts` refusal | ✅ |
 | S08.8 | 08 | Local per-call/session/month budgets enforced before sending; usage + cost estimate | `budget.test.ts`, `client.test.ts` | ✅ |
 | S08.9 | 08 | Documented gateway contract, reference gateway, unsupported providers, manual setup | `docs/AI_GATEWAY.md`, `gateway/` (+ `apex-gateway.test.ts`) | ✅ |
-| S09.1 | 09 | End-to-end mock tool loop; evidence IDs resolve | agent tests | ⏳ |
-| S09.2 | 09 | Injection tests; invalid weights/time/pain blocked | agent tests | ⏳ |
-| S09.3 | 09 | Accepted diff applied once; rejection no state change | proposal tests | ⏳ |
-| S09.4 | 09 | Provider unavailable fallback; deletion and consent tests | tests | ⏳ |
+| S09.1 | 09 | End-to-end mock tool loop; evidence IDs resolve | `coach.test.ts` (native loop + structured fallback with the mock adapter; every tool ref resolves), `coach.spec.ts` (official SDK tool loop against an intercepted provider; evidence drill-down) | ✅ |
+| S09.2 | 09 | Injection tests; invalid weights/time/pain blocked | `coach.test.ts` (injected note delivered as delimited data, obeying model still only creates a pending proposal; load range, unit/plausibility, missing load, safety pause, infeasible time, unknown template) | ✅ |
+| S09.3 | 09 | Accepted diff applied once; rejection no state change | `coach.test.ts` (plan change once, stale refusal, declined no change, set log once under concurrent accepts), `coach.spec.ts` | ✅ |
+| S09.4 | 09 | Provider unavailable fallback; deletion and consent tests | `coach.test.ts` (network failure → on-device answer, consent mid-loop, memory only with notes consent, thread/memory deletion without audit text), `coach.spec.ts` (failed request → on-device summary; nothing shared → only the question leaves) | ✅ |
+| S09.5 | 09 | Local read tools with schemas/bounds/provenance; proposal tools; no filesystem/shell/HTTP/credential tools | `coach/tools.ts` (14 read + 4 proposal tools, Zod inputs) | ✅ |
+| S09.6 | 09 | Bounded loop: steps, time, tokens, cancellation, repair limit | `coach.test.ts` (step limit, budget reservation, cancel, one repair) | ✅ |
+| S09.7 | 09 | Memory with view/edit/delete; no unverified facts promoted; no hidden reasoning stored | `MemoryCard`, `coach.ts` repository, schema v6 | ✅ |
+| S09.8 | 09 | Coach tab: starters, conversation, evidence drill-down, action cards, workout preview; post-session review opt-in; cost shown | `CoachScreen`, `CoachThread`, `AnswerCard`, `ProposalCard`, `EvidenceSheet`, scope sheet; `coach.spec.ts` | ✅ |
+| S09.9 | 09 | Live provider verification | requires an authorized key and paid requests | ⏳ outstanding (not run) |
 | S10.1 | 10 | Known-improvement, no-effect, confounded, sparse cases; incompatible records excluded | lab tests | ⏳ |
 | S11.1 | 11 | Feature detection/fallback; voice preview confirmation; QR mapping; video uncertainty/no upload | tests | ⏳ |
 | S12.1 | 12 | Clean install, all gates, offline, privacy, security review, docs | final report | ⏳ |
@@ -88,7 +93,7 @@ Status legend: ✅ implemented + tested · 🟡 partial (see note) · ⏳ planne
 | --- | --- | --- |
 | S13.1 | APEX — by jaredvogler.com identity: local logo/icons/metadata, signature on welcome/About/Settings/desktop footer, intentional link only | ✅ brand (ADR 0011); link-only behavior to be re-verified in stage 12 network capture |
 | S13.2 | Creator palette: blues/blacks, dark + light themes (supersedes green suggestion) | ✅ |
-| S13.3 | Contextual one-tap AI actions ≤ 2 taps on every major screen, no typing, never obstruct workout controls | ⏳ (after stage 09) |
+| S13.3 | Contextual one-tap AI actions ≤ 2 taps on every major screen, no typing, never obstruct workout controls | 🟡 Coach tab starters + session review hand-off (stage 09); other screens in stage 13 |
 | S13.4 | Intent registry, consent at tool egress, reasoning modes/tiers, budget reservations, proactive local suggestions | 🟡 transport side done in stage 08 (egress consent guard, LIVE/ANALYST/STRATEGIST routing with Fast/Balanced/Deep caps, bounded-loop budget reservation, dedupe/cancel); intent registry after stage 09 |
 | S13.5 | AI connection wizard, locked/offline/failed recovery | ⏳ |
 

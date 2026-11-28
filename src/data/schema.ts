@@ -617,6 +617,52 @@ export const ProgramSchema = z.object({
 })
 export type Program = z.infer<typeof ProgramSchema>
 
+const CoachEvidenceSchema = z.object({
+  id: z.string().max(160),
+  kind: z.string().max(20),
+  label: z.string().max(200),
+  date: LocalDateSchema.optional(),
+  detail: z.string().max(400).optional(),
+  link: z.object({ route: z.string().max(30), id: z.string().max(160).optional() }).optional(),
+})
+
+/** A coach conversation (v6). Local only; deleting it deletes its messages. */
+export const CoachThreadSchema = z.object({
+  ...meta,
+  title: ShortText,
+  intentId: z.string().max(40),
+})
+export type CoachThread = z.infer<typeof CoachThreadSchema>
+
+/**
+ * One turn (v6). `answer` and `proposals` are JSON validated by the coach module when read
+ * (invalid ones are shown as unavailable and can never be applied). No hidden reasoning is stored.
+ */
+export const CoachMessageSchema = z.object({
+  ...meta,
+  threadId: IdSchema,
+  role: z.enum(['athlete', 'coach']),
+  text: z.string().max(1000),
+  intent: z.object({ id: z.string().max(40), params: z.record(z.string(), z.unknown()) }).nullable(),
+  answer: z.unknown().nullable(),
+  answerSource: z.enum(['ai', 'local']).nullable(),
+  model: z.string().max(130).nullable(),
+  costUsd: z.number().min(0).max(1000).nullable(),
+  evidence: z.array(CoachEvidenceSchema).max(120),
+  proposals: z.array(z.unknown()).max(6),
+  unverified: z.number().int().min(0).max(200),
+  error: z.string().max(300).nullable(),
+})
+export type CoachMessage = z.infer<typeof CoachMessageSchema>
+
+/** Something the athlete explicitly asked APEX to remember (v6). Never inferred by the model. */
+export const CoachMemorySchema = z.object({
+  ...meta,
+  kind: z.enum(['preference', 'note']),
+  text: z.string().min(1).max(280),
+})
+export type CoachMemory = z.infer<typeof CoachMemorySchema>
+
 export const TemplateSchema = z.object({
   ...meta,
   ...soft,

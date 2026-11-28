@@ -17,6 +17,9 @@ import {
   BodyCompSchema,
   InterventionSchema,
   ProgramSchema,
+  CoachThreadSchema,
+  CoachMessageSchema,
+  CoachMemorySchema,
   CustomExerciseSchema,
   EquipmentSchema,
   ExercisePrefSchema,
@@ -61,6 +64,9 @@ export const TABLE_SCHEMAS: Record<DataTable, z.ZodType> = {
   bodyComps: BodyCompSchema,
   interventions: InterventionSchema,
   programs: ProgramSchema,
+  coachThreads: CoachThreadSchema,
+  coachMessages: CoachMessageSchema,
+  coachMemories: CoachMemorySchema,
 }
 
 const PRIMARY_KEY: Partial<Record<DataTable, string>> = { settings: 'key' }
@@ -285,6 +291,12 @@ export function migrateTables(
   if (fromVersion < 4 && !out.interventions) out.interventions = []
   // v4 → v5: programs table added.
   if (fromVersion < 5 && !out.programs) out.programs = []
+  // v5 → v6: coach conversations and memory added.
+  if (fromVersion < 6) {
+    if (!out.coachThreads) out.coachThreads = []
+    if (!out.coachMessages) out.coachMessages = []
+    if (!out.coachMemories) out.coachMemories = []
+  }
   return out
 }
 

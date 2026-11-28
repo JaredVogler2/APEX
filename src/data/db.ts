@@ -28,6 +28,9 @@ import type {
   BodyComp,
   Intervention,
   Program,
+  CoachThread,
+  CoachMessage,
+  CoachMemory,
 } from './records'
 
 export type DbMode = 'real' | 'demo'
@@ -64,7 +67,15 @@ export const SCHEMA_V4 = { ...SCHEMA_V3, interventions: 'id, liftKey, status, st
 /** v5 (stage 07): versioned weekly programs. Additive. */
 export const SCHEMA_V5 = { ...SCHEMA_V4, programs: 'id, status, startedOn' } as const
 
-export const CURRENT_SCHEMA_VERSION = 5
+/** v6 (stage 09): coach conversations and athlete-controlled memory. Additive. */
+export const SCHEMA_V6 = {
+  ...SCHEMA_V5,
+  coachThreads: 'id, updatedAt',
+  coachMessages: 'id, threadId, createdAt',
+  coachMemories: 'id, updatedAt',
+} as const
+
+export const CURRENT_SCHEMA_VERSION = 6
 
 /** v2 → v3 data change, shared by the IndexedDB upgrade and file import. */
 export function upgradeProfileV3<T extends Record<string, unknown>>(p: T): T & { heightCm: number | null } {
@@ -91,6 +102,9 @@ export class ApexDB extends Dexie {
   bodyComps!: EntityTable<BodyComp, 'id'>
   interventions!: EntityTable<Intervention, 'id'>
   programs!: EntityTable<Program, 'id'>
+  coachThreads!: EntityTable<CoachThread, 'id'>
+  coachMessages!: EntityTable<CoachMessage, 'id'>
+  coachMemories!: EntityTable<CoachMemory, 'id'>
 
   readonly mode: DbMode
 
@@ -111,6 +125,7 @@ export class ApexDB extends Dexie {
       })
     this.version(4).stores(SCHEMA_V4)
     this.version(5).stores(SCHEMA_V5)
+    this.version(6).stores(SCHEMA_V6)
   }
 }
 
@@ -135,6 +150,9 @@ export const DATA_TABLES = [
   'bodyComps',
   'interventions',
   'programs',
+  'coachThreads',
+  'coachMessages',
+  'coachMemories',
 ] as const
 export type DataTable = (typeof DATA_TABLES)[number]
 
