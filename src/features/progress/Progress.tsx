@@ -129,7 +129,7 @@ export function Progress() {
           </div>
           <div className="lg:col-span-2">
             <SectionTitle>Muscle balance &amp; weak spots</SectionTitle>
-            <BodyMapPanel defaultMode="balance" />
+            <BodyMapPanel defaultMode="heat" />
           </div>
         </div>
       )}

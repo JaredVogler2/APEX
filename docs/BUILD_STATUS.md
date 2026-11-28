@@ -27,6 +27,10 @@ ADR 0010), then `npm run verify` and `npm run e2e`.
   estimate; FFMI trend, fat (% or mass) and muscle (lean or scanned skeletal muscle) charts.
 - **Body heat map** (ADR 0012): tendon-focus heat and red/yellow/green muscle balance with
   sticking-point weak-spot hypotheses and strength vs target; on Resilience and Progress.
+- **Anatomical figure revision** (ADR 0012 revision): original illustrated male and female
+  figures with separately drawn, shaded, fibre-textured muscles; Male/Female toggle; strength
+  heat map; "Weakest areas" with cropped thumbnails; e2e for the toggle (remembered), modes,
+  weakest areas, axe and contrast.
 
 ## Tests actually run
 ### Stage 06 (2026-11-28)

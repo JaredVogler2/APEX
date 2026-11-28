@@ -37,6 +37,7 @@ export const SETTINGS = {
   persistRequested: def('storage.persistRequested', z.boolean(), false),
   flags: def('flags', z.record(z.string(), z.boolean()), {} as Record<string, boolean>),
   retentionDays: def('storage.softDeleteRetentionDays', z.number().int().min(1).max(3650), 30),
+  bodyFigure: def('ui.bodyFigure', z.enum(['auto', 'male', 'female']), 'auto'),
 } as const
 
 export function parseSetting<T>(d: SettingDef<T>, raw: unknown): T {

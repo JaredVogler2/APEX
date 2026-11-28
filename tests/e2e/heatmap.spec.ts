@@ -46,25 +46,55 @@ test.describe('body heat map', () => {
     await expect(panel.getByTestId('focus-legend')).toBeVisible()
     await expect(panel.getByText('No logged sets in the last 7 days yet.')).toBeVisible()
     await panel.getByRole('radio', { name: 'Muscle balance' }).click()
-    await expect(panel.getByTestId('balance-legend')).toContainText('Log two or more weeks of training')
-    await expect(panel.locator('[data-region="chest"]').first()).toHaveAttribute('data-tone', 'none')
+    await expect(panel.getByText('Log two or more weeks of training to see muscle balance.')).toBeVisible()
+    await expect(panel.getByTestId('body-figure').locator('[data-region="chest"]').first()).toHaveAttribute('data-tone', 'none')
   })
 
-  test('with training history: red/yellow/green regions, tap for reasons, strength vs target', async ({ page }) => {
+  test('male / female figure: defaults from the profile category, remembered on this device', async ({ page }) => {
+    await onboardSkipping(page)
+    await page.goto('/resilience')
+    const panel = page.getByRole('region', { name: 'Body heat map' })
+    await expect(panel.getByRole('radio', { name: 'Male', exact: true })).toHaveAttribute('aria-checked', 'true')
+    await expect(panel.getByTestId('body-figure').locator('path[fill="var(--body-hair)"]')).toHaveCount(0)
+    await panel.getByRole('radio', { name: 'Female', exact: true }).click()
+    await expect(panel.getByRole('radio', { name: 'Female', exact: true })).toHaveAttribute('aria-checked', 'true')
+    await expect(panel.getByTestId('body-figure').locator('path[fill="var(--body-hair)"]')).toHaveCount(2)
+    await page.reload()
+    await expect(page.getByRole('region', { name: 'Body heat map' }).getByRole('radio', { name: 'Female', exact: true })).toHaveAttribute('aria-checked', 'true')
+    await expectNoHorizontalOverflow(page, '/resilience figure toggle')
+  })
+
+  test('with training history: strength heat map, red/yellow/green balance, weakest areas, tap for reasons', async ({ page }) => {
     await loadDemo(page)
     await page.goto('/progress')
     const panel = page.getByRole('region', { name: 'Body heat map' })
-    await expect(panel.getByRole('radio', { name: 'Muscle balance' })).toHaveAttribute('aria-checked', 'true')
-    await expect(panel.getByTestId('balance-legend')).toContainText(/last \d full weeks?/)
-    const tones = await panel.locator('[data-region]').evaluateAll((els) => els.map((e) => e.getAttribute('data-tone')))
+    const figure = panel.getByTestId('body-figure')
+    // Progress opens on the strength heat map.
+    await expect(panel.getByRole('radio', { name: 'Strength heat map' })).toHaveAttribute('aria-checked', 'true')
+    await expect(panel.getByRole('heading', { name: 'Where your training lands' })).toBeVisible()
+    await expect(panel.getByTestId('heat-legend')).toBeVisible()
+    await expect(panel.getByTestId('most-trained')).toContainText('sets/week')
+    expect(await figure.locator('[data-tone="heat"]').count()).toBeGreaterThan(0)
+
+    await panel.getByRole('radio', { name: 'Muscle balance' }).click()
+    await expect(panel.getByRole('heading', { name: /^\d-week muscle balance$/ })).toBeVisible()
+    const tones = await figure.locator('[data-region]').evaluateAll((els) => els.map((e) => e.getAttribute('data-tone')))
     expect(tones.some((t) => t === 'green' || t === 'yellow' || t === 'red')).toBe(true)
     expect(tones.every((t) => ['green', 'yellow', 'red', 'none'].includes(t ?? ''))).toBe(true)
+    await expect(panel.getByTestId('balance-legend')).toContainText('Weak spot')
+
+    // Weakest areas with cropped thumbnails; tapping one shows why.
+    const weakest = panel.getByTestId('weakest-areas')
+    await expect(weakest.getByRole('button')).not.toHaveCount(0)
+    await expect(weakest.getByTestId('body-thumb').first()).toBeVisible()
+    await weakest.getByRole('button').first().click()
+    await expect(panel.getByText(/ · (Weak spot|Check)$/).first()).toBeVisible()
 
     // Tapping a muscle on the figure shows why it has its colour.
-    await panel.locator('[data-region="chest"]').first().click()
+    await figure.locator('[data-region="chest"]').first().click()
     await expect(panel.getByText(/^Chest · /)).toBeVisible()
-    await expect(panel.getByText(/sets\/week/).first()).toBeVisible()
-    // The list is the accessible equivalent.
+    // The full list is the accessible equivalent.
+    await panel.getByText('All muscles').click()
     const row = panel.getByRole('list', { name: 'Muscle balance by region' }).getByRole('button', { name: /Quads/ })
     await row.click()
     await expect(row).toHaveAttribute('aria-expanded', 'true')

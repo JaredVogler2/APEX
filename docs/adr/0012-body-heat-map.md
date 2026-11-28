@@ -24,6 +24,20 @@ blend into background."
   body in both themes. The SVG is decorative (`aria-hidden`); the list beside it is the accessible
   source of truth and the tap target for keyboard users.
 
+## Revision (2026-11-28, creator feedback: "look more human, select gender"; mockups set the quality bar)
+- The figure is now an original anatomical illustration: 8-head proportions, sculpted face
+  planes, ears, neck straps, hands and feet; every muscle drawn separately (three deltoid heads,
+  two pectoral heads, rectus abdominis blocks, obliques, quadriceps heads, hamstrings,
+  gastrocnemius heads, soleus, trapezius, lats, erectors, glutes …) with a sheen for depth and
+  fibre striations that follow each muscle's direction; unmapped muscles stay neutral grey.
+- **Male / Female** toggle (defaults from the profile reference category, remembered per device
+  in `ui.bodyFigure`). The female figure comes from the same drawing through a smooth width warp
+  (narrower shoulders and waist, wider hips) plus hair and modest contour lines, so regions match.
+- Progress opens on a **strength heat map** (weekly sets per muscle on a blue ramp) next to the
+  red / yellow / green **muscle balance** with a two-line legend, "tap a region for details" and
+  a **Weakest areas** list with thumbnails cropped from the same artwork. Resilience keeps the
+  tendon-focus view.
+
 ## Consequences
 - Ranges are product rules informed by dose–response research and kept wide; labels avoid grades
   ("typical range", "check", "weak spot") and say it is a training-distribution view, not muscle
