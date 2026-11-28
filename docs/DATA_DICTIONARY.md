@@ -133,10 +133,18 @@ category; individually deletable; included in exports (user-controlled), exclude
 `superseded`/`archived`/`draft`), `startedOn`, `blocks[]` (phase, weeks, day templates, slot
 specs, progression policies), `weekIndex`, `createdBy` (`user`/`planner`/`coach-proposal`).
 
-### `interventions` / `experiments`
-Plateau interventions (stage 06) and N-of-1 experiments (stage 10): `liftKey`, `hypothesis`,
-`evidenceIds[]`, `change` (structured), `status`, `baselineWindow`, `followUpWindow`, `reviewOn`,
-`confounders[]`, `outcome?`, `decision?`.
+### `interventions` (v4, stage 06)
+Plateau changes and planned deloads: `liftKey` (`bench`/`squat`/`deadlift`/`all`), `kind`
+(`hold-load`, `smaller-increments`, `add-backoff`, `reduce-volume`, `redistribute-frequency`,
+`rep-range-lower`, `heavy-single`, `variation`, `accessory`, `technique-practice`,
+`recovery-focus`, `log-effort`, `keep-standard`, `deload`), `title`, `hypothesis?`,
+`evidenceIds[]` (session IDs), `exerciseId?`, `status` (`active`/`completed`/`abandoned`/
+`rejected` — a rejection is a preference record only), `startedOn`, `reviewOn?`, `test?`,
+`analysisStatus?`, `outcome?` (`improved`/`no-change`/`worse`/`inconclusive`), `decidedAt?`.
+One active change per lift at a time; deloads may overlap.
+
+### `experiments` (stage 10, planned)
+N-of-1 experiments: baseline and follow-up windows, confounders, outcome, decision.
 
 ### Coach tables
 `coachThreads` (`title`, `summary?`, `summaryProvenance?`), `coachMessages` (`threadId`, `role`,
@@ -177,6 +185,7 @@ the vault after confirmation.
 - v1 → v2 (stage 03): `templates` table (additive).
 - v2 → v3: `bodyComps` table; `profiles.heightCm = null` on existing profiles (same pure
   `upgradeProfileV3` used by the IndexedDB upgrade and by import of v1/v2 files).
+- v3 → v4 (stage 06): `interventions` table (additive).
 
 Dexie `version(n).stores(...).upgrade(fn)`. Rules: never drop user data silently; each upgrade has a
 test that opens a frozen fixture of the previous version and verifies the result; import of an

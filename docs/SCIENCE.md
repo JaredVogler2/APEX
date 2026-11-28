@@ -42,6 +42,13 @@ practice-based convention. Citations were curated from the literature as known t
 | Body-mass trend | Time-aware exponential smoothing (irregular intervals). | Walker J. *The Hacker's Diet*, 1991 (exponentially smoothed moving average) |
 | DOTS | Optional; requires body mass and the user's chosen coefficient set; formula and categories shown. | DOTS formula (2019) as implemented in open powerlifting tooling; coefficients verified by unit tests against published reference values. |
 
+## Plateau diagnostics (stage 06)
+| Topic | Use | Sources | Confidence / limits |
+| --- | --- | --- | --- |
+| Plateau status | Comparable sessions only; Theil–Sen slope with rank-based interval; noise = 1.4826 × MAD of residuals; week-to-week bests when training more than once a week; recent 4 weeks vs the 8 before; ≥ 4 sessions over ≥ 3 weeks; potential plateau after ≥ 4 weeks and ≥ 3 sessions without a best beyond noise; regression ≥ 3% with ≥ 2 low weeks; a single low session is reported, never decisive; planned deloads not judged. All thresholds configurable. | Sen PK. JASA 1968;63(324):1379–1389; Rousseeuw PJ, Croux C. JASA 1993;88(424):1273–1283 (MAD scale) | Product heuristics; status words are "potential" by design. |
+| Hypotheses | Stimulus, fatigue, execution/logging, specificity, recovery, equipment, technique, muscle/connective-tissue limit — each with evidence for and against, missing data and a safe check. Transparent weighted tallies, not probabilities. | Practice-based; sticking-region biomechanics debated | Low–moderate; never a diagnosis or causal claim from correlation. |
+| Interventions | Ranked by hypothesis plausibility × specificity, evidence quality, fatigue and time cost, past rejections; one reversible change at a time; no load progression or added fatigue under symptoms/restrictions. | Volume dose–response (Schoenfeld 2017); specificity of heavy practice is common coaching practice | Each change carries a test and a review date; the athlete decides. |
+
 ## Muscle balance (body heat map)
 | Topic | Use | Sources | Confidence / limits |
 | --- | --- | --- | --- |

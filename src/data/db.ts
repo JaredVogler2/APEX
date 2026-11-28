@@ -26,6 +26,7 @@ import type {
   Symptom,
   Template,
   BodyComp,
+  Intervention,
 } from './records'
 
 export type DbMode = 'real' | 'demo'
@@ -56,7 +57,10 @@ export const SCHEMA_V2 = { ...SCHEMA_V1, templates: 'id, name' } as const
 /** v3: body-composition entries; profiles gain `heightCm` (null until entered). */
 export const SCHEMA_V3 = { ...SCHEMA_V2, bodyComps: 'id, measuredAt, localDate' } as const
 
-export const CURRENT_SCHEMA_VERSION = 3
+/** v4 (stage 06): plateau interventions and planned deloads. Additive. */
+export const SCHEMA_V4 = { ...SCHEMA_V3, interventions: 'id, liftKey, status, startedOn' } as const
+
+export const CURRENT_SCHEMA_VERSION = 4
 
 /** v2 → v3 data change, shared by the IndexedDB upgrade and file import. */
 export function upgradeProfileV3<T extends Record<string, unknown>>(p: T): T & { heightCm: number | null } {
@@ -81,6 +85,7 @@ export class ApexDB extends Dexie {
   settings!: Table<Setting, string>
   templates!: EntityTable<Template, 'id'>
   bodyComps!: EntityTable<BodyComp, 'id'>
+  interventions!: EntityTable<Intervention, 'id'>
 
   readonly mode: DbMode
 
@@ -99,6 +104,7 @@ export class ApexDB extends Dexie {
             if (!('heightCm' in p)) p.heightCm = null
           })
       })
+    this.version(4).stores(SCHEMA_V4)
   }
 }
 
@@ -121,6 +127,7 @@ export const DATA_TABLES = [
   'settings',
   'templates',
   'bodyComps',
+  'interventions',
 ] as const
 export type DataTable = (typeof DATA_TABLES)[number]
 

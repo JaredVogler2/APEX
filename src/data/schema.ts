@@ -565,6 +565,41 @@ export const SlotDraftSchema = z.object({
 })
 export type SlotDraft = z.infer<typeof SlotDraftSchema>
 
+/** Plateau interventions and planned deloads (v4). A rejected option is a preference record only. */
+export const InterventionSchema = z.object({
+  ...meta,
+  ...soft,
+  liftKey: z.enum(['bench', 'squat', 'deadlift', 'all']),
+  kind: z.enum([
+    'hold-load',
+    'smaller-increments',
+    'add-backoff',
+    'reduce-volume',
+    'redistribute-frequency',
+    'rep-range-lower',
+    'heavy-single',
+    'variation',
+    'accessory',
+    'technique-practice',
+    'recovery-focus',
+    'log-effort',
+    'keep-standard',
+    'deload',
+  ]),
+  title: ShortText,
+  hypothesis: z.string().max(40).nullable(),
+  evidenceIds: z.array(z.string().max(80)).max(200),
+  exerciseId: z.string().max(80).nullable(),
+  status: z.enum(['active', 'completed', 'abandoned', 'rejected']),
+  startedOn: LocalDateSchema,
+  reviewOn: LocalDateSchema.nullable(),
+  test: ShortText.nullable(),
+  analysisStatus: z.enum(['progressing', 'stable', 'plateau', 'regression', 'deload', 'insufficient']).nullable(),
+  outcome: z.enum(['improved', 'no-change', 'worse', 'inconclusive']).nullable(),
+  decidedAt: EpochSchema.nullable(),
+})
+export type Intervention = z.infer<typeof InterventionSchema>
+
 export const TemplateSchema = z.object({
   ...meta,
   ...soft,

@@ -4,7 +4,7 @@
  */
 import { getExercise } from '../catalog/catalog'
 import type { CatalogExercise } from '../catalog/types'
-import { comparableKey, loadIncreasesDifficulty, type StandardLike } from '../lifts/comparable'
+import { comparableKey, parseComparableKey, loadIncreasesDifficulty, type StandardLike } from '../lifts/comparable'
 import { bodyMassOn, bodyTrend, type BodyTrend } from '../body/trend'
 import { dots, type DotsCategory } from '../body/dots'
 import { addDays, dayNumber, type LocalDate } from '../time/time'
@@ -88,6 +88,8 @@ export interface LiftSummary {
   forecast: Forecast | null
   targetKg: number | null
   targetBasis: 'goal' | 'supporting' | null
+  /** When the comparable series restarted because the lift standard changed (within 84 days). */
+  keyChange: { date: LocalDate; note: string } | null
 }
 
 export interface Dashboard {
@@ -218,6 +220,25 @@ export function computeDashboard(input: DashboardInput): Dashboard {
         null,
       )
 
+  // A different standard for the same competition lift used recently, then the current one.
+  const standardChange = (lift: LiftGroup, pts: SeriesPoint[]): LiftSummary['keyChange'] => {
+    const canonical = new Set(canonicalKeys(lift, input.standards))
+    const end = dayNumber(asOf)
+    let lastOther: number | null = null
+    for (const [key, ps] of series) {
+      if (canonical.has(key)) continue
+      const ex = getExercise(parseComparableKey(key).exerciseId)
+      if (!ex || ex.liftGroup !== lift || ex.category !== 'competition') continue
+      for (const p of ps) {
+        const d = dayNumber(p.localDate)
+        if (end - d <= 84 && d <= end && (lastOther === null || d > lastOther)) lastOther = d
+      }
+    }
+    if (lastOther === null) return null
+    const first = pts.find((p) => dayNumber(p.localDate) > lastOther!)
+    return first ? { date: first.localDate, note: 'lift standard changed (pause, depth, gear or straps)' } : null
+  }
+
   const benchPts = merged('bench')
   const squatPts = merged('squat')
   const deadPts = merged('deadlift')
@@ -258,6 +279,7 @@ export function computeDashboard(input: DashboardInput): Dashboard {
       forecast: target ? forecastToTarget(trend, target) : null,
       targetKg: target,
       targetBasis: own ? 'goal' : target ? 'supporting' : null,
+      keyChange: standardChange(lift, pts),
     }
   })
 

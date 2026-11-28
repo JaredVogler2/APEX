@@ -68,6 +68,9 @@ const Progress = lazy(() =>
 const LiftDetail = lazy(() =>
   import('../features/progress/LiftDetail').then((m) => ({ default: m.LiftDetail })),
 )
+const PlateauScreen = lazy(() =>
+  import('../features/progress/PlateauScreen').then((m) => ({ default: m.PlateauScreen })),
+)
 const BodyScreen = lazy(() =>
   import('../features/progress/BodyScreen').then((m) => ({ default: m.BodyScreen })),
 )
@@ -113,6 +116,8 @@ function Screen({ route }: { route: Route }): ReactNode {
       return <LiftDetail liftKey={route.key} />
     case 'body':
       return <BodyScreen />
+    case 'plateau':
+      return <PlateauScreen />
     case 'exercises':
       return <ExercisesScreen />
     case 'exercise':

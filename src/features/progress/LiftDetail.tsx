@@ -11,6 +11,8 @@ import { fromKg, type MassUnit } from '../../domain/units/mass'
 import { LineChart } from '../../ui/charts'
 import { Badge, Card, EmptyState, SectionTitle, Segmented } from '../../ui/primitives'
 import { BackButton } from '../settings/SettingsPage'
+import { usePlateau } from '../../app/usePlateau'
+import { STATUS_LABEL } from '../../domain/plateau/engine'
 
 const NAME = { bench: 'Bench press', squat: 'Squat', deadlift: 'Deadlift' } as const
 type Range = '8w' | '6m' | '1y' | 'all'
@@ -22,6 +24,7 @@ export function LiftDetail({ liftKey }: { liftKey: string }) {
   const { db } = useDb()
   const profile = useProfile()
   const dash = useDashboard()
+  const plateau = usePlateau()
   const unit: MassUnit = profile?.unitSystem ?? 'lb'
   const [range, setRange] = useState<Range>('6m')
   const lift = dash?.lifts.find((l) => l.lift === liftKey)
@@ -87,6 +90,20 @@ export function LiftDetail({ liftKey }: { liftKey: string }) {
           {lift.lift === 'deadlift' && lift.keys.length > 1 ? ' (conventional and sumo)' : ''}.
         </p>
       </header>
+
+      {(() => {
+        const rep = plateau?.reports.find((r) => r.lift === lift.lift)
+        if (!rep) return null
+        return (
+          <button type="button" onClick={() => navigate({ name: 'plateau' })} className="card mt-4 flex w-full items-center gap-3 p-3 text-left" data-testid="lift-plateau-status">
+            <span className="min-w-0 flex-1">
+              <span className="flex items-center gap-2 text-[14px] font-semibold">Plateau check <Badge tone={rep.analysis.status === 'progressing' ? 'good' : rep.analysis.status === 'regression' ? 'bad' : rep.analysis.status === 'plateau' ? 'warn' : rep.analysis.status === 'insufficient' ? 'neutral' : 'info'}>{STATUS_LABEL[rep.analysis.status]}</Badge></span>
+              <span className="block text-[13px] text-text-2">{rep.analysis.headline}</span>
+            </span>
+            <span className="shrink-0 text-text-3" aria-hidden>›</span>
+          </button>
+        )
+      })()}
 
       <div className="mt-4">
         <Segmented

@@ -3,6 +3,7 @@ export type {
   Baseline,
   BodyMetric,
   BodyComp,
+  Intervention,
   CustomExercise,
   Equipment,
   ExercisePref,

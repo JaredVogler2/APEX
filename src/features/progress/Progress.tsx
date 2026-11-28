@@ -10,6 +10,8 @@ import { BodyMap } from '../../ui/BodyMap'
 import { BarChart, Sparkline } from '../../ui/charts'
 import { Icon } from '../../ui/Icon'
 import { BodyMapPanel } from '../body/BodyMapPanel'
+import { usePlateau } from '../../app/usePlateau'
+import { STATUS_LABEL, type PlateauStatus } from '../../domain/plateau/engine'
 import { Badge, Card, EmptyState, PageHeader, SectionTitle, Skeleton } from '../../ui/primitives'
 
 const LIFT_NAME = { bench: 'Bench press', squat: 'Squat', deadlift: 'Deadlift' } as const
@@ -19,6 +21,7 @@ const fmt = (kg: number | null | undefined, unit: MassUnit, d = 0) =>
 export function Progress() {
   const profile = useProfile()
   const dash = useDashboard()
+  const plateau = usePlateau()
   const unit: MassUnit = profile?.unitSystem ?? 'lb'
   return (
     <div className="mx-auto max-w-5xl px-4 pb-10">
@@ -56,7 +59,10 @@ export function Progress() {
                   className="card flex items-center gap-3 p-4"
                 >
                   <div className="min-w-0 flex-1">
-                    <p className="font-semibold">{LIFT_NAME[l.lift]}</p>
+                    <p className="flex flex-wrap items-center gap-2 font-semibold">
+                      {LIFT_NAME[l.lift]}
+                      {plateau ? <PlateauBadge status={plateau.reports.find((r) => r.lift === l.lift)?.analysis.status} /> : null}
+                    </p>
                     <p className="num text-[13px] text-text-2">
                       {l.latestE1rm !== null
                         ? `Est. max ${fmt(l.latestE1rm, unit)} ${unit}`
@@ -87,6 +93,14 @@ export function Progress() {
                   <Icon name="chevronRight" size={18} className="shrink-0 text-text-3" />
                 </Link>
               ))}
+              <Link to={{ name: 'plateau' }} className="card flex items-center gap-3 p-4">
+                <Icon name="activity" size={22} className="text-accent-ink" />
+                <div className="min-w-0 flex-1">
+                  <p className="font-semibold">Plateau check</p>
+                  <p className="text-[13px] text-text-2">Status per lift, possible causes and one reversible change to test</p>
+                </div>
+                <Icon name="chevronRight" size={18} className="shrink-0 text-text-3" />
+              </Link>
             </div>
             <SectionTitle>Body</SectionTitle>
             <Link to={{ name: 'body' }} className="card flex items-center gap-3 p-4">
@@ -378,4 +392,10 @@ function TrainingLoad({ dash }: { dash: Dashboard }) {
       )}
     </>
   )
+}
+
+function PlateauBadge({ status }: { status: PlateauStatus | undefined }) {
+  if (!status || status === 'insufficient') return null
+  const tone = status === 'progressing' ? 'good' : status === 'regression' ? 'bad' : status === 'plateau' ? 'warn' : 'info'
+  return <Badge tone={tone}>{STATUS_LABEL[status]}</Badge>
 }

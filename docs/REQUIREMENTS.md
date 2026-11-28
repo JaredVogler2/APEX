@@ -56,8 +56,11 @@ Status legend: ✅ implemented + tested · 🟡 partial (see note) · ⏳ planne
 | S05.7 | 05 | Clinician/self restrictions honored | restriction tests; avoid-restriction e2e | ✅ |
 | S05.8 | 05 | Tempo guide and isometric timer with optional sound | `TempoGuide` (sound/vibration cues), `HoldTimer` (chime/vibration) | ✅ |
 | S05.9 | 05 | Typed exposure + constraints for optimizer/coach | `useResilience()` → `TissueExposure` map + `SafetyConstraints` | ✅ |
-| S06.1 | 06 | Synthetic histories: stagnation, noisy growth, bad session, inconsistent RIR, deload, machine change, symptoms, sparse, edits | plateau tests | ⏳ |
-| S06.2 | 06 | No unsupported diagnosis; traceable evidence; reproducible; configurable thresholds | plateau tests | ⏳ |
+| S06.1 | 06 | Synthetic histories: stagnation, noisy growth, bad session, inconsistent RIR, deload, machine change, symptoms, sparse, edits | `engine.test.ts` (13 scenarios incl. regression, lighter period, same-load reps, configurable thresholds) | ✅ |
+| S06.2 | 06 | No unsupported diagnosis; traceable evidence; reproducible; configurable thresholds | `report.test.ts` (evidence for/against/missing on every hypothesis, sticking points labelled hypotheses, deterministic context), dated session links in UI | ✅ |
+| S06.3 | 06 | Ranked conservative, reversible interventions; never progress load under symptoms/restrictions | `report.test.ts` safety cases; one active change per lift (`interventions.test.ts`) | ✅ |
+| S06.4 | 06 | UI: status, why flagged, linked sets, evidence, recommended test + review date, accept/reject | `plateau.spec.ts` (seeded stalled history: accept / stop / not now / deload, axe, 320 px) | ✅ |
+| S06.5 | 06 | Offline deterministic recommendations + typed diagnostic context for the LLM | `toDiagnosticContext` (numbers, labels, record IDs; no free text) | ✅ |
 | S07.1 | 07 | Fixtures for 20/30/50/75 min, unknown baseline, unavailable bench, missed reps, symptoms, low readiness, short sessions, progress, plateau | planner tests | ⏳ |
 | S07.2 | 07 | Time accounting, no duplicate exposure, safety precedence; offline | planner tests | ⏳ |
 | S08.1 | 08 | Real documented adapter + mock adapter tests | transport tests | ⏳ |
