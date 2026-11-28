@@ -1,0 +1,67 @@
+import { useSetting } from '../../app/db-context'
+import { SETTINGS } from '../../data/settings'
+import { Card, SectionTitle, Segmented, Toggle } from '../../ui/primitives'
+import { SettingsPage } from './SettingsPage'
+
+export function SettingsDisplay() {
+  const [theme, setTheme] = useSetting(SETTINGS.theme)
+  const [motion, setMotion] = useSetting(SETTINGS.reducedMotion)
+  const [oneHand, setOneHand] = useSetting(SETTINGS.oneHand)
+  const [sound, setSound] = useSetting(SETTINGS.timerSound)
+  const [haptics, setHaptics] = useSetting(SETTINGS.timerHaptics)
+  const vibrationSupported = typeof navigator !== 'undefined' && 'vibrate' in navigator
+  return (
+    <SettingsPage title="Display & timer">
+      <SectionTitle>Appearance</SectionTitle>
+      <Card className="space-y-4">
+        <Segmented
+          label="Theme"
+          value={theme}
+          onChange={(v) => void setTheme(v)}
+          options={[
+            { value: 'system', label: 'System' },
+            { value: 'light', label: 'Light' },
+            { value: 'dark', label: 'Dark' },
+          ]}
+        />
+        <Toggle
+          label="Reduce motion"
+          description="Turns off animations even if your device allows them."
+          checked={motion === 'reduce'}
+          onChange={(v) => void setMotion(v ? 'reduce' : 'system')}
+        />
+        <Toggle
+          label="One-hand layout"
+          description="Keeps workout controls in the lower half of the screen."
+          checked={oneHand}
+          onChange={(v) => void setOneHand(v)}
+        />
+      </Card>
+      <SectionTitle>Rest timer</SectionTitle>
+      <Card className="space-y-2">
+        <Toggle
+          label="Sound when rest ends"
+          description="Plays only while APEX is open and the device allows audio."
+          checked={sound}
+          onChange={(v) => void setSound(v)}
+        />
+        <Toggle
+          label="Vibrate when rest ends"
+          description={
+            vibrationSupported
+              ? 'Where the device supports it.'
+              : 'Not supported on this device (iPhone browsers do not allow vibration).'
+          }
+          checked={haptics && vibrationSupported}
+          disabled={!vibrationSupported}
+          onChange={(v) => void setHaptics(v)}
+        />
+        <p className="pt-1 text-[13px] text-text-2">
+          Browsers pause background tabs, so alerts may not fire while the screen is locked. The
+          timer itself is deadline-based and stays correct when you return. Rest is a guide — always
+          use your judgment.
+        </p>
+      </Card>
+    </SettingsPage>
+  )
+}

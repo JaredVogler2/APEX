@@ -1,0 +1,27 @@
+name: CI
+on:
+  push:
+    branches: ['**']
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install (npm 11, lockfile only)
+        run: npx -y npm@11.6.2 ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npm run scan:secrets
+      - run: npm audit --audit-level=high --omit=dev
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+      - run: npm run e2e

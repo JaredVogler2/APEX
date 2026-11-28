@@ -1,0 +1,203 @@
+import { useState } from 'react'
+import { useDb, useProfile } from '../../app/db-context'
+import { updateProfile } from '../../data/repositories/profile'
+import type { Profile } from '../../data/records'
+import { RepoError } from '../../data/errors'
+import { Card, Chip, Field, SectionTitle, Segmented, TextArea, Toggle } from '../../ui/primitives'
+import { useToast } from '../../ui/Toast'
+import { SettingsPage } from './SettingsPage'
+
+export function SettingsProfile() {
+  const profile = useProfile()
+  const { ctx } = useDb()
+  const toast = useToast()
+  const [note, setNote] = useState<string | null>(null)
+  if (!profile)
+    return (
+      <SettingsPage title="Profile & standards">
+        <p className="text-text-2">Finish setup first.</p>
+      </SettingsPage>
+    )
+  const save = async (patch: Partial<Profile>) => {
+    try {
+      await updateProfile(ctx(), patch)
+    } catch (e) {
+      toast({ message: e instanceof RepoError ? e.userMessage : 'Could not save.', tone: 'bad' })
+    }
+  }
+  const st = profile.liftStandards
+  return (
+    <SettingsPage
+      title="Profile & standards"
+      subtitle="No name or personal identifiers are needed."
+    >
+      <SectionTitle>Units</SectionTitle>
+      <Card>
+        <Segmented
+          label="Units"
+          value={profile.unitSystem}
+          onChange={(v) => void save({ unitSystem: v })}
+          options={[
+            { value: 'lb', label: 'Pounds (lb)' },
+            { value: 'kg', label: 'Kilograms (kg)' },
+          ]}
+        />
+        <p className="mt-2 text-[13px] text-text-2">
+          Changing units only changes display. Records keep their exact original values.
+        </p>
+      </Card>
+      <SectionTitle>Training</SectionTitle>
+      <Card className="space-y-4">
+        <fieldset>
+          <legend className="mb-2 text-[14px] font-semibold">Experience</legend>
+          <div className="flex flex-wrap gap-2">
+            {(
+              [
+                ['new', 'New'],
+                ['novice', '< 1 year'],
+                ['intermediate', '1–3 years'],
+                ['advanced', '3+ years'],
+                ['unknown', 'Not set'],
+              ] as const
+            ).map(([v, l]) => (
+              <Chip
+                key={v}
+                selected={profile.experience === v}
+                onClick={() => void save({ experience: v })}
+              >
+                {l}
+              </Chip>
+            ))}
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend className="mb-2 text-[14px] font-semibold">Days per week</legend>
+          <div className="flex flex-wrap gap-2">
+            {[2, 3, 4, 5, 6].map((d) => (
+              <Chip
+                key={d}
+                selected={profile.trainingDaysPerWeek === d}
+                onClick={() =>
+                  void save({ trainingDaysPerWeek: profile.trainingDaysPerWeek === d ? null : d })
+                }
+                className="min-w-12"
+              >
+                {d}
+              </Chip>
+            ))}
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend className="mb-2 text-[14px] font-semibold">Default session length</legend>
+          <div className="flex flex-wrap gap-2">
+            {[20, 30, 40, 50, 60, 75, 90].map((m) => (
+              <Chip
+                key={m}
+                selected={profile.sessionMinutes === m}
+                onClick={() => void save({ sessionMinutes: m })}
+              >
+                {m} min
+              </Chip>
+            ))}
+          </div>
+          <p className="mt-1.5 text-[13px] text-text-2">
+            The whole session: warm-up, setup, rest, transitions and tendon work.
+          </p>
+        </fieldset>
+      </Card>
+      <SectionTitle>Lift standards</SectionTitle>
+      <Card className="space-y-4">
+        <Field label="Bench press">
+          <Segmented
+            label="Bench standard"
+            value={st.benchPause}
+            onChange={(v) => void save({ liftStandards: { ...st, benchPause: v } })}
+            options={[
+              { value: 'paused', label: 'Paused' },
+              { value: 'touch-and-go', label: 'Touch-and-go' },
+            ]}
+          />
+        </Field>
+        <Field label="Squat depth">
+          <Segmented
+            label="Squat depth"
+            value={st.squatDepth}
+            onChange={(v) => void save({ liftStandards: { ...st, squatDepth: v } })}
+            options={[
+              { value: 'competition', label: 'Below parallel' },
+              { value: 'parallel', label: 'Parallel' },
+              { value: 'unspecified', label: 'Not tracked' },
+            ]}
+          />
+        </Field>
+        <Field label="Deadlift style">
+          <Segmented
+            label="Deadlift style"
+            value={st.deadliftStyle}
+            onChange={(v) => void save({ liftStandards: { ...st, deadliftStyle: v } })}
+            options={[
+              { value: 'conventional', label: 'Conventional' },
+              { value: 'sumo', label: 'Sumo' },
+              { value: 'either', label: 'Either' },
+            ]}
+          />
+        </Field>
+        <Field label="Supportive gear">
+          <Segmented
+            label="Gear"
+            value={st.gear}
+            onChange={(v) => void save({ liftStandards: { ...st, gear: v } })}
+            options={[
+              { value: 'raw', label: 'Raw (belt/sleeves)' },
+              { value: 'wraps', label: 'Knee wraps' },
+              { value: 'equipped', label: 'Equipped' },
+            ]}
+          />
+        </Field>
+        <Toggle
+          label="Strapped deadlifts count"
+          description="Off by default: straps are not competition-legal."
+          checked={st.deadliftStrapsAllowed}
+          onChange={(v) => void save({ liftStandards: { ...st, deadliftStrapsAllowed: v } })}
+        />
+        <p className="text-[13px] text-text-2">
+          Standards are saved on every set you log, so changing them later never relabels old lifts.
+        </p>
+      </Card>
+      <SectionTitle>Scoring (optional)</SectionTitle>
+      <Card>
+        <Segmented
+          label="DOTS coefficient set"
+          value={profile.dotsCategory ?? 'none'}
+          onChange={(v) => void save({ dotsCategory: v === 'none' ? null : v })}
+          options={[
+            { value: 'none', label: 'Off' },
+            { value: 'male', label: "Men's" },
+            { value: 'female', label: "Women's" },
+          ]}
+        />
+        <p className="mt-2 text-[13px] text-text-2">
+          DOTS compares totals across body weights using separate published coefficient sets. Only
+          used if you turn it on.
+        </p>
+      </Card>
+      <SectionTitle>Limitations (optional)</SectionTitle>
+      <Card>
+        <Field
+          label="Notes for planning"
+          hint="Kept on this device. For formal limits, add a restriction instead."
+          htmlFor="lim"
+        >
+          <TextArea
+            id="lim"
+            value={note ?? profile.limitationsNote ?? ''}
+            onChange={(e) => setNote(e.target.value)}
+            onBlur={() => {
+              if (note !== null) void save({ limitationsNote: note })
+            }}
+          />
+        </Field>
+      </Card>
+    </SettingsPage>
+  )
+}

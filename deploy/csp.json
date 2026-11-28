@@ -1,0 +1,9 @@
+{
+  "$comment": "Single source of truth for security headers. Edit, then run `npm run headers:generate` and redeploy. Every origin here can receive requests from the browser; add only gateways you operate or providers that document browser access.",
+  "connectSrc": ["https://api.anthropic.com"],
+  "loopbackConnectSrc": [],
+  "permissions": {
+    "camera": "(self)",
+    "microphone": "(self)"
+  }
+}

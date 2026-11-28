@@ -1,0 +1,53 @@
+# APEX test plan
+
+All gates run locally and in CI (`.github/workflows/ci.yml`). A test that is skipped is reported as
+skipped — never as passed. Results of actual runs are recorded in BUILD_STATUS.md.
+
+## Gates
+| Gate | Command | Scope |
+| --- | --- | --- |
+| Lint | `npm run lint` | ESLint (TypeScript, React hooks, jsx-a11y, layering rules), 0 warnings |
+| Types | `npm run typecheck` | `tsc -b` across app, service worker and node configs (strict) |
+| Unit/integration/property | `npm test` | Vitest: domain golden fixtures, fast-check properties, repositories on fake-indexeddb, transport/agent with mock adapter |
+| Build | `npm run build` | headers drift check, typecheck, production build, SW manifest |
+| Secrets | `npm run scan:secrets` | regex scan of source + `dist/` for key patterns and personal data markers |
+| Browser | `npm run e2e` | Playwright on the production preview: `mobile` (412×915, touch) and `desktop` (1280×800) Chromium |
+
+WebKit/Safari: Playwright's WebKit browser is not installed in the build container; Safari/iOS
+behaviour is documented from platform docs and must be checked on a physical iPhone before release
+(tracked in BUILD_STATUS "Manual verification outstanding"). Emulated mobile ≠ physical device.
+
+## Domain test strategy
+- **Golden fixtures**: hand-calculated values (e1RM, DOTS, plate loads, warm-up ramps, time model,
+  goal totals, Theil–Sen slopes) written in the test with the arithmetic shown.
+- **Properties** (fast-check): unit round-trip (lb↔kg), invariance of analytics to record order,
+  duplicate-insensitivity (idempotent logging), monotonicity (more reps at same load ⇒ e1RM not
+  lower), plate solutions never exceed target when rounding down, planner never exceeds budget
+  except by an explained safety overrun, safety gates dominate any goal weighting.
+- **Scenario histories** (synthetic, generated in code, clearly fake): true stagnation, noisy
+  growth, single bad session, inconsistent RIR, planned deload, machine change, acute symptoms,
+  sparse data, edited history, DST transitions, mixed units.
+
+## Data layer
+Repository transactions roll back on any validation/reference failure; idempotent `opId`; soft
+delete/undo; migrations from frozen fixtures; export → import round-trip equality; malicious import
+(oversize, wrong types, prototype-pollution keys, script strings) rejected with no partial writes;
+encrypted backup round-trip and wrong-passphrase failure; cross-tab live-query propagation.
+
+## Browser journeys (Playwright)
+1. New athlete onboarding (skip everything) → home empty states → start quick session.
+2. Onboarding with baselines → 50-minute plan preview → full session: warm-up, working, timed hold,
+   tempo set; rest timer; undo; edit; finish; review.
+3. Reload mid-session: sets and rest deadline preserved; duplicate tap logs once.
+4. Offline: after first load, go offline, reload, complete onboarding and a session.
+5. Export JSON → delete all → import preview → restore → data equal; bad file rolls back.
+6. Cross-tab: two pages, workout lock, live updates.
+7. Progress: actual vs estimated separation, table fallback, sparse states.
+8. Resilience: symptom red flag blocks affected exercise in the next plan.
+9. AI (mock/intercepted): consent preview, propose → accept applies once; reject changes nothing;
+   CORS failure shows error with no fallback request.
+10. Privacy capture: every request during journeys 1–9 is recorded; assert no request bodies or
+    query strings to the app origin, no credential string outside the provider request headers,
+    no third-party origins.
+11. Accessibility: axe scan of each main screen (light and dark), keyboard-only session logging,
+    320 px and 430 px widths without horizontal overflow.

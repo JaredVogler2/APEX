@@ -1,0 +1,236 @@
+@import 'tailwindcss';
+
+/* Dark mode follows data-theme on <html> (resolved from the theme setting). */
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-line: var(--line);
+  --color-text: var(--text);
+  --color-text-2: var(--text-2);
+  --color-text-3: var(--text-3);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-on-accent: var(--on-accent);
+  --color-good: var(--good);
+  --color-good-soft: var(--good-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-bad: var(--bad);
+  --color-bad-soft: var(--bad-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+}
+
+:root {
+  color-scheme: light;
+  --bg: #f6f6f4;
+  --surface: #ffffff;
+  --surface-2: #efefec;
+  --surface-3: #e4e4e0;
+  --line: #e0e0db;
+  --text: #111112;
+  --text-2: #4f4f55;
+  --text-3: #6b6b71;
+  --accent: #ff5c1a;
+  --accent-ink: #b93d06;
+  --accent-soft: #ffe9df;
+  --on-accent: #111112;
+  --good: #17784a;
+  --good-soft: #e1f4ea;
+  --warn: #8a5d00;
+  --warn-soft: #fdf1d6;
+  --bad: #c0262d;
+  --bad-soft: #fde4e4;
+  --info: #1d5fd1;
+  --info-soft: #e3ecfc;
+  --focus: #1d5fd1;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 4px 16px rgb(0 0 0 / 0.05);
+  --nav-h: 64px;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #0b0b0c;
+  --surface: #161618;
+  --surface-2: #1f1f22;
+  --surface-3: #2a2a2e;
+  --line: #2c2c31;
+  --text: #f4f4f2;
+  --text-2: #b4b4b9;
+  --text-3: #8e8e94;
+  --accent: #ff6b2c;
+  --accent-ink: #ff9363;
+  --accent-soft: #3a1d10;
+  --on-accent: #111112;
+  --good: #46d08f;
+  --good-soft: #0f2a1d;
+  --warn: #f5b83d;
+  --warn-soft: #2f2410;
+  --bad: #ff7070;
+  --bad-soft: #3a1416;
+  --info: #84aeff;
+  --info-soft: #14213a;
+  --focus: #84aeff;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.4);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+    --bg: #0b0b0c;
+    --surface: #161618;
+    --surface-2: #1f1f22;
+    --surface-3: #2a2a2e;
+    --line: #2c2c31;
+    --text: #f4f4f2;
+    --text-2: #b4b4b9;
+    --text-3: #8e8e94;
+    --accent: #ff6b2c;
+    --accent-ink: #ff9363;
+    --accent-soft: #3a1d10;
+    --on-accent: #111112;
+    --good: #46d08f;
+    --good-soft: #0f2a1d;
+    --warn: #f5b83d;
+    --warn-soft: #2f2410;
+    --bad: #ff7070;
+    --bad-soft: #3a1416;
+    --info: #84aeff;
+    --info-soft: #14213a;
+    --focus: #84aeff;
+    --shadow: 0 1px 2px rgb(0 0 0 / 0.4);
+  }
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.45;
+    min-height: 100dvh;
+    overscroll-behavior-y: none;
+  }
+  :focus-visible {
+    outline: 3px solid var(--focus);
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+  button,
+  [role='button'],
+  a {
+    touch-action: manipulation;
+  }
+  input,
+  select,
+  textarea {
+    font-size: 16px; /* prevents iOS zoom on focus */
+  }
+  dialog::backdrop {
+    background: rgb(0 0 0 / 0.45);
+  }
+  h1,
+  h2,
+  h3 {
+    letter-spacing: -0.015em;
+  }
+}
+
+@layer utilities {
+  .num {
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: 'tnum' 1;
+  }
+  .safe-bottom {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .safe-top {
+    padding-top: env(safe-area-inset-top);
+  }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 20px;
+    box-shadow: var(--shadow);
+  }
+  .hairline {
+    border-color: var(--line);
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+:root[data-motion='reduce'] *,
+:root[data-motion='reduce'] *::before,
+:root[data-motion='reduce'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+
+@keyframes apex-sheet-in {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+@keyframes apex-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes apex-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+.animate-sheet {
+  animation: apex-sheet-in 180ms ease-out;
+}
+.animate-fade {
+  animation: apex-fade-in 160ms ease-out;
+}
+.skeleton {
+  background: var(--surface-2);
+  border-radius: 12px;
+  animation: apex-pulse 1.4s ease-in-out infinite;
+}
