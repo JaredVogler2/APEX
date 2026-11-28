@@ -20,6 +20,7 @@ import {
   CoachThreadSchema,
   CoachMessageSchema,
   CoachMemorySchema,
+  ExperimentSchema,
   CustomExerciseSchema,
   EquipmentSchema,
   ExercisePrefSchema,
@@ -67,6 +68,7 @@ export const TABLE_SCHEMAS: Record<DataTable, z.ZodType> = {
   coachThreads: CoachThreadSchema,
   coachMessages: CoachMessageSchema,
   coachMemories: CoachMemorySchema,
+  experiments: ExperimentSchema,
 }
 
 const PRIMARY_KEY: Partial<Record<DataTable, string>> = { settings: 'key' }
@@ -297,6 +299,8 @@ export function migrateTables(
     if (!out.coachMessages) out.coachMessages = []
     if (!out.coachMemories) out.coachMemories = []
   }
+  // v6 → v7: experiments table added.
+  if (fromVersion < 7 && !out.experiments) out.experiments = []
   return out
 }
 

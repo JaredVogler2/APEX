@@ -29,6 +29,7 @@ export type IntentId =
   | 'review-conditioning'
   | 'safety-check'
   | 'compare-plans'
+  | 'evaluate-experiment'
   | 'why-plateau'
   | 'allocate-minutes'
   | 'support-lift'
@@ -217,6 +218,24 @@ export const INTENTS = {
     needs: ['training'],
     available: (env) => env.planner !== null,
   }),
+  'evaluate-experiment': intent({
+    id: 'evaluate-experiment',
+    version: 1,
+    tier: 'analyst',
+    params: z.object({}),
+    label: () => 'How are my experiments going?',
+    question: () =>
+      'Evaluate my running and recent experiments: what does each comparison show, how confident can I be, what else could explain it, and should I keep, adjust or revert each? Do not claim that a change caused a result.',
+    tools: [
+      'get_experiments',
+      'get_strength_trends',
+      'get_recovery_profile',
+      'get_program',
+      'detect_plateaus',
+    ],
+    needs: ['training'],
+    available: () => true,
+  }),
   'why-plateau': intent({
     id: 'why-plateau',
     version: 1,
@@ -392,7 +411,7 @@ export function starterIntents(env: IntentAvailability): IntentCall[] {
 }
 
 export type CoachScreen =
-  'home' | 'train' | 'plan' | 'session' | 'progress' | 'lift' | 'resilience' | 'review'
+  'home' | 'train' | 'plan' | 'session' | 'progress' | 'lift' | 'resilience' | 'review' | 'lab'
 
 export interface ScreenContext {
   lift?: 'squat' | 'bench' | 'deadlift'
@@ -472,6 +491,12 @@ export function screenIntents(screen: CoachScreen, c: ScreenContext = {}): Inten
           { id: 'review-session', params: c.sessionId ? { sessionId: c.sessionId } : {} },
           { id: 'compare-plans', params: {} },
           { id: 'compare-blocks', params: { weeks: 4 } },
+        ]
+      case 'lab':
+        return [
+          { id: 'evaluate-experiment', params: {} },
+          { id: 'compare-plans', params: {} },
+          ...(c.lift ? [{ id: 'support-lift' as const, params: { lift: c.lift } }] : []),
         ]
     }
   })()

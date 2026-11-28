@@ -80,6 +80,10 @@ const SettingsRestrictions = lazy(() => import('../features/settings/SettingsRes
 const CoachThread = lazy(() =>
   import('../features/coach/CoachThread').then((m) => ({ default: m.CoachThread })),
 )
+const LabScreen = lazy(() => import('../features/lab/LabScreen').then((m) => ({ default: m.LabScreen })))
+const SettingsLabs = lazy(() =>
+  import('../features/settings/SettingsLabs').then((m) => ({ default: m.SettingsLabs })),
+)
 const SettingsAi = lazy(() =>
   import('../features/settings/ai/SettingsAi').then((m) => ({ default: m.SettingsAi })),
 )
@@ -127,6 +131,8 @@ function Screen({ route }: { route: Route }): ReactNode {
       return <BodyScreen />
     case 'plateau':
       return <PlateauScreen />
+    case 'lab':
+      return <LabScreen />
     case 'plan':
       return <PlanScreen />
     case 'exercises':
@@ -155,6 +161,8 @@ function Screen({ route }: { route: Route }): ReactNode {
           return <SettingsRestrictions />
         case 'ai':
           return <SettingsAi />
+        case 'labs':
+          return <SettingsLabs />
         default:
           return <NotFound />
       }

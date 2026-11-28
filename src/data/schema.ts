@@ -663,6 +663,60 @@ export const CoachMemorySchema = z.object({
 })
 export type CoachMemory = z.infer<typeof CoachMemorySchema>
 
+/** An N-of-1 experiment (v7): one planned change compared on comparable sets of one lift. */
+export const ExperimentSchema = z.object({
+  ...meta,
+  ...soft,
+  templateId: z.string().max(40),
+  variable: z.enum([
+    'paused-bench',
+    'rest-duration',
+    'accessory-swap',
+    'progression-increment',
+    'tendon-distribution',
+    'plateau-change',
+  ]),
+  liftKey: z.enum(['bench', 'squat', 'deadlift']),
+  title: ShortText.min(1),
+  hypothesis: z.string().min(1).max(500),
+  change: z.string().min(1).max(300),
+  safety: z.string().max(300),
+  /** The plan change made for this experiment (rolled back on "revert"), if any. */
+  interventionId: IdSchema.nullable(),
+  evidenceIds: z.array(z.string().max(80)).max(50),
+  baselineStart: LocalDateSchema,
+  baselineEnd: LocalDateSchema,
+  startedOn: LocalDateSchema,
+  reviewOn: LocalDateSchema,
+  endedOn: LocalDateSchema.nullable(),
+  status: z.enum(['active', 'paused', 'completed', 'inconclusive', 'stopped']),
+  pauses: z
+    .array(z.object({ start: LocalDateSchema, end: LocalDateSchema.nullable() }))
+    .max(20),
+  reported: z.object({
+    sleep: z.boolean(),
+    technique: z.boolean(),
+    otherProgramming: z.boolean(),
+    note: z.string().max(300),
+  }),
+  /** Snapshot of the analysis when the athlete decided (the live analysis is recomputed). */
+  result: z
+    .object({
+      verdict: z.enum(['improved', 'no-clear-change', 'worse', 'inconclusive', 'insufficient']),
+      headline: z.string().max(300),
+      effectKg: z.number().nullable(),
+      low: z.number().nullable(),
+      high: z.number().nullable(),
+      baselineN: z.number().int().min(0),
+      followN: z.number().int().min(0),
+      computedOn: LocalDateSchema,
+    })
+    .nullable(),
+  decision: z.enum(['keep', 'modify', 'revert']).nullable(),
+  decidedAt: EpochSchema.nullable(),
+})
+export type Experiment = z.infer<typeof ExperimentSchema>
+
 export const TemplateSchema = z.object({
   ...meta,
   ...soft,

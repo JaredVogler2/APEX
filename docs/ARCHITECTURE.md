@@ -191,7 +191,7 @@ cross-tab, export/restore, accessibility (axe) and network-capture privacy proof
 | 08 AI transport | 01 | adapters, vault, consent, budgets, CSP allowlist |
 | 09 coach | 04–08 | tools, proposals, agent loop, memory, Coach UI |
 | 13 AI experience (core) | 08, 09 | Ask APEX on every major screen, proactive local suggestions, per-tier models, setup checklist |
-| 10 lab (flagged) | 06, 07, 09 | N-of-1 experiments |
+| 10 lab (flagged) | 06, 07, 09 | N-of-1 experiments (schema v7), exploratory transfer, plan comparison (ADR 0016) |
 | 11 advanced (flagged) | 03 | typed/voice parsing, QR/NFC, video annotation, wake lock, imports |
 | 12 release | all | audit, red-team, docs, final status |
 

@@ -543,6 +543,45 @@ export async function localAnswer(call: IntentCall, env: CoachEnv): Promise<Loca
           })),
       })
     }
+    case 'evaluate-experiment': {
+      const data = await read('get_experiments')
+      const rows = (data?.experiments as Row[] | undefined) ?? []
+      if (!rows.length)
+        return answer({
+          kind: 'insufficient-data',
+          headline: 'No experiments yet.',
+          summary: 'Start one in the Strength lab (Settings → Labs) to compare a single change with your baseline.',
+        })
+      const advice: Record<string, string> = {
+        improved: 'Keeping it is reasonable if it still fits your week.',
+        'no-clear-change': 'It did not move the needle either way — keep or revert based on preference and time.',
+        worse: 'Reverting is the cautious choice.',
+        inconclusive: 'Keep collecting sessions, or decide on preference — the data cannot tell yet.',
+        insufficient: 'Not enough sessions yet; review at the due date.',
+      }
+      const points: Point[] = []
+      for (const r of rows.slice(0, 4)) {
+        const c = r.comparison as Row | null
+        const d = r.decided as Row | null
+        const verdict = (c?.verdict ?? d?.verdict ?? null) as string | null
+        const headline = (c?.headline ?? d?.headline ?? 'No comparison yet.') as string
+        points.push({ type: 'observation', text: `${r.title as string} (${r.status as string}): ${headline}`, evidence: [r.ref as string] })
+        if (c && (r.status === 'active' || r.status === 'paused') && verdict)
+          points.push({ type: 'recommendation', text: `${r.title as string}: ${advice[verdict] ?? advice.inconclusive!}`, evidence: [r.ref as string] })
+      }
+      points.push({
+        type: 'uncertainty',
+        text: 'Each comparison is one athlete without a control: a change after an experiment is not proof the experiment caused it.',
+        evidence: rows.slice(0, 1).map((r) => r.ref as string),
+      })
+      const due = rows.filter((r) => r.dueForReview).length
+      return answer({
+        kind: 'evidence-report',
+        headline: due ? `${due} experiment${due === 1 ? ' is' : 's are'} ready for review.` : `${rows.length} experiment${rows.length === 1 ? '' : 's'} on record.`,
+        summary: 'Decide in the Strength lab: keep, adjust and re-test, or revert (which undoes any plan change).',
+        points,
+      })
+    }
     case 'ask':
       return answer({
         kind: 'insufficient-data',

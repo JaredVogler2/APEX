@@ -14,6 +14,7 @@ import { usePlateau } from '../../app/usePlateau'
 import { STATUS_LABEL, type PlateauStatus } from '../../domain/plateau/engine'
 import { Badge, Card, EmptyState, PageHeader, SectionTitle, Skeleton } from '../../ui/primitives'
 import { screenIntents } from '../../coach/intents'
+import { useFlag } from '../../app/useFlag'
 import { AskApex } from '../coach/AskApex'
 
 const LIFT_NAME = { bench: 'Bench press', squat: 'Squat', deadlift: 'Deadlift' } as const
@@ -24,6 +25,7 @@ export function Progress() {
   const profile = useProfile()
   const dash = useDashboard()
   const plateau = usePlateau()
+  const [lab] = useFlag('lab')
   const unit: MassUnit = profile?.unitSystem ?? 'lb'
   return (
     <div className="mx-auto max-w-5xl px-4 pb-10">
@@ -112,6 +114,16 @@ export function Progress() {
                 </div>
                 <Icon name="chevronRight" size={18} className="shrink-0 text-text-3" />
               </Link>
+              {lab ? (
+                <Link to={{ name: 'lab' }} className="card flex items-center gap-3 p-4" data-testid="lab-entry">
+                  <Icon name="flaskConical" size={22} className="text-accent-ink" />
+                  <div className="min-w-0 flex-1">
+                    <p className="font-semibold">Strength lab</p>
+                    <p className="text-[13px] text-text-2">Your experiments, exploratory exercise links and plan comparisons</p>
+                  </div>
+                  <Icon name="chevronRight" size={18} className="shrink-0 text-text-3" />
+                </Link>
+              ) : null}
             </div>
             <SectionTitle>Body</SectionTitle>
             <Link to={{ name: 'body' }} className="card flex items-center gap-3 p-4">

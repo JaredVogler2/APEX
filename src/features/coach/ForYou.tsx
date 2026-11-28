@@ -14,6 +14,8 @@ import {
   type SuggestionKind,
 } from '../../coach/suggestions'
 import { getActiveProgram } from '../../data/repositories/programs'
+import { listExperiments } from '../../data/repositories/experiments'
+import { useFlag } from '../../app/useFlag'
 import { SETTINGS } from '../../data/settings'
 import { templateById } from '../../domain/planner/templates'
 import { weekReview } from '../../domain/planner/weekly'
@@ -31,12 +33,14 @@ const KIND_ICON: Record<SuggestionKind, IconName> = {
   review: 'clipboardCheck',
   block: 'calendarDays',
   goal: 'trophy',
+  experiment: 'flaskConical',
 }
 
 const ROUTE_LABEL = {
   resilience: 'Open Resilience',
   plan: 'Open plan',
   progress: 'Open Progress',
+  lab: 'Open Strength lab',
 } as const
 
 /** Sessions the athlete already reviewed with the coach (from recent conversations). */
@@ -68,6 +72,8 @@ export function ForYou({ minutes }: { minutes: number }) {
   const resilience = useResilience()
   const now = useNow(60_000)
   const reviewed = useReviewedSessions()
+  const [labOn] = useFlag('lab')
+  const experiments = useLiveQuery(() => (labOn ? listExperiments(db) : []), [db, labOn])
   const [hidden, setHidden] = useSetting(SETTINGS.suggestionsHidden)
   const [open, setOpen] = useState(false)
   const [autoCall, setAutoCall] = useState<IntentCall | null>(null)
@@ -103,6 +109,7 @@ export function ForYou({ minutes }: { minutes: number }) {
           : null,
         reviewed,
         dismissed: hidden,
+        experiments: experiments ?? [],
       })
     : []
   const shown = showAll ? items : items.slice(0, 3)

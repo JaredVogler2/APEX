@@ -50,6 +50,7 @@ const SCREENS: CoachScreen[] = [
   'lift',
   'resilience',
   'review',
+  'lab',
 ]
 
 async function demo(consent: Consent = TRAINING): Promise<{ db: ApexDB; env: CoachEnv }> {

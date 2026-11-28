@@ -9,6 +9,7 @@ import { z } from 'zod'
 import { CATEGORY_INFO, type DataCategory } from '../ai/consent'
 import type { ToolSpec } from '../ai/types'
 import { REGION_LABEL } from '../domain/body/regions'
+import { analysisFor } from '../app/labAnalysis'
 import { muscleBalance, REGION_INFO } from '../domain/body/muscleBalance'
 import { substitutes, supportersOf } from '../domain/catalog/graph'
 import { planSession, type SessionPlan } from '../domain/planner/generate'
@@ -1036,6 +1037,73 @@ export const TOOLS = {
           label: o.exercise.name,
           link: { route: 'exercise', id: o.exercise.id },
         })),
+      }
+    },
+  }),
+
+  get_experiments: def({
+    name: 'get_experiments',
+    description:
+      'The athlete’s N-of-1 experiments (Strength lab): the change tested, windows, status and the deterministic baseline-versus-follow-up comparison (trend-adjusted effect, likely range, smallest worthwhile change, cautions). Read-only; only the athlete can keep, adjust or revert.',
+    category: 'training',
+    input: z.object({ limit: z.number().int().min(1).max(10).optional() }),
+    run({ limit }, env) {
+      const list = env.experiments.slice(0, limit ?? 6)
+      const evidence: EvidenceRecord[] = []
+      const rows = list.map((e) => {
+        const ref = `experiment:${e.id}`
+        const running = e.status === 'active' || e.status === 'paused'
+        const a = running
+          ? analysisFor(e, {
+              dashboard: env.dashboard,
+              symptoms: env.resilience.symptoms,
+              programs: env.programs,
+              formatKg: (v) => kg(env, v, 1)!,
+            })
+          : null
+        evidence.push({
+          id: ref,
+          kind: 'experiment',
+          label: `${e.title} · ${e.status}${a ? ` · ${a.verdict}` : e.result ? ` · ${e.result.verdict}` : ''}`,
+          date: e.startedOn,
+          link: { route: 'lab' },
+        })
+        return {
+          ref,
+          title: e.title,
+          lift: e.liftKey,
+          change: e.change,
+          planChanged: e.interventionId !== null,
+          status: e.status,
+          startedOn: e.startedOn,
+          reviewOn: e.reviewOn,
+          dueForReview: e.status === 'active' && dayNumber(env.asOf) >= dayNumber(e.reviewOn),
+          comparison: a
+            ? {
+                verdict: a.verdict,
+                headline: a.headline,
+                effect: a.effectKg === null ? null : kg(env, a.effectKg, 1),
+                likelyRange: a.interval
+                  ? `${kg(env, a.interval.low, 1)} to ${kg(env, a.interval.high, 1)}`
+                  : null,
+                smallestWorthwhileChange: a.swcKg === null ? null : kg(env, a.swcKg, 1),
+                sessionsBefore: a.baseline.n,
+                sessionsAfter: a.follow.n,
+                cautions: a.cautions,
+              }
+            : null,
+          decided: e.result
+            ? { verdict: e.result.verdict, headline: e.result.headline, decision: e.decision }
+            : null,
+        }
+      })
+      return {
+        title: 'Experiments',
+        data: {
+          experiments: rows,
+          note: 'Comparisons are computed on this device from comparable sets. One athlete without a control: a change after an experiment is not proof it caused it.',
+        },
+        evidence,
       }
     },
   }),

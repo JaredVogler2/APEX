@@ -6,7 +6,7 @@ import { estimateSession } from '../timing/timeModel'
 import { adaptSession } from './adapt'
 import { planSession, type PlannerInput } from './generate'
 import { topTarget } from './progression'
-import { SCHEMES, templateById } from './templates'
+import { SCHEMES, TEMPLATES, templateById } from './templates'
 import { weekReview, type ProgramSessionLike } from './weekly'
 
 const AS_OF = '2026-11-28'
@@ -185,6 +185,26 @@ describe('planner — progression, plateau changes and review weeks', () => {
     const more = planSession(base({ budgetMin: 75, interventions: [{ liftKey: 'bench', kind: 'add-backoff', exerciseId: null }] }))
     const normal = planSession(base({ budgetMin: 75 }))
     expect(more.slots[0]!.prescription.filter((x) => x.setType === 'backoff').length).toBe(normal.slots[0]!.prescription.filter((x) => x.setType === 'backoff').length + 1)
+  })
+
+  it('a variation never stacks onto days without secondary work, so tendon work is kept', () => {
+    const iv = [{ liftKey: 'bench', kind: 'variation', exerciseId: 'close-grip-bench' }]
+    for (const d of templateById('apex-3')!.days) {
+      const before = planSession(base({ dayKey: d.key }))
+      const after = planSession(base({ dayKey: d.key, interventions: iv }))
+      const hadSecondary = d.slots.some((s) => s.role === 'secondary' && s.lift === 'bench')
+      const count = (p: typeof before, role: string) => p.slots.filter((s) => s.role === role).length
+      expect(count(after, 'secondary'), d.key).toBe(count(before, 'secondary'))
+      expect(count(after, 'resilience'), d.key).toBeGreaterThanOrEqual(count(before, 'resilience'))
+      expect(after.slots.some((s) => s.exerciseId === 'close-grip-bench'), d.key).toBe(hadSecondary)
+    }
+    // A plan with no secondary bench slot anywhere gets the variation once a week, on the first bench day.
+    const t = TEMPLATES.find((x) => x.days.some((d) => d.slots.some((s) => s.lift === 'bench')) && !x.days.some((d) => d.slots.some((s) => s.role === 'secondary' && s.lift === 'bench')))
+    if (t) {
+      const benchDays = t.days.filter((d) => d.slots.some((s) => s.lift === 'bench'))
+      const withVar = benchDays.filter((d) => planSession(base({ template: t, dayKey: d.key, budgetMin: 75, interventions: iv })).slots.some((s) => s.exerciseId === 'close-grip-bench'))
+      expect(withVar.map((d) => d.key)).toEqual([benchDays[0]!.key])
+    }
   })
 
   it('review week: fewer sets, more reserve', () => {

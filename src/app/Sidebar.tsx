@@ -3,6 +3,7 @@ import { cx } from '../ui/cx'
 import { Icon, type IconName } from '../ui/Icon'
 import { Link, type Route } from './router'
 import type { Tab } from './BottomNav'
+import { useFlag } from './useFlag'
 
 const ITEMS: { tab: Tab | 'exercises' | 'history' | 'resilience'; label: string; icon: IconName; to: Route }[] = [
   { tab: 'home', label: 'Home', icon: 'house', to: { name: 'home' } },
@@ -17,18 +18,23 @@ const ITEMS: { tab: Tab | 'exercises' | 'history' | 'resilience'; label: string;
 
 /** Desktop navigation (≥ 1024 px). Mobile keeps the bottom tab bar. */
 export function Sidebar({ active, routeName }: { active: Tab | null; routeName: Route['name'] }) {
+  const [lab] = useFlag('lab')
+  const items = lab
+    ? [...ITEMS.slice(0, 5), { tab: 'lab' as const, label: 'Strength lab', icon: 'flaskConical' as const, to: { name: 'lab' } as Route }, ...ITEMS.slice(5)]
+    : ITEMS
   return (
     <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-[var(--card-border)] bg-surface/80 px-4 pb-6 pt-6 backdrop-blur lg:flex">
       <div className="px-2">
         <BrandLockup size="sm" signature />
       </div>
       <nav aria-label="Main" className="mt-8 flex flex-col gap-1">
-        {ITEMS.map((it) => {
+        {items.map((it) => {
           // Routes with their own sidebar entry win over the tab they live under on mobile.
-          const own: Partial<Record<(typeof ITEMS)[number]['tab'], readonly Route['name'][]>> = {
+          const own: Partial<Record<(typeof items)[number]['tab'], readonly Route['name'][]>> = {
             exercises: ['exercises', 'exercise'],
             history: ['history'],
             resilience: ['resilience'],
+            lab: ['lab'],
           }
           const claimed = Object.values(own).some((names) => names!.includes(routeName))
           const on = own[it.tab] ? own[it.tab]!.includes(routeName) : !claimed && it.tab === active

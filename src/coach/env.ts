@@ -6,7 +6,15 @@ import type { Consent } from '../ai/consent'
 import type { PlannerState } from '../app/usePlanner'
 import type { PlateauState } from '../app/usePlateau'
 import type { ResilienceState } from '../app/useResilience'
-import type { Equipment, Profile, Program, SessionRecord, SetLog, Slot } from '../data/records'
+import type {
+  Equipment,
+  Experiment,
+  Profile,
+  Program,
+  SessionRecord,
+  SetLog,
+  Slot,
+} from '../data/records'
 import type { Dashboard } from '../domain/analytics/dashboard'
 import type { CatalogExercise } from '../domain/catalog/types'
 import type { LocalDate } from '../domain/time/time'
@@ -43,6 +51,8 @@ export interface CoachEnv {
   plateau: PlateauState | null
   planner: PlannerState | null
   programs: Program[]
+  /** N-of-1 experiments (Strength lab); empty when the athlete has none. */
+  experiments: Experiment[]
   equipment: Equipment[]
   exercises: readonly CatalogExercise[]
   memories: CoachMemoryItem[]

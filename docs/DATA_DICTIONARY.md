@@ -178,6 +178,16 @@ lives in the separate device-level `apex-ai` database below.)
 - `coachMemories`: `kind` (`preference`/`note`), `text` (≤ 280). Only what the athlete adds.
 Audit entries for these tables never copy their text.
 
+### `experiments` (v7, Strength lab)
+`templateId`, `variable` (`paused-bench`/`rest-duration`/`accessory-swap`/`progression-increment`/
+`tendon-distribution`/`plateau-change`), `liftKey`, `title`, `hypothesis`, `change`, `safety`,
+`interventionId` (the plan change made on Start, or null), `evidenceIds`, `baselineStart`,
+`baselineEnd`, `startedOn`, `reviewOn`, `endedOn`, `status` (`active`/`paused`/`completed`/
+`inconclusive`/`stopped`), `pauses[]` ({start, end}), `reported` ({sleep, technique,
+otherProgramming, note}), `result` (snapshot at decision: verdict, headline, effect kg, interval,
+sessions before/after, computedOn), `decision` (`keep`/`modify`/`revert`), `decidedAt`. Exported
+with the athlete's data; v6 files import with an empty table. Deleting an experiment is permanent.
+
 ## AI database `apex-ai` (separate, device-level, never exported)
 Shared by the real and demo training databases; deleted by "Delete all data".
 - `config` (key `ai`): `enabled`, `provider` (`anthropic`/`openai-compatible`), `mode`

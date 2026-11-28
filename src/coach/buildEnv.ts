@@ -15,6 +15,7 @@ import { listCustomExercises } from '../data/repositories/exercises'
 import { listInterventions } from '../data/repositories/interventions'
 import { getProfile, listBaselines } from '../data/repositories/profile'
 import { listPrograms } from '../data/repositories/programs'
+import { listExperiments } from '../data/repositories/experiments'
 import { getActiveSession } from '../data/repositories/sessions'
 import { listRestrictions, listSymptoms } from '../data/repositories/symptoms'
 import type { SessionRecord, SetLog } from '../data/records'
@@ -61,17 +62,27 @@ export async function buildCoachEnv(
   setCustomExercises(custom as unknown as CatalogExercise[])
   const dashboard: Dashboard = await computeDashboardAsync(input)
   const asOf = dashboard.asOf
-  const [profile, equipment, programs, baselines, interventions, symptoms, restrictions, memories] =
-    await Promise.all([
-      getProfile(db),
-      listEquipment(db),
-      listPrograms(db),
-      listBaselines(db),
-      listInterventions(db),
-      listSymptoms(db),
-      listRestrictions(db),
-      listMemories(db),
-    ])
+  const [
+    profile,
+    equipment,
+    programs,
+    baselines,
+    interventions,
+    symptoms,
+    restrictions,
+    memories,
+    experiments,
+  ] = await Promise.all([
+    getProfile(db),
+    listEquipment(db),
+    listPrograms(db),
+    listBaselines(db),
+    listInterventions(db),
+    listSymptoms(db),
+    listRestrictions(db),
+    listMemories(db),
+    listExperiments(db),
+  ])
   const [sets70, sessions7, sets84, sessions84] = await Promise.all([
     db.sets.where('localDate').aboveOrEqual(addDays(asOf, -70)).toArray(),
     db.sessions.where('localDate').aboveOrEqual(addDays(asOf, -7)).toArray(),
@@ -120,6 +131,7 @@ export async function buildCoachEnv(
     plateau,
     planner,
     programs,
+    experiments,
     equipment,
     exercises,
     memories: memories.map((m) => ({

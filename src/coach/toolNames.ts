@@ -20,6 +20,7 @@ export const TOOL_NAMES = [
   'get_active_session',
   'get_exercise_info',
   'get_substitutes',
+  'get_experiments',
   'propose_program_change',
   'propose_workout',
   'propose_set_log',

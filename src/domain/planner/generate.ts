@@ -121,12 +121,20 @@ export function planSession(input: PlannerInput): SessionPlan {
   const active = input.interventions
   for (const iv of active) {
     if (iv.kind === 'variation' && iv.exerciseId) {
+      // A variation replaces the lift's existing secondary work. Only when the plan has no
+      // secondary slot for the lift on any day is it added — once a week, on the first day that
+      // trains the lift — so it never stacks extra volume onto every day and crowds out tendon work.
       const sec = specs.find((s) => s.role === 'secondary' && s.lift === iv.liftKey)
+      const planHasSecondary = template.days.some((d) => d.slots.some((s) => s.role === 'secondary' && s.lift === iv.liftKey))
+      const firstDay = template.days.find((d) => d.slots.some((s) => s.lift === iv.liftKey))
       if (sec) {
         sec.exerciseId = iv.exerciseId
         sec.scheme = 'volume'
-      } else if (specs.some((s) => s.lift === iv.liftKey)) specs.push({ exerciseId: iv.exerciseId, role: 'secondary', scheme: 'volume', priority: 2, lift: iv.liftKey as LiftKey })
-      notes.push(`Accepted change: ${exName(pool, iv.exerciseId)} for ${iv.liftKey}.`)
+        notes.push(`Accepted change: ${exName(pool, iv.exerciseId)} for ${iv.liftKey}.`)
+      } else if (!planHasSecondary && firstDay?.key === day.key) {
+        specs.push({ exerciseId: iv.exerciseId, role: 'secondary', scheme: 'volume', priority: 2, lift: iv.liftKey as LiftKey })
+        notes.push(`Accepted change: ${exName(pool, iv.exerciseId)} for ${iv.liftKey}.`)
+      }
     } else if (iv.kind === 'accessory' && iv.exerciseId && specs.some((s) => s.lift === iv.liftKey)) {
       specs.push({ exerciseId: iv.exerciseId, role: 'accessory', scheme: 'accessory', priority: 2 })
       notes.push(`Accepted change: ${exName(pool, iv.exerciseId)} added.`)

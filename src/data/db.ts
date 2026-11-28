@@ -31,6 +31,7 @@ import type {
   CoachThread,
   CoachMessage,
   CoachMemory,
+  Experiment,
 } from './records'
 
 export type DbMode = 'real' | 'demo'
@@ -75,7 +76,12 @@ export const SCHEMA_V6 = {
   coachMemories: 'id, updatedAt',
 } as const
 
-export const CURRENT_SCHEMA_VERSION = 6
+export const SCHEMA_V7 = {
+  ...SCHEMA_V6,
+  experiments: 'id, status, liftKey, startedOn, updatedAt',
+} as const
+
+export const CURRENT_SCHEMA_VERSION = 7
 
 /** v2 → v3 data change, shared by the IndexedDB upgrade and file import. */
 export function upgradeProfileV3<T extends Record<string, unknown>>(p: T): T & { heightCm: number | null } {
@@ -105,6 +111,7 @@ export class ApexDB extends Dexie {
   coachThreads!: EntityTable<CoachThread, 'id'>
   coachMessages!: EntityTable<CoachMessage, 'id'>
   coachMemories!: EntityTable<CoachMemory, 'id'>
+  experiments!: EntityTable<Experiment, 'id'>
 
   readonly mode: DbMode
 
@@ -126,6 +133,7 @@ export class ApexDB extends Dexie {
     this.version(4).stores(SCHEMA_V4)
     this.version(5).stores(SCHEMA_V5)
     this.version(6).stores(SCHEMA_V6)
+    this.version(7).stores(SCHEMA_V7)
   }
 }
 
@@ -153,6 +161,7 @@ export const DATA_TABLES = [
   'coachThreads',
   'coachMessages',
   'coachMemories',
+  'experiments',
 ] as const
 export type DataTable = (typeof DATA_TABLES)[number]
 

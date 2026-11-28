@@ -34,5 +34,6 @@ export type {
   CoachThread,
   CoachMessage,
   CoachMemory,
+  Experiment,
 } from './schema'
 export type { Session as SessionRecord } from './schema'

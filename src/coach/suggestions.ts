@@ -14,7 +14,7 @@ import { isoWeekKey } from '../domain/time/time'
 import type { IntentCall } from './intents'
 
 export type SuggestionKind =
-  'safety' | 'checkin' | 'plateau' | 'tendon' | 'review' | 'block' | 'goal'
+  'safety' | 'checkin' | 'plateau' | 'tendon' | 'review' | 'block' | 'goal' | 'experiment'
 
 export interface Suggestion {
   id: string
@@ -25,7 +25,7 @@ export interface Suggestion {
   /** One-tap coach action (runs only when tapped) and its button label. */
   intent: IntentCall | null
   action: string | null
-  route: 'resilience' | 'plan' | 'progress' | null
+  route: 'resilience' | 'plan' | 'progress' | 'lab' | null
   expiresAt: number
 }
 
@@ -40,6 +40,8 @@ export interface SuggestionInput {
   reviewed: ReadonlySet<string>
   /** Suggestion id → hidden until (epoch ms). */
   dismissed: Readonly<Record<string, number>>
+  /** Running experiments (only when the Strength lab is on). */
+  experiments?: readonly { id: string; title: string; status: string; reviewOn: string }[]
 }
 
 const DAY = 86_400_000
@@ -151,6 +153,21 @@ export function localSuggestions(input: SuggestionInput): Suggestion[] {
       route: null,
       expiresAt: s.endedAt + 3 * DAY,
     })
+
+  for (const e of input.experiments ?? []) {
+    if (e.status !== 'active' || e.reviewOn > input.dashboard.asOf) continue
+    out.push({
+      id: `experiment:${e.id}:${e.reviewOn}`,
+      kind: 'experiment',
+      priority: 58,
+      title: 'Experiment ready for review',
+      body: `${e.title} — see how it compares with your baseline, then keep, adjust or revert.`,
+      intent: null,
+      action: null,
+      route: 'lab',
+      expiresAt: now + 14 * DAY,
+    })
+  }
 
   if (input.review?.phase === 'review')
     out.push({

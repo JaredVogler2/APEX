@@ -51,6 +51,7 @@ export const TOOL_LABEL: Record<ToolName, string> = {
   get_active_session: 'Reading the workout in progress',
   get_exercise_info: 'Reading exercise cues',
   get_substitutes: 'Finding safe alternatives',
+  get_experiments: 'Reading your experiments',
   propose_program_change: 'Preparing a plan proposal',
   propose_workout: 'Preparing a workout proposal',
   propose_set_log: 'Preparing a set to log',
