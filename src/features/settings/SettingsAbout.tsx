@@ -1,10 +1,20 @@
 import { CATALOG_VERSION } from '../../domain/catalog/catalog'
 import { Card, SectionTitle } from '../../ui/primitives'
+import { BrandLockup, CreatorLink } from '../../ui/Brand'
+import { BRAND } from '../../brand'
 import { SettingsPage } from './SettingsPage'
 
 export function SettingsAbout() {
   return (
     <SettingsPage title="About APEX">
+      <Card className="mb-3 flex flex-col items-start gap-3">
+        <BrandLockup size="lg" signature />
+        <p className="text-[15px] text-text-2">{BRAND.tagline}</p>
+        <p className="text-[13px] text-text-3">
+          Designed and built by <CreatorLink className="font-semibold text-text-2" />. The link
+          opens only when you tap it; APEX never contacts the site on its own.
+        </p>
+      </Card>
       <Card className="space-y-1">
         <p className="text-[15px]">
           <span className="text-text-2">Version</span>{' '}

@@ -17,6 +17,7 @@ import { Banner, Chip, Field, Segmented, TextInput } from '../../ui/primitives'
 import { useToast } from '../../ui/Toast'
 import { RepoError } from '../../data/errors'
 import { seedDemo } from '../../data/demo'
+import { BrandLockup } from '../../ui/Brand'
 
 type Step = 'welcome' | 'goal' | 'about' | 'lifts' | 'equipment' | 'ready'
 const STEPS: Step[] = ['goal', 'about', 'lifts', 'equipment', 'ready']
@@ -602,24 +603,7 @@ function DemoSeeder() {
 }
 
 export function Wordmark({ small }: { small?: boolean }) {
-  return (
-    <div className={cx('flex items-center gap-2', small ? 'justify-start' : 'justify-start')}>
-      <svg width={small ? 26 : 36} height={small ? 26 : 36} viewBox="0 0 64 64" aria-hidden>
-        <rect width="64" height="64" rx="16" fill="var(--accent)" />
-        <path
-          d="M14 46 L32 16 L50 46 Z"
-          fill="none"
-          stroke="#111112"
-          strokeWidth="6"
-          strokeLinejoin="round"
-        />
-        <path d="M24 38 H40" stroke="#111112" strokeWidth="6" strokeLinecap="round" />
-      </svg>
-      <span className={cx('font-black tracking-[0.18em]', small ? 'text-lg' : 'text-2xl')}>
-        APEX
-      </span>
-    </div>
-  )
+  return <BrandLockup size={small ? 'sm' : 'lg'} signature />
 }
 
 function Feature({

@@ -16,7 +16,8 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 const VARIANT: Record<Variant, string> = {
-  primary: 'bg-accent text-on-accent hover:brightness-105 active:brightness-95 font-semibold',
+  primary:
+    'btn-primary hover:brightness-110 active:brightness-95 font-semibold shadow-[0_8px_20px_-10px_rgb(37_99_235/0.7)]',
   secondary: 'bg-surface-2 text-text hover:bg-surface-3 border border-line font-semibold',
   ghost: 'bg-transparent text-text hover:bg-surface-2 font-medium',
   quiet: 'bg-transparent text-accent-ink hover:bg-accent-soft font-semibold',
@@ -100,7 +101,7 @@ export function IconButton({
         'inline-flex shrink-0 items-center justify-center rounded-full transition-colors disabled:opacity-40',
         variant === 'ghost' && 'text-text hover:bg-surface-2',
         variant === 'secondary' && 'border border-line bg-surface-2 text-text hover:bg-surface-3',
-        variant === 'primary' && 'bg-accent text-on-accent',
+        variant === 'primary' && 'btn-primary',
         dim,
         className,
       )}

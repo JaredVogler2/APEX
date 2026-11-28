@@ -22,6 +22,16 @@ interface ToastItem extends ToastInput {
 }
 
 const ToastCtx = createContext<(t: ToastInput) => void>(() => {})
+const PlacementCtx = createContext<(p: 'top' | 'bottom') => void>(() => {})
+
+/** Screens with primary controls at the bottom (the workout runner) move toasts to the top. */
+export function useToastPlacement(placement: 'top' | 'bottom'): void {
+  const set = useContext(PlacementCtx)
+  useEffect(() => {
+    set(placement)
+    return () => set('bottom')
+  }, [placement, set])
+}
 
 export function useToast(): (t: ToastInput) => void {
   return useContext(ToastCtx)
@@ -30,6 +40,7 @@ export function useToast(): (t: ToastInput) => void {
 /** Toast host with a polite live region. One toast at a time; newer replaces older. */
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toast, setToast] = useState<ToastItem | null>(null)
+  const [placement, setPlacement] = useState<'top' | 'bottom'>('bottom')
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const seq = useRef(0)
   const show = useCallback((t: ToastInput) => {
@@ -50,11 +61,16 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const value = useMemo(() => show, [show])
   return (
     <ToastCtx.Provider value={value}>
-      {children}
+      <PlacementCtx.Provider value={setPlacement}>{children}</PlacementCtx.Provider>
       <div
         aria-live="polite"
         aria-atomic="true"
-        className="pointer-events-none fixed inset-x-0 bottom-[calc(var(--nav-h)+env(safe-area-inset-bottom)+12px)] z-50 flex justify-center px-4"
+        className={cx(
+          'pointer-events-none fixed inset-x-0 z-50 flex justify-center px-4',
+          placement === 'top'
+            ? 'top-[calc(env(safe-area-inset-top)+64px)]'
+            : 'bottom-[calc(var(--nav-h)+env(safe-area-inset-bottom)+12px)]',
+        )}
       >
         {toast ? (
           <div
@@ -74,7 +90,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             {toast.action ? (
               <button
                 type="button"
-                className="min-h-10 rounded-xl px-3 text-[15px] font-bold text-accent underline-offset-2 hover:underline"
+                className="min-h-10 rounded-xl px-3 text-[15px] font-bold text-accent-inverse underline-offset-2 hover:underline"
                 onClick={() => {
                   const a = toast.action
                   setToast(null)

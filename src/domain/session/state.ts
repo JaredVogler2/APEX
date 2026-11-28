@@ -1,0 +1,177 @@
+/**
+ * Pure session-state helpers for the runner: per-exercise progress, next set, elapsed active time
+ * (pauses excluded), remaining-time estimate and initial values for the next set.
+ */
+import type { CatalogExercise } from '../catalog/types'
+import { estimateSession, type TimedItem } from '../timing/timeModel'
+import { estimate1rm, loadForReps } from '../strength/e1rm'
+
+export interface PlannedSetLike {
+  setType: 'warmup' | 'working' | 'top' | 'backoff' | 'amrap' | 'drop' | 'timed'
+  targetReps: number | null
+  targetRepsMax: number | null
+  targetLoadKg: number | null
+  targetRir: number | null
+  targetDurationSec: number | null
+  restSec: number
+  tempo: { ecc: number; pauseBottom: number; con: number; pauseTop: number } | null
+  side: 'both' | 'left' | 'right'
+}
+
+export interface SlotLike {
+  id: string
+  exerciseId: string
+  order: number
+  status: 'pending' | 'active' | 'done' | 'skipped'
+  prescription: readonly PlannedSetLike[]
+  role: 'main' | 'secondary' | 'accessory' | 'resilience'
+}
+
+export interface LoggedSetLike {
+  id: string
+  slotId: string | null
+  exerciseId: string
+  setType: PlannedSetLike['setType']
+  side: 'both' | 'left' | 'right'
+  loadKg: number | null
+  reps: number | null
+  durationSec: number | null
+  rir: number | null
+  completed: boolean
+  completedAt: number
+}
+
+export interface SlotProgress {
+  logged: number
+  planned: number
+  /** Index into the prescription for the next set, or null when all planned sets are logged. */
+  nextIndex: number | null
+  nextPlanned: PlannedSetLike | null
+  complete: boolean
+}
+
+export function slotProgress(slot: SlotLike, sets: readonly LoggedSetLike[]): SlotProgress {
+  const logged = sets.filter((s) => s.slotId === slot.id).length
+  const planned = slot.prescription.length
+  const nextIndex = logged < planned ? logged : null
+  return {
+    logged,
+    planned,
+    nextIndex,
+    nextPlanned: nextIndex === null ? null : slot.prescription[nextIndex]!,
+    complete: planned > 0 && logged >= planned,
+  }
+}
+
+export function nextOpenSlot<T extends SlotLike>(
+  slots: readonly T[],
+  sets: readonly LoggedSetLike[],
+  afterId: string | null,
+): T | null {
+  const ordered = [...slots].sort((a, b) => a.order - b.order)
+  const open = (s: T) => s.status !== 'skipped' && !slotProgress(s, sets).complete
+  const idx = afterId ? ordered.findIndex((s) => s.id === afterId) : -1
+  return ordered.slice(idx + 1).find(open) ?? ordered.slice(0, Math.max(0, idx)).find(open) ?? null
+}
+
+export function activeElapsedSec(
+  startedAt: number,
+  pauses: readonly { start: number; end: number | null }[],
+  now: number,
+  endedAt: number | null = null,
+): number {
+  const end = endedAt ?? now
+  const paused = pauses.reduce((t, p) => t + Math.max(0, Math.min(p.end ?? end, end) - p.start), 0)
+  return Math.max(0, (end - startedAt - paused) / 1000)
+}
+
+export function isPaused(pauses: readonly { end: number | null }[]): boolean {
+  return pauses.some((p) => p.end === null)
+}
+
+/**
+ * Remaining planned time (seconds): setup for exercises not yet started, the rest of the work,
+ * and rests between remaining sets. Excludes general warm-up once the session has begun.
+ */
+export function remainingPlanSec(
+  slots: readonly SlotLike[],
+  sets: readonly LoggedSetLike[],
+  exerciseOf: (id: string) => CatalogExercise | undefined,
+): number {
+  const items: TimedItem[] = []
+  for (const slot of slots) {
+    if (slot.status === 'skipped') continue
+    const ex = exerciseOf(slot.exerciseId)
+    if (!ex) continue
+    const p = slotProgress(slot, sets)
+    const remaining = slot.prescription.slice(p.logged)
+    if (!remaining.length) continue
+    items.push({
+      setupSec: p.logged === 0 ? ex.typical.setupSec : 0,
+      secPerRep: ex.typical.secPerRep,
+      perSide: ex.laterality === 'unilateral' && remaining.every((r) => r.side === 'both'),
+      sets: remaining.map((r) => ({
+        reps: r.targetReps,
+        durationSec: r.targetDurationSec,
+        restSec: r.restSec,
+        tempo: r.tempo,
+      })),
+    })
+  }
+  if (!items.length) return 0
+  const est = estimateSession(items, { generalWarmupSec: 0, minBufferSec: 0, bufferPct: 0.05 })
+  return est.total
+}
+
+export interface DraftValues {
+  load: number | null
+  reps: number | null
+  durationSec: number | null
+  source: 'plan' | 'this-session' | 'last-time' | 'baseline' | 'none'
+}
+
+/**
+ * Initial values for the next set, in order of trust: what was just done in this exercise today,
+ * the planned target, the last comparable set, then a self-reported baseline estimate (rounded
+ * down). Never invents a load when none of these exist.
+ */
+export function initialDraft(args: {
+  planned: PlannedSetLike | null
+  lastInSession: LoggedSetLike | null
+  lastComparable: LoggedSetLike | null
+  baseline: { loadKg: number; reps: number } | null
+  toUnit: (kg: number) => number
+  roundDown: (v: number) => number
+}): DraftValues {
+  const { planned, lastInSession, lastComparable, baseline, toUnit, roundDown } = args
+  const reps = planned?.targetReps ?? lastInSession?.reps ?? lastComparable?.reps ?? null
+  const durationSec =
+    planned?.targetDurationSec ?? lastInSession?.durationSec ?? lastComparable?.durationSec ?? null
+  if (planned?.targetLoadKg != null)
+    return { load: roundDown(toUnit(planned.targetLoadKg)), reps, durationSec, source: 'plan' }
+  if (
+    lastInSession &&
+    lastInSession.loadKg !== null &&
+    lastInSession.setType === (planned?.setType ?? lastInSession.setType)
+  ) {
+    return {
+      load: toUnit(lastInSession.loadKg),
+      reps: planned?.targetReps ?? lastInSession.reps,
+      durationSec,
+      source: 'this-session',
+    }
+  }
+  if (lastComparable && lastComparable.loadKg !== null)
+    return { load: toUnit(lastComparable.loadKg), reps, durationSec, source: 'last-time' }
+  if (baseline && planned && planned.setType !== 'warmup' && planned.targetReps) {
+    const e = estimate1rm(baseline.loadKg, baseline.reps, 'epley', 12)
+    if (e)
+      return {
+        load: roundDown(toUnit(loadForReps(e, planned.targetReps, planned.targetRir ?? 2))),
+        reps,
+        durationSec,
+        source: 'baseline',
+      }
+  }
+  return { load: null, reps, durationSec, source: 'none' }
+}

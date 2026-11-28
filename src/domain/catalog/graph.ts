@@ -367,8 +367,7 @@ export function tissueOverlap(a: CatalogExercise, b: CatalogExercise): number {
 /** Movement similarity (0..1): pattern match, primary-muscle overlap and lift group. */
 export function similarity(a: CatalogExercise, b: CatalogExercise): number {
   if (a.id === b.id) return 1
-  const pattern =
-    a.pattern === b.pattern ? 1 : patternsRelated(a.pattern, b.pattern) ? 0.5 : 0
+  const pattern = a.pattern === b.pattern ? 1 : patternsRelated(a.pattern, b.pattern) ? 0.5 : 0
   const prim = jaccard(a.primary, b.primary)
   const all = jaccard([...a.primary, ...a.secondary], [...b.primary, ...b.secondary])
   const group = a.liftGroup && a.liftGroup === b.liftGroup ? 1 : 0

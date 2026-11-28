@@ -1,0 +1,1213 @@
+import { useEffect, useMemo, useState } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { useDb, useProfile } from '../../app/db-context'
+import { navigate } from '../../app/router'
+import { useNow } from '../../app/useNow'
+import { useCatalog, useEquipment, inventoryOf } from '../../app/useCatalog'
+import { RepoError } from '../../data/errors'
+import { listBaselines, standardFor } from '../../data/repositories/profile'
+import { touchExercise } from '../../data/repositories/exercises'
+import {
+  addSlot,
+  adjustRestTimer,
+  clearRestTimer,
+  deleteSet,
+  logSet,
+  pauseSession,
+  resumeSession,
+  sessionBundle,
+  setActiveSlot,
+  setSlotEquipment,
+  updateSlotPrescription,
+  type LogSetInput,
+} from '../../data/repositories/sessions'
+import type { PlannedSet, SetLog, Slot } from '../../data/records'
+import { getExercise } from '../../domain/catalog/catalog'
+import { substitutes } from '../../domain/catalog/graph'
+import type { CatalogExercise } from '../../domain/catalog/types'
+import { comparableKey, LOAD_CONVENTION_LABEL } from '../../domain/lifts/comparable'
+import { newId } from '../../domain/ids/ids'
+import { defaultPrescription, roleFor } from '../../domain/session/drafts'
+import {
+  activeElapsedSec,
+  initialDraft,
+  isPaused,
+  nextOpenSlot,
+  remainingPlanSec,
+  slotProgress,
+} from '../../domain/session/state'
+import { formatDuration, formatLocalDate } from '../../domain/time/time'
+import { formatMass, fromKg, toKg } from '../../domain/units/mass'
+import { warmupRamp } from '../../domain/warmup/warmup'
+import { Button, IconButton } from '../../ui/Button'
+import { cx } from '../../ui/cx'
+import { primeAudio } from '../../ui/feedback'
+import { Icon } from '../../ui/Icon'
+import { Badge, Banner, EmptyState, Skeleton } from '../../ui/primitives'
+import { Sheet } from '../../ui/Sheet'
+import { Stepper } from '../../ui/Stepper'
+import { useToast, useToastPlacement } from '../../ui/Toast'
+import { ExerciseBrowser } from '../exercises/ExerciseBrowser'
+import { HoldTimer } from './HoldTimer'
+import { loadingContext, toUnit, type LoadingContext } from './loading'
+import { RestPanel } from './RestPanel'
+import { SessionMenu } from './SessionMenu'
+import { SetDetailsSheet } from './SetDetailsSheet'
+import { useWorkoutLock } from './useWorkoutLock'
+
+const SET_TYPE_LABEL: Record<SetLog['setType'], string> = {
+  warmup: 'Warm-up',
+  working: 'Working',
+  top: 'Top set',
+  backoff: 'Back-off',
+  amrap: 'AMRAP',
+  drop: 'Drop set',
+  timed: 'Timed',
+}
+
+interface Draft {
+  key: string
+  opId: string
+  load: number | null
+  reps: number | null
+  hold: { sec: number | null; measured: boolean }
+  rir: number | null
+  setType: SetLog['setType']
+  side: SetLog['side']
+  assistance: number | null
+  band: string | null
+  source: string
+}
+
+export function SessionRunner({ id }: { id: string }) {
+  const { db, ctx, mode } = useDb()
+  const toast = useToast()
+  useToastPlacement('top')
+  const profile = useProfile()
+  const { exercises } = useCatalog()
+  const { equipment } = useEquipment()
+  const bundle = useLiveQuery(() => sessionBundle(db, id), [db, id])
+  const baselines = useLiveQuery(() => listBaselines(db), [db])
+  const now = useNow(500)
+  const inProgress = bundle?.session.status === 'in-progress'
+  const lock = useWorkoutLock(id, !!inProgress)
+  const [busy, setBusy] = useState(false)
+  const [sheet, setSheet] = useState<
+    null | 'add' | 'swap' | 'menu' | 'finish' | 'details' | 'set-type' | 'machine'
+  >(null)
+  const [detailsSet, setDetailsSet] = useState<SetLog | null>(null)
+  const unitPref = profile?.unitSystem ?? 'lb'
+
+  const session = bundle?.session
+  const slots = useMemo(() => bundle?.slots ?? [], [bundle])
+  const sets = useMemo(() => bundle?.sets ?? [], [bundle])
+
+  const activeSlot: Slot | null = useMemo(() => {
+    if (!session) return null
+    const current = slots.find((s) => s.id === session.activeSlotId && s.status !== 'skipped')
+    if (current && !slotProgress(current, sets).complete) return current
+    // Finished (or skipped) exercise: move on to the next unfinished one, or show completion.
+    return nextOpenSlot(slots, sets, session.activeSlotId) ?? null
+  }, [session, slots, sets])
+  const lastDoneSlot = useMemo(
+    () =>
+      [...slots]
+        .reverse()
+        .find((s) => s.status !== 'skipped' && sets.some((x) => x.slotId === s.id)) ?? null,
+    [slots, sets],
+  )
+  const ex: CatalogExercise | undefined = activeSlot
+    ? getExercise(activeSlot.exerciseId)
+    : undefined
+  void exercises
+  const progress = activeSlot ? slotProgress(activeSlot, sets) : null
+  const planned = progress?.nextPlanned ?? null
+
+  const history = useLiveQuery(
+    async () =>
+      activeSlot
+        ? (await db.sets.where('exerciseId').equals(activeSlot.exerciseId).toArray()).filter(
+            (s) => s.deletedAt === null,
+          )
+        : [],
+    [db, activeSlot?.exerciseId],
+  )
+
+  const loading: LoadingContext | null = useMemo(
+    () =>
+      ex ? loadingContext(ex, equipment ?? [], unitPref, activeSlot?.equipmentId ?? null) : null,
+    [ex, equipment, unitPref, activeSlot?.equipmentId],
+  )
+
+  const keyOf = (s: {
+    exerciseId: string
+    equipmentId: string | null
+    standard: SetLog['standard']
+  }) =>
+    ex
+      ? comparableKey(ex, {
+          exerciseId: s.exerciseId,
+          equipmentId: s.equipmentId,
+          standard: s.standard,
+        })
+      : ''
+  const currentStandard =
+    ex?.liftGroup && profile ? standardFor(ex.liftGroup, profile.liftStandards) : null
+  const currentKey = ex
+    ? keyOf({
+        exerciseId: ex.id,
+        equipmentId: activeSlot?.equipmentId ?? loading?.equipment?.id ?? null,
+        standard: currentStandard,
+      })
+    : ''
+  const lastInSession = activeSlot
+    ? ([...sets].reverse().find((s) => s.slotId === activeSlot.id) ?? null)
+    : null
+  const lastComparable = useMemo(() => {
+    if (!history || !ex) return null
+    return (
+      history
+        .filter(
+          (s) =>
+            s.sessionId !== id && s.setType !== 'warmup' && s.completed && keyOf(s) === currentKey,
+        )
+        .sort((a, b) => b.completedAt - a.completedAt)[0] ?? null
+    )
+  }, [history, ex, id, currentKey]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const baseline = useMemo(() => {
+    if (!ex?.liftGroup || !baselines) return null
+    const b =
+      baselines.find((x) => x.exerciseId === ex.id) ??
+      baselines.find((x) => x.liftGroup === ex.liftGroup)
+    return b ? { loadKg: b.loadKg, reps: b.reps } : null
+  }, [ex, baselines])
+
+  const draftKey = activeSlot
+    ? `${activeSlot.id}:${progress?.logged ?? 0}:${planned?.setType ?? 'x'}:${planned?.side ?? 'b'}`
+    : ''
+  const [draft, setDraft] = useState<Draft | null>(null)
+  useEffect(() => {
+    if (!activeSlot || !ex || !loading || draft?.key === draftKey) return
+    const init = initialDraft({
+      planned,
+      lastInSession,
+      lastComparable,
+      baseline,
+      toUnit: (kg) => toUnit(kg, loading.unit),
+      roundDown: loading.roundDown,
+    })
+    setDraft({
+      key: draftKey,
+      opId: newId(),
+      load: ex.loadConvention === 'bodyweight-plus' ? (init.load ?? 0) : init.load,
+      reps: init.reps ?? (ex.tracking === 'reps' ? ex.typical.repRange[0] : null),
+      hold: { sec: init.durationSec ?? planned?.targetDurationSec ?? null, measured: false },
+      rir: null,
+      setType:
+        planned?.setType ??
+        (ex.tracking === 'time' ? 'timed' : (lastInSession?.setType ?? 'working')),
+      side:
+        planned?.side ??
+        (ex.laterality === 'unilateral'
+          ? lastInSession?.side === 'left'
+            ? 'right'
+            : 'left'
+          : 'both'),
+      assistance:
+        ex.loadConvention === 'assistance'
+          ? lastInSession?.assistanceKg != null
+            ? toUnit(lastInSession.assistanceKg, loading.unit)
+            : lastComparable?.assistanceKg != null
+              ? toUnit(lastComparable.assistanceKg, loading.unit)
+              : null
+          : null,
+      band: lastInSession?.bandLabel ?? lastComparable?.bandLabel ?? null,
+      source: init.source,
+    })
+  }, [
+    draftKey,
+    activeSlot,
+    ex,
+    loading,
+    planned,
+    lastInSession,
+    lastComparable,
+    baseline,
+    draft?.key,
+  ])
+
+  // Auto-advance away from a finished exercise.
+  useEffect(() => {
+    if (!session || !inProgress || !activeSlot || lock.state !== 'held') return
+    if (session.activeSlotId !== activeSlot.id)
+      void setActiveSlot(ctx(), session.id, activeSlot.id).catch(() => {})
+  }, [session, inProgress, activeSlot, ctx, lock.state])
+
+  if (bundle === undefined) {
+    return (
+      <div
+        className="mx-auto max-w-xl space-y-3 px-4 pt-6"
+        role="status"
+        aria-label="Loading workout"
+      >
+        <Skeleton className="h-10 w-full" />
+        <Skeleton className="h-48 w-full" />
+      </div>
+    )
+  }
+  if (bundle === null || bundle.session.deletedAt !== null) {
+    return (
+      <div className="mx-auto max-w-xl px-4 pt-16">
+        <EmptyState
+          icon="search"
+          title="Workout not found"
+          action={<Button onClick={() => navigate({ name: 'train' })}>Back to Train</Button>}
+        />
+      </div>
+    )
+  }
+  if (!inProgress || !session) {
+    return (
+      <div className="mx-auto max-w-xl px-4 pt-16">
+        <EmptyState
+          icon="circleCheck"
+          title="This workout has ended"
+          action={
+            <Button
+              variant="primary"
+              onClick={() => navigate({ name: 'session-review', id }, { replace: true })}
+            >
+              View summary
+            </Button>
+          }
+        />
+      </div>
+    )
+  }
+
+  const paused = isPaused(session.pauses)
+  const elapsed = activeElapsedSec(session.startedAt, session.pauses, now)
+  const remaining = remainingPlanSec(slots, sets, getExercise)
+  const projected = elapsed + remaining
+  const budgetSec = session.timeBudgetMin * 60
+  const readOnly = lock.state !== 'held'
+
+  async function doLog() {
+    if (!activeSlot || !ex || !draft || !loading || !session) return
+    primeAudio()
+    const timed = draft.setType === 'timed'
+    if (!timed && (draft.reps === null || draft.reps < 0))
+      return toast({ message: 'Enter reps (0 for a missed attempt).', tone: 'warn' })
+    if (timed && !(draft.hold.sec && draft.hold.sec > 0))
+      return toast({ message: 'Time the hold or enter seconds.', tone: 'warn' })
+    const needsLoad =
+      ex.loadConvention === 'total' ||
+      ex.loadConvention === 'per-hand' ||
+      ex.loadConvention === 'stack' ||
+      ex.loadConvention === 'plate-loaded'
+    if (needsLoad && (draft.load === null || draft.load <= 0))
+      return toast({ message: 'Enter the weight.', tone: 'warn' })
+    const isLastPlanned =
+      progress !== null &&
+      progress.nextIndex !== null &&
+      progress.nextIndex === progress.planned - 1
+    const restAfter = planned?.restSec ?? ex.typical.restSec[0]
+    const input: LogSetInput = {
+      opId: draft.opId,
+      sessionId: session.id,
+      slotId: activeSlot.id,
+      exerciseId: ex.id,
+      equipmentId: activeSlot.equipmentId ?? loading.equipment?.id ?? null,
+      setType: draft.setType,
+      side: draft.side,
+      entered:
+        draft.load !== null &&
+        ex.loadConvention !== 'none' &&
+        ex.loadConvention !== 'band' &&
+        ex.loadConvention !== 'assistance'
+          ? { value: draft.load, unit: loading.unit }
+          : null,
+      assistanceEntered:
+        ex.loadConvention === 'assistance' && draft.assistance !== null
+          ? { value: draft.assistance, unit: loading.unit }
+          : null,
+      bandLabel: draft.band,
+      reps: timed ? null : draft.reps,
+      completed: timed ? true : (draft.reps ?? 0) > 0,
+      failedReps: !timed && draft.reps === 0 ? 1 : null,
+      durationSec: timed ? draft.hold.sec : null,
+      durationMeasured: timed ? draft.hold.measured : false,
+      rir: draft.rir,
+      rpe: null,
+      tempo: planned?.tempo ?? null,
+      standard: currentStandard,
+      planned: planned as PlannedSet | null,
+      restAfterSec: isLastPlanned ? Math.min(restAfter, 120) : restAfter,
+    }
+    setBusy(true)
+    try {
+      const r = await logSet(ctx(), input)
+      if (!r.duplicate) {
+        void touchExercise(ctx(), ex.id)
+        const isSingle =
+          r.set.reps === 1 && r.set.completed && !!ex.liftGroup && r.set.setType !== 'warmup'
+        toast({
+          message: isSingle
+            ? 'Single logged — open details to confirm it for your goals.'
+            : 'Set logged',
+          tone: 'good',
+          action: {
+            label: 'Undo',
+            run: async () => {
+              await deleteSet(ctx(), r.set.id)
+              toast({ message: 'Set removed.' })
+            },
+          },
+        })
+        if (isSingle) {
+          setDetailsSet(r.set)
+          setSheet('details')
+        }
+      }
+    } catch (e) {
+      toast({
+        message: e instanceof RepoError ? e.userMessage : 'Could not save the set.',
+        tone: 'bad',
+      })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const addWarmups = async () => {
+    if (!activeSlot || !ex || !loading || !draft?.load) return
+    const ramp = warmupRamp({
+      working: draft.load,
+      bar: loading.bar?.barWeight ?? null,
+      round: loading.roundDown,
+      workingReps: draft.reps ?? 5,
+      heavy: (draft.reps ?? 5) <= 3,
+    })
+    if (!ramp.length)
+      return toast({ message: 'This load is light enough to start without warm-up sets.' })
+    const warm: PlannedSet[] = ramp.map((w) => ({
+      setType: 'warmup',
+      targetReps: w.reps,
+      targetRepsMax: null,
+      targetLoadKg: toKg(w.load, loading.unit),
+      targetRir: null,
+      targetDurationSec: null,
+      restSec: w.restSec,
+      tempo: null,
+      side: 'both',
+    }))
+    try {
+      await updateSlotPrescription(ctx(), activeSlot.id, [...warm, ...activeSlot.prescription])
+    } catch (e) {
+      toast({
+        message: e instanceof RepoError ? e.userMessage : 'Could not add warm-ups.',
+        tone: 'bad',
+      })
+    }
+  }
+
+  const nextLabel = (() => {
+    if (!activeSlot || !progress) return undefined
+    if (progress.nextPlanned) {
+      const p = progress.nextPlanned
+      const load =
+        draft?.load != null && loading
+          ? formatMass(toKg(draft.load, loading.unit), loading.unit)
+          : ''
+      return `${SET_TYPE_LABEL[p.setType]} ${progress.logged + 1}/${progress.planned}${load ? ` · ${load}` : ''}${p.targetReps ? ` × ${p.targetReps}` : p.targetDurationSec ? ` · ${p.targetDurationSec}s` : ''}`
+    }
+    const n = nextOpenSlot(slots, sets, activeSlot.id)
+    return n ? getExercise(n.exerciseId)?.name : 'Finish when ready'
+  })()
+
+  const showWarmupOffer =
+    !!ex &&
+    !!activeSlot &&
+    !!draft?.load &&
+    progress?.logged === 0 &&
+    !activeSlot.prescription.some((p) => p.setType === 'warmup') &&
+    (activeSlot.role === 'main' || activeSlot.role === 'secondary') &&
+    ex.tracking === 'reps' &&
+    (ex.loadConvention === 'total' || ex.loadConvention === 'per-hand')
+
+  return (
+    <div className="mx-auto flex min-h-dvh max-w-xl flex-col">
+      {/* Header */}
+      <header className="safe-top sticky top-0 z-20 border-b border-line bg-bg/95 px-3 pb-2 pt-2 backdrop-blur">
+        <div className="flex items-center gap-2">
+          <IconButton
+            icon="chevronDown"
+            label="Minimize workout"
+            onClick={() => navigate({ name: 'train' })}
+          />
+          <div className="min-w-0 flex-1 text-center">
+            <p className="truncate text-[15px] font-semibold">
+              {session.title}
+              {mode === 'demo' ? ' · demo' : ''}
+            </p>
+            <p
+              className={cx(
+                'num text-[13px]',
+                projected > budgetSec + 60 ? 'font-semibold text-warn' : 'text-text-2',
+              )}
+            >
+              {paused ? 'Paused · ' : ''}
+              {formatDuration(elapsed)} ·{' '}
+              {remaining > 0
+                ? `~${Math.max(1, Math.round(remaining / 60))} min left`
+                : 'plan complete'}
+              {projected > budgetSec + 60
+                ? ` · ${Math.round((projected - budgetSec) / 60)} min over ${session.timeBudgetMin}`
+                : ` of ${session.timeBudgetMin}`}
+            </p>
+          </div>
+          <IconButton icon="ellipsis" label="Workout menu" onClick={() => setSheet('menu')} />
+        </div>
+        {/* Exercise strip */}
+        <nav
+          aria-label="Exercises in this workout"
+          className="no-scrollbar -mx-1 mt-2 flex gap-1.5 overflow-x-auto px-1"
+        >
+          {slots.map((s) => {
+            const p = slotProgress(s, sets)
+            const e = getExercise(s.exerciseId)
+            const active = s.id === activeSlot?.id
+            return (
+              <button
+                key={s.id}
+                type="button"
+                disabled={readOnly}
+                aria-current={active ? 'step' : undefined}
+                onClick={() => void setActiveSlot(ctx(), session.id, s.id)}
+                className={cx(
+                  'flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border px-3 text-[13px] font-semibold',
+                  active ? 'border-text bg-text text-bg' : 'border-line bg-surface text-text-2',
+                  s.status === 'skipped' && 'line-through opacity-60',
+                )}
+              >
+                {p.complete ? <Icon name="check" size={14} strokeWidth={3} /> : null}
+                <span className="max-w-[9rem] truncate">{e?.name ?? 'Exercise'}</span>
+                {p.planned ? (
+                  <span className="num opacity-70">
+                    {p.logged}/{p.planned}
+                  </span>
+                ) : null}
+              </button>
+            )
+          })}
+          <button
+            type="button"
+            disabled={readOnly}
+            onClick={() => setSheet('add')}
+            className="flex min-h-10 shrink-0 items-center gap-1 rounded-full border border-dashed border-line px-3 text-[13px] font-semibold text-text-2"
+          >
+            <Icon name="plus" size={14} /> Add
+          </button>
+        </nav>
+      </header>
+
+      {lock.state === 'elsewhere' || lock.state === 'lost' ? (
+        <div className="px-4 pt-3">
+          <Banner
+            tone="warn"
+            title={
+              lock.state === 'lost'
+                ? 'Workout opened in another tab'
+                : 'This workout is open in another tab'
+            }
+            action={
+              <Button size="sm" variant="secondary" onClick={lock.takeOver}>
+                Use this tab
+              </Button>
+            }
+          >
+            To keep your log consistent, only one tab can record sets at a time.
+          </Banner>
+        </div>
+      ) : null}
+
+      <div className="flex-1 px-4 pb-4 pt-4">
+        {paused ? (
+          <Banner
+            tone="info"
+            title="Workout paused"
+            action={
+              <Button
+                size="sm"
+                variant="primary"
+                onClick={() => void resumeSession(ctx(), session.id)}
+              >
+                Resume
+              </Button>
+            }
+          >
+            Paused time doesn't count toward your session.
+          </Banner>
+        ) : null}
+
+        {!activeSlot || !ex ? (
+          <EmptyState
+            icon={slots.length ? 'circleCheck' : 'dumbbell'}
+            title={slots.length ? 'Every planned exercise is done' : 'Add your first exercise'}
+            action={
+              <div className="flex flex-col gap-2">
+                {slots.length ? (
+                  <Button variant="primary" icon="circleCheck" onClick={() => setSheet('finish')}>
+                    Finish workout
+                  </Button>
+                ) : null}
+                <Button
+                  variant={slots.length ? 'secondary' : 'primary'}
+                  icon="plus"
+                  onClick={() => setSheet('add')}
+                  disabled={readOnly}
+                >
+                  Add exercise
+                </Button>
+                {lastDoneSlot ? (
+                  <Button
+                    variant="ghost"
+                    disabled={readOnly}
+                    onClick={async () => {
+                      const lastPlan = lastDoneSlot.prescription
+                        .filter((p) => p.setType !== 'warmup')
+                        .at(-1)
+                      const ex2 = getExercise(lastDoneSlot.exerciseId)
+                      const extra: PlannedSet = lastPlan
+                        ? {
+                            ...lastPlan,
+                            setType: lastPlan.setType === 'warmup' ? 'working' : lastPlan.setType,
+                          }
+                        : (defaultPrescription(ex2!, { sets: 1 })[0] as PlannedSet)
+                      await updateSlotPrescription(ctx(), lastDoneSlot.id, [
+                        ...lastDoneSlot.prescription,
+                        extra,
+                      ])
+                      await setActiveSlot(ctx(), session.id, lastDoneSlot.id)
+                    }}
+                  >
+                    One more set of {getExercise(lastDoneSlot.exerciseId)?.name}
+                  </Button>
+                ) : null}
+              </div>
+            }
+          >
+            {slots.length
+              ? 'Add something else, or finish to see your summary.'
+              : 'Search the library and log sets as you go.'}
+          </EmptyState>
+        ) : (
+          <ExerciseHeader
+            ex={ex}
+            slot={activeSlot}
+            progress={progress!}
+            planned={planned}
+            lastComparable={lastComparable}
+            loading={loading}
+            draftSource={draft?.source ?? 'none'}
+            onInfo={() => navigate({ name: 'exercise', id: ex.id })}
+            onSwap={() => setSheet('swap')}
+            onMachine={() => setSheet('machine')}
+            standardLabel={
+              currentStandard
+                ? Object.values(currentStandard)
+                    .filter((v) => typeof v === 'string')
+                    .join(' · ')
+                : null
+            }
+          />
+        )}
+
+        {showWarmupOffer && draft?.load && loading ? (
+          <div className="mt-3 rounded-2xl border border-line bg-surface p-3">
+            <p className="text-[14px] font-semibold">Warm-up ramp</p>
+            <p className="num text-[14px] text-text-2">
+              {warmupRamp({
+                working: draft.load,
+                bar: loading.bar?.barWeight ?? null,
+                round: loading.roundDown,
+                workingReps: draft.reps ?? 5,
+                heavy: (draft.reps ?? 5) <= 3,
+              })
+                .map((w) => `${w.load}×${w.reps}`)
+                .join(' · ') || 'Not needed at this load'}
+            </p>
+            <div className="mt-2 flex gap-2">
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => void addWarmups()}
+                disabled={readOnly}
+              >
+                Add warm-up sets
+              </Button>
+            </div>
+          </div>
+        ) : null}
+      </div>
+
+      {/* Bottom control panel (thumb zone) */}
+      {activeSlot && ex && draft && loading ? (
+        <section
+          aria-label="Log a set"
+          className="safe-bottom sticky bottom-0 z-10 space-y-3 border-t border-line bg-surface px-4 pb-4 pt-3 shadow-[0_-8px_24px_rgb(0_0_0/0.06)]"
+        >
+          {session.restTimer && !paused ? (
+            <RestPanel
+              timer={session.restTimer}
+              now={now}
+              onAdjust={(d) => void adjustRestTimer(ctx(), session.id, d)}
+              onSkip={() => void clearRestTimer(ctx(), session.id)}
+              {...(nextLabel ? { nextLabel } : {})}
+            />
+          ) : null}
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setSheet('set-type')}
+              disabled={readOnly}
+              className="flex min-h-10 items-center gap-1 rounded-full bg-surface-2 px-3 text-[13px] font-semibold"
+            >
+              {SET_TYPE_LABEL[draft.setType]} <Icon name="chevronDown" size={14} />
+            </button>
+            {ex.laterality === 'unilateral' ? (
+              <div
+                role="radiogroup"
+                aria-label="Side"
+                className="flex rounded-full bg-surface-2 p-0.5"
+              >
+                {(['left', 'right'] as const).map((side) => (
+                  <button
+                    key={side}
+                    type="button"
+                    role="radio"
+                    aria-checked={draft.side === side}
+                    onClick={() => setDraft({ ...draft, side })}
+                    className={cx(
+                      'min-h-9 rounded-full px-3 text-[13px] font-semibold',
+                      draft.side === side ? 'bg-surface shadow-sm' : 'text-text-2',
+                    )}
+                  >
+                    {side === 'left' ? 'Left' : 'Right'}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+            <span className="num text-[13px] font-semibold text-text-2">
+              {progress?.nextIndex !== null && progress
+                ? `Set ${progress.logged + 1} of ${progress.planned}`
+                : `Extra set ${progress ? progress.logged + 1 : 1}`}
+            </span>
+          </div>
+
+          {draft.setType === 'timed' ? (
+            <HoldTimer
+              target={planned?.targetDurationSec ?? ex.resilience?.holdSec ?? null}
+              value={draft.hold}
+              onChange={(hold) => setDraft({ ...draft, hold })}
+            />
+          ) : (
+            <>
+              <LoadControl ex={ex} loading={loading} draft={draft} setDraft={setDraft} />
+              <div>
+                <Stepper
+                  value={draft.reps}
+                  onChange={(v) => setDraft({ ...draft, reps: v })}
+                  step={1}
+                  min={0}
+                  max={100}
+                  label="Reps"
+                  unit={
+                    planned?.targetRepsMax
+                      ? `reps (target ${planned.targetReps}–${planned.targetRepsMax})`
+                      : 'reps'
+                  }
+                  decimals={0}
+                  testId="reps-stepper"
+                />
+              </div>
+              <div
+                className="flex items-center gap-1.5"
+                role="group"
+                aria-label="Reps in reserve (optional)"
+              >
+                <span className="w-10 shrink-0 text-[12px] font-semibold uppercase text-text-2">
+                  RIR
+                </span>
+                {[0, 1, 2, 3, 4, 5].map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    aria-pressed={draft.rir === r}
+                    aria-label={`${r}${r === 5 ? ' or more' : ''} reps in reserve`}
+                    onClick={() => setDraft({ ...draft, rir: draft.rir === r ? null : r })}
+                    className={cx(
+                      'num min-h-10 flex-1 rounded-xl text-[15px] font-semibold',
+                      draft.rir === r ? 'bg-text text-bg' : 'bg-surface-2 text-text-2',
+                    )}
+                  >
+                    {r === 5 ? '5+' : r}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+
+          <div className="flex gap-2">
+            <Button
+              variant="secondary"
+              size="xl"
+              className="shrink-0 px-4"
+              aria-label="Details for last set"
+              disabled={!lastInSession || readOnly}
+              onClick={() => {
+                if (lastInSession) {
+                  setDetailsSet(lastInSession)
+                  setSheet('details')
+                }
+              }}
+            >
+              <Icon name="notebookPen" size={22} />
+            </Button>
+            <Button
+              variant="primary"
+              size="xl"
+              block
+              loading={busy}
+              disabled={readOnly || paused}
+              onClick={() => void doLog()}
+              data-testid="log-set"
+            >
+              {draft.setType === 'timed'
+                ? 'Log hold'
+                : `Log set${progress && progress.nextIndex !== null ? ` ${progress.logged + 1}` : ''}`}
+            </Button>
+          </div>
+        </section>
+      ) : null}
+
+      <SessionMenu
+        open={sheet === 'menu' || sheet === 'finish'}
+        startView={sheet === 'finish' ? 'end' : 'main'}
+        onClose={() => setSheet(null)}
+        session={session}
+        slots={slots}
+        sets={sets}
+        activeSlot={activeSlot}
+        onPause={() => void pauseSession(ctx(), session.id)}
+        onResume={() => void resumeSession(ctx(), session.id)}
+      />
+
+      <Sheet open={sheet === 'add'} onClose={() => setSheet(null)} title="Add exercise" size="full">
+        <ExerciseBrowser
+          actionLabel="Add"
+          onSelect={async (e) => {
+            try {
+              await addSlot(
+                ctx(),
+                session.id,
+                {
+                  exerciseId: e.id,
+                  equipmentId: null,
+                  role: roleFor(e),
+                  prescription: defaultPrescription(e, { role: roleFor(e) }),
+                  supersetGroup: null,
+                },
+                { makeActive: true },
+              )
+              setSheet(null)
+            } catch (err) {
+              toast({
+                message: err instanceof RepoError ? err.userMessage : 'Could not add.',
+                tone: 'bad',
+              })
+            }
+          }}
+        />
+      </Sheet>
+
+      {activeSlot && ex ? (
+        <SwapSheet
+          open={sheet === 'swap'}
+          onClose={() => setSheet(null)}
+          ex={ex}
+          slotId={activeSlot.id}
+          equipment={equipment ?? []}
+        />
+      ) : null}
+
+      <Sheet open={sheet === 'set-type'} onClose={() => setSheet(null)} title="Set type">
+        <div className="grid grid-cols-2 gap-2 pb-2">
+          {(ex?.tracking === 'time'
+            ? (['timed'] as const)
+            : (['warmup', 'working', 'top', 'backoff', 'amrap', 'drop'] as const)
+          ).map((t) => (
+            <Button
+              key={t}
+              variant={draft?.setType === t ? 'primary' : 'secondary'}
+              onClick={() => {
+                if (draft) setDraft({ ...draft, setType: t })
+                setSheet(null)
+              }}
+            >
+              {SET_TYPE_LABEL[t]}
+            </Button>
+          ))}
+        </div>
+        <p className="pb-2 text-[13px] text-text-2">
+          AMRAP sets are capped by technique: stop when form breaks or with 1 rep left. Warm-up sets
+          never count toward records.
+        </p>
+      </Sheet>
+
+      {loading && activeSlot ? (
+        <Sheet open={sheet === 'machine'} onClose={() => setSheet(null)} title="Which equipment?">
+          <div className="space-y-2 pb-2">
+            {loading.instances.length === 0 ? (
+              <p className="text-text-2">
+                No matching equipment listed. Add machines in Settings → Equipment to track them
+                separately.
+              </p>
+            ) : null}
+            {loading.instances.map((m) => (
+              <Button
+                key={m.id}
+                block
+                variant={
+                  (activeSlot.equipmentId ?? loading.equipment?.id) === m.id
+                    ? 'primary'
+                    : 'secondary'
+                }
+                onClick={async () => {
+                  await setSlotEquipment(ctx(), activeSlot.id, m.id)
+                  setSheet(null)
+                }}
+              >
+                {m.name}
+                {m.model ? ` · ${m.model}` : ''}
+              </Button>
+            ))}
+            <p className="text-[13px] text-text-2">Loads are only compared on the same machine.</p>
+          </div>
+        </Sheet>
+      ) : null}
+
+      <SetDetailsSheet
+        open={sheet === 'details' && detailsSet !== null}
+        set={detailsSet ? (sets.find((s) => s.id === detailsSet.id) ?? detailsSet) : null}
+        unit={loading?.unit ?? unitPref}
+        onClose={() => {
+          setSheet(null)
+          setDetailsSet(null)
+        }}
+        slotId={activeSlot?.id ?? null}
+      />
+    </div>
+  )
+}
+
+function ExerciseHeader({
+  ex,
+  slot,
+  progress,
+  planned,
+  lastComparable,
+  loading,
+  draftSource,
+  onInfo,
+  onSwap,
+  onMachine,
+  standardLabel,
+}: {
+  ex: CatalogExercise
+  slot: Slot
+  progress: ReturnType<typeof slotProgress>
+  planned: PlannedSet | null
+  lastComparable: SetLog | null
+  loading: LoadingContext | null
+  draftSource: string
+  onInfo: () => void
+  onSwap: () => void
+  onMachine: () => void
+  standardLabel: string | null
+}) {
+  const unit = loading?.unit ?? 'lb'
+  const target = planned
+    ? planned.setType === 'timed'
+      ? `${planned.targetDurationSec ?? '—'} s hold${planned.side !== 'both' ? ` · ${planned.side}` : ''}`
+      : `${planned.targetLoadKg != null ? `${formatMass(planned.targetLoadKg, unit)} × ` : ''}${planned.targetReps ?? '—'}${planned.targetLoadKg != null ? '' : ' reps'}${planned.targetRepsMax ? `–${planned.targetRepsMax}` : ''}${planned.targetRir != null ? ` · RIR ${planned.targetRir}` : ''}${planned.side !== 'both' ? ` · ${planned.side}` : ''}`
+    : null
+  return (
+    <section aria-labelledby="ex-name">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Badge
+              tone={
+                slot.role === 'main' ? 'accent' : slot.role === 'resilience' ? 'info' : 'neutral'
+              }
+            >
+              {slot.role === 'main'
+                ? 'Main lift'
+                : slot.role === 'resilience'
+                  ? 'Tendon & stability'
+                  : slot.role === 'secondary'
+                    ? 'Supporting'
+                    : 'Accessory'}
+            </Badge>
+            {standardLabel ? <Badge>{standardLabel}</Badge> : null}
+          </div>
+          <h1 id="ex-name" className="mt-1.5 text-[26px] font-bold leading-tight">
+            {ex.name}
+          </h1>
+        </div>
+        <div className="flex shrink-0 gap-1">
+          <IconButton
+            icon="info"
+            label="Exercise details"
+            onClick={onInfo}
+            variant="secondary"
+            size="sm"
+          />
+          <IconButton
+            icon="arrowLeftRight"
+            label="Swap exercise"
+            onClick={onSwap}
+            variant="secondary"
+            size="sm"
+          />
+        </div>
+      </div>
+      {slot.rationale ? <p className="mt-1 text-[14px] text-text-2">{slot.rationale}</p> : null}
+      <dl className="mt-3 space-y-1.5 text-[15px]">
+        {target ? (
+          <div className="flex gap-2">
+            <dt className="w-20 shrink-0 text-text-2">Target</dt>
+            <dd className="num font-semibold">{target}</dd>
+          </div>
+        ) : (
+          <div className="flex gap-2">
+            <dt className="w-20 shrink-0 text-text-2">Target</dt>
+            <dd className="text-text-2">
+              {progress.planned ? 'Extra set — log what you do' : 'No plan — log what you do'}
+            </dd>
+          </div>
+        )}
+        <div className="flex gap-2">
+          <dt className="w-20 shrink-0 text-text-2">Last time</dt>
+          <dd className="num">
+            {lastComparable ? (
+              `${lastComparable.setType === 'timed' ? `${Math.round(lastComparable.durationSec ?? 0)} s` : `${lastComparable.loadKg !== null ? formatMass(lastComparable.loadKg, unit, { entered: lastComparable.entered }) : 'BW'} × ${lastComparable.reps}`}${lastComparable.rir != null ? ` @ RIR ${lastComparable.rir}` : ''} · ${formatLocalDate(lastComparable.localDate)}`
+            ) : (
+              <span className="text-text-2">No comparable sets yet</span>
+            )}
+          </dd>
+        </div>
+      </dl>
+      {draftSource === 'baseline' ? (
+        <p className="mt-1.5 text-[13px] text-text-2">
+          Starting weight estimated from your self-reported set (rounded down). Adjust freely.
+        </p>
+      ) : null}
+      {draftSource === 'none' && ex.loadConvention !== 'none' && ex.tracking === 'reps' ? (
+        <p className="mt-1.5 text-[13px] text-text-2">
+          No history yet — pick a weight you could lift for the target reps with 2–3 to spare.
+        </p>
+      ) : null}
+      {ex.comparability === 'equipment-instance' ? (
+        <button
+          type="button"
+          onClick={onMachine}
+          className="mt-2 flex min-h-10 items-center gap-1.5 rounded-xl bg-surface-2 px-3 text-[13px] font-semibold"
+        >
+          <Icon name="slidersHorizontal" size={15} />{' '}
+          {loading?.equipment ? loading.describe : 'Choose machine'}{' '}
+          <Icon name="chevronDown" size={14} />
+        </button>
+      ) : null}
+      {ex.loadConvention !== 'total' &&
+      ex.loadConvention !== 'stack' &&
+      ex.loadConvention !== 'plate-loaded' ? (
+        <p className="mt-1 text-[12px] text-text-3">{LOAD_CONVENTION_LABEL[ex.loadConvention]}</p>
+      ) : null}
+    </section>
+  )
+}
+
+function LoadControl({
+  ex,
+  loading,
+  draft,
+  setDraft,
+}: {
+  ex: CatalogExercise
+  loading: LoadingContext
+  draft: Draft
+  setDraft: (d: Draft) => void
+}) {
+  if (ex.loadConvention === 'none') return null
+  if (ex.loadConvention === 'band') {
+    return (
+      <div className="flex gap-1.5" role="group" aria-label="Band">
+        {['Light', 'Medium', 'Heavy', 'X-heavy'].map((b) => (
+          <button
+            key={b}
+            type="button"
+            aria-pressed={draft.band === b}
+            onClick={() => setDraft({ ...draft, band: b })}
+            className={cx(
+              'min-h-11 flex-1 rounded-xl text-[14px] font-semibold',
+              draft.band === b ? 'bg-text text-bg' : 'bg-surface-2 text-text-2',
+            )}
+          >
+            {b}
+          </button>
+        ))}
+      </div>
+    )
+  }
+  if (ex.loadConvention === 'assistance') {
+    return (
+      <Stepper
+        value={draft.assistance}
+        onChange={(v) => setDraft({ ...draft, assistance: v })}
+        step={loading.step}
+        min={0}
+        max={500}
+        label="Assistance"
+        unit={`${loading.unit} assistance · lower is harder`}
+        allowNull
+      />
+    )
+  }
+  const sol = draft.load !== null ? loading.plates(draft.load) : null
+  const other = loading.unit === 'lb' ? 'kg' : 'lb'
+  return (
+    <div>
+      <Stepper
+        value={draft.load}
+        onChange={(v) => setDraft({ ...draft, load: v })}
+        onStep={(dir) => loading.next(draft.load, dir)}
+        step={loading.step}
+        min={0}
+        max={2000}
+        label={ex.loadConvention === 'bodyweight-plus' ? 'Added weight' : 'Weight'}
+        unit={`${loading.unit}${ex.loadConvention === 'per-hand' ? ' per hand' : ex.loadConvention === 'bodyweight-plus' ? ' added' : ''}`}
+        allowNull={ex.loadConvention !== 'bodyweight-plus'}
+        testId="load-stepper"
+      />
+      <p className="num mt-1 text-center text-[13px] text-text-2" aria-live="polite">
+        {sol
+          ? (sol.perSide.length ? `${sol.perSide.join(' · ')} per side` : 'Empty bar') +
+            (sol.exact ? '' : ` · loads ${sol.total} ${loading.unit}`)
+          : null}
+        {draft.load !== null && draft.load > 0
+          ? `${sol ? ' · ' : ''}≈ ${Math.round(fromKg(toKg(draft.load, loading.unit), other) * 10) / 10} ${other}`
+          : null}
+      </p>
+    </div>
+  )
+}
+
+function SwapSheet({
+  open,
+  onClose,
+  ex,
+  slotId,
+  equipment,
+}: {
+  open: boolean
+  onClose: () => void
+  ex: CatalogExercise
+  slotId: string
+  equipment: Parameters<typeof inventoryOf>[0]
+}) {
+  const { ctx } = useDb()
+  const toast = useToast()
+  const { exercises } = useCatalog()
+  const [browse, setBrowse] = useState(false)
+  const inventory = inventoryOf(equipment)
+  const options = useMemo(
+    () =>
+      substitutes(
+        ex,
+        exercises,
+        {
+          inventory:
+            (equipment?.length ?? 0) > 0
+              ? inventory
+              : {
+                  kinds: new Set([
+                    'barbell',
+                    'plates',
+                    'rack',
+                    'bench',
+                    'dumbbells',
+                    'cable',
+                    'machine-selectorized',
+                    'machine-plate-loaded',
+                    'bodyweight-station',
+                    'band',
+                  ]),
+                },
+        },
+        8,
+      ),
+    [ex, exercises, inventory, equipment],
+  )
+  const swap = async (id: string) => {
+    try {
+      const { substituteSlot } = await import('../../data/repositories/sessions')
+      await substituteSlot(ctx(), slotId, id, 'equipment-busy')
+      toast({ message: 'Swapped. The original stays in your log as skipped.' })
+      onClose()
+      setBrowse(false)
+    } catch (e) {
+      toast({ message: e instanceof RepoError ? e.userMessage : 'Could not swap.', tone: 'bad' })
+    }
+  }
+  return (
+    <Sheet
+      open={open}
+      onClose={() => {
+        setBrowse(false)
+        onClose()
+      }}
+      title={`Swap ${ex.name}`}
+      size="tall"
+    >
+      {browse ? (
+        <ExerciseBrowser actionLabel="Use" onSelect={(e) => void swap(e.id)} />
+      ) : (
+        <div className="space-y-2 pb-2">
+          <p className="text-[14px] text-text-2">
+            Closest matches with your equipment. Loads don't carry over between exercises.
+          </p>
+          {options.map((o) => (
+            <button
+              key={o.exercise.id}
+              type="button"
+              onClick={() => void swap(o.exercise.id)}
+              className="flex w-full items-center gap-3 rounded-2xl border border-line bg-surface px-4 py-3 text-left hover:bg-surface-2"
+            >
+              <span className="min-w-0 flex-1">
+                <span className="block font-semibold">{o.exercise.name}</span>
+                <span className="block text-[13px] text-text-2">{o.reasons.join(' · ')}</span>
+              </span>
+              <Icon name="chevronRight" size={18} className="text-text-3" />
+            </button>
+          ))}
+          <Button variant="ghost" block icon="search" onClick={() => setBrowse(true)}>
+            Search all exercises
+          </Button>
+        </div>
+      )}
+    </Sheet>
+  )
+}

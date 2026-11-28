@@ -16,7 +16,7 @@ export function useApplyTheme(pref: ThemePref, motion: 'system' | 'reduce'): voi
       const t = resolveTheme(pref)
       document.documentElement.dataset['theme'] = t
       const meta = document.querySelector('meta[name="theme-color"]:not([media])')
-      if (meta) meta.setAttribute('content', t === 'dark' ? '#0b0b0c' : '#f6f6f4')
+      if (meta) meta.setAttribute('content', t === 'dark' ? '#05080d' : '#f2f5f9')
     }
     apply()
     if (pref !== 'system') return
