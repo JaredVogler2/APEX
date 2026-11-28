@@ -1,0 +1,83 @@
+/**
+ * Display groups for the Resilience view: collapses tissue tags into athlete-friendly areas and
+ * combines exposure status with symptom flags — keeping "no data", "exposure" and "symptom" distinct.
+ */
+import type { RegionId, TissueId } from '../body/regions'
+import type { TissueExposure, ExposureStatus } from './exposure'
+import type { SafetyConstraints, SafetyLevel } from './safety'
+
+export interface AreaGroup {
+  id: 'shoulder' | 'elbow' | 'wrist' | 'back' | 'hip' | 'groin' | 'knee' | 'achilles'
+  label: string
+  tissues: readonly TissueId[]
+  regions: readonly RegionId[]
+}
+
+export const AREA_GROUPS: readonly AreaGroup[] = [
+  { id: 'shoulder', label: 'Shoulders & pecs', tissues: ['rotator-cuff', 'pec-tendon', 'proximal-biceps'], regions: ['shoulder', 'chest'] },
+  { id: 'elbow', label: 'Elbows & triceps', tissues: ['distal-triceps', 'distal-biceps', 'elbow-flexor-origin', 'elbow-extensor-origin'], regions: ['elbow'] },
+  { id: 'wrist', label: 'Wrists & grip', tissues: ['wrist-finger-flexors'], regions: ['wrist-hand'] },
+  { id: 'back', label: 'Lower back', tissues: ['lumbar-spine'], regions: ['lower-back'] },
+  { id: 'hip', label: 'Hips & hamstrings', tissues: ['proximal-hamstring', 'gluteal-tendons', 'hip-flexors'], regions: ['hip', 'glute', 'hamstring'] },
+  { id: 'groin', label: 'Groin (adductors)', tissues: ['adductor-tendons'], regions: ['groin'] },
+  { id: 'knee', label: 'Knees (patellar/quad)', tissues: ['patellar-tendon', 'quadriceps-tendon'], regions: ['knee', 'thigh-front'] },
+  { id: 'achilles', label: 'Achilles & calves', tissues: ['achilles-tendon'], regions: ['achilles-ankle', 'calf'] },
+]
+
+export type AreaStatus = { kind: 'symptom'; level: Exclude<SafetyLevel, 'none'> } | { kind: 'exposure'; status: ExposureStatus }
+
+export interface AreaSummary {
+  group: AreaGroup
+  status: AreaStatus
+  /** Rolling last 7 days. */
+  unitsLast7: number
+  baselineUnits: number | null
+  targetedLast7: number
+  lastExerciseId: string | null
+  daysSince: number | null
+}
+
+const EXPOSURE_ORDER: Record<ExposureStatus, number> = { spike: 5, gap: 4, below: 3, building: 2, 'in-range': 1, 'no-data': 0 }
+const SAFETY_ORDER: Record<SafetyLevel, number> = { urgent: 4, stop: 3, caution: 2, monitor: 1, none: 0 }
+
+export function summarizeAreas(exposure: ReadonlyMap<TissueId, TissueExposure>, constraints: SafetyConstraints): AreaSummary[] {
+  return AREA_GROUPS.map((group) => {
+    const members = group.tissues.map((t) => exposure.get(t)).filter((x): x is TissueExposure => !!x)
+    const symptom = constraints.regions.filter((r) => group.regions.includes(r.region)).reduce<SafetyLevel>((m, r) => (SAFETY_ORDER[r.level] > SAFETY_ORDER[m] ? r.level : m), 'none')
+    const exp = members.length ? members.reduce<ExposureStatus>((m, e) => (EXPOSURE_ORDER[e.status] > EXPOSURE_ORDER[m] ? e.status : m), 'no-data') : 'no-data'
+    const last = members.filter((m) => m.last).sort((a, b) => (a.daysSince ?? 1e9) - (b.daysSince ?? 1e9))[0]
+    const baseline = members.reduce<number | null>((t, m) => (m.baselineUnits === null ? t : (t ?? 0) + m.baselineUnits), null)
+    return {
+      group,
+      status: symptom !== 'none' ? { kind: 'symptom', level: symptom } : { kind: 'exposure', status: exp },
+      unitsLast7: members.reduce((t, m) => t + m.recent7Units, 0),
+      baselineUnits: baseline,
+      targetedLast7: members.reduce((t, m) => t + m.recent7TargetedUnits, 0),
+      lastExerciseId: last?.last?.exerciseId ?? null,
+      daysSince: last?.daysSince ?? null,
+    }
+  })
+}
+
+export function areaStatusLabel(s: AreaStatus): { text: string; tone: 'good' | 'info' | 'warn' | 'bad' | 'neutral' } {
+  if (s.kind === 'symptom') {
+    if (s.level === 'urgent') return { text: 'Get care', tone: 'bad' }
+    if (s.level === 'stop') return { text: 'Paused', tone: 'bad' }
+    if (s.level === 'caution') return { text: 'Hold loads', tone: 'warn' }
+    return { text: 'Monitor', tone: 'info' }
+  }
+  switch (s.status) {
+    case 'in-range':
+      return { text: 'In usual range', tone: 'good' }
+    case 'building':
+      return { text: 'Building', tone: 'info' }
+    case 'spike':
+      return { text: 'Sharp increase', tone: 'warn' }
+    case 'below':
+      return { text: 'Lower than usual', tone: 'neutral' }
+    case 'gap':
+      return { text: 'Gap 2+ weeks', tone: 'neutral' }
+    default:
+      return { text: 'No recent data', tone: 'neutral' }
+  }
+}

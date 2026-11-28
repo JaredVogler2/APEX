@@ -64,6 +64,8 @@ export function SetDetailsSheet({
   const [load, setLoad] = useState<number | null>(null)
   const [sticking, setSticking] = useState<Sticking | null>(null)
   const [technique, setTechnique] = useState('')
+  const [angle, setAngle] = useState<number | null>(null)
+  const [rom, setRom] = useState('')
   const [painOn, setPainOn] = useState(false)
   const [pain, setPain] = useState<number | null>(null)
   const [region, setRegion] = useState<RegionId | ''>('')
@@ -80,6 +82,8 @@ export function SetDetailsSheet({
     setLoad(set.entered?.value ?? null)
     setSticking(set.stickingPoint)
     setTechnique(set.techniqueNote ?? '')
+    setAngle(set.isometricAngle)
+    setRom(set.romNote ?? '')
     setPainOn(set.painScore !== null)
     setPain(set.painScore)
     setRegion(set.painRegion ?? '')
@@ -100,6 +104,8 @@ export function SetDetailsSheet({
       rpe: effort === 'rpe' ? rpe : null,
       stickingPoint: sticking,
       techniqueNote: technique.trim() || null,
+      isometricAngle: angle,
+      romNote: rom.trim() || null,
       painScore: painOn ? pain : null,
       painRegion: painOn && region ? region : null,
       note: note.trim() || null,
@@ -309,6 +315,19 @@ export function SetDetailsSheet({
             placeholder="e.g. Elbows flared on rep 4"
           />
         </Field>
+        <details className="rounded-2xl border border-line p-3" open={angle !== null || rom !== ''}>
+          <summary className="min-h-8 cursor-pointer text-[14px] font-semibold">Joint angle / range of motion (optional)</summary>
+          <div className="mt-3 space-y-3">
+            {set.setType === 'timed' ? (
+              <Field label="Joint angle held (degrees)">
+                <Stepper value={angle} onChange={setAngle} step={5} min={0} max={180} label="Joint angle in degrees" decimals={0} size="md" allowNull />
+              </Field>
+            ) : null}
+            <Field label="Range of motion" htmlFor="sd-rom">
+              <TextInput id="sd-rom" value={rom} onChange={(e) => setRom(e.target.value)} maxLength={200} placeholder="e.g. Pain-free to parallel" />
+            </Field>
+          </div>
+        </details>
         <div className="rounded-2xl border border-line p-3">
           <label className="flex items-center gap-3">
             <input

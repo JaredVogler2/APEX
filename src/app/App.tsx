@@ -71,6 +71,8 @@ const LiftDetail = lazy(() =>
 const BodyScreen = lazy(() =>
   import('../features/progress/BodyScreen').then((m) => ({ default: m.BodyScreen })),
 )
+const ResilienceScreen = lazy(() => import('../features/resilience/ResilienceScreen').then((m) => ({ default: m.ResilienceScreen })))
+const SettingsRestrictions = lazy(() => import('../features/settings/SettingsRestrictions').then((m) => ({ default: m.SettingsRestrictions })))
 const CoachScreen = lazy(() =>
   import('../features/coach/CoachScreen').then((m) => ({ default: m.CoachScreen })),
 )
@@ -105,6 +107,8 @@ function Screen({ route }: { route: Route }): ReactNode {
       return <Progress />
     case 'coach':
       return <CoachScreen />
+    case 'resilience':
+      return <ResilienceScreen />
     case 'lift':
       return <LiftDetail liftKey={route.key} />
     case 'body':
@@ -131,6 +135,8 @@ function Screen({ route }: { route: Route }): ReactNode {
           return <SettingsPrivacy />
         case 'equipment':
           return <SettingsEquipment />
+        case 'restrictions':
+          return <SettingsRestrictions />
         default:
           return <NotFound />
       }

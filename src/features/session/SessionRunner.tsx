@@ -32,12 +32,13 @@ import {
   activeElapsedSec,
   initialDraft,
   isPaused,
+  lastComparableSet,
   nextOpenSlot,
   remainingPlanSec,
   slotProgress,
 } from '../../domain/session/state'
 import { formatDuration, formatLocalDate } from '../../domain/time/time'
-import { formatMass, fromKg, toKg } from '../../domain/units/mass'
+import { formatMass, fromKg, toKg, type MassUnit } from '../../domain/units/mass'
 import { warmupRamp } from '../../domain/warmup/warmup'
 import { Button, IconButton } from '../../ui/Button'
 import { cx } from '../../ui/cx'
@@ -54,6 +55,9 @@ import { RestPanel } from './RestPanel'
 import { SessionMenu } from './SessionMenu'
 import { SetDetailsSheet } from './SetDetailsSheet'
 import { useWorkoutLock } from './useWorkoutLock'
+import { ResilienceExtras } from './ResilienceExtras'
+import { useResilience } from '../../app/useResilience'
+import { checkExercise, type SafetyConstraints } from '../../domain/resilience/safety'
 
 const SET_TYPE_LABEL: Record<SetLog['setType'], string> = {
   warmup: 'Warm-up',
@@ -89,6 +93,7 @@ export function SessionRunner({ id }: { id: string }) {
   const bundle = useLiveQuery(() => sessionBundle(db, id), [db, id])
   const baselines = useLiveQuery(() => listBaselines(db), [db])
   const now = useNow(500)
+  const resilience = useResilience()
   const inProgress = bundle?.session.status === 'in-progress'
   const lock = useWorkoutLock(id, !!inProgress)
   const [busy, setBusy] = useState(false)
@@ -123,15 +128,22 @@ export function SessionRunner({ id }: { id: string }) {
   const progress = activeSlot ? slotProgress(activeSlot, sets) : null
   const planned = progress?.nextPlanned ?? null
 
-  const history = useLiveQuery(
+  // Tagged with its exercise: useLiveQuery keeps the previous result while a new query runs, and
+  // a stale history must never seed the next exercise's draft.
+  const historyResult = useLiveQuery(
     async () =>
       activeSlot
-        ? (await db.sets.where('exerciseId').equals(activeSlot.exerciseId).toArray()).filter(
-            (s) => s.deletedAt === null,
-          )
-        : [],
+        ? {
+            exerciseId: activeSlot.exerciseId,
+            sets: (await db.sets.where('exerciseId').equals(activeSlot.exerciseId).toArray()).filter(
+              (s) => s.deletedAt === null,
+            ),
+          }
+        : null,
     [db, activeSlot?.exerciseId],
   )
+  const historyReady = !!activeSlot && historyResult?.exerciseId === activeSlot.exerciseId
+  const history = historyReady ? historyResult!.sets : undefined
 
   const loading: LoadingContext | null = useMemo(
     () =>
@@ -163,17 +175,10 @@ export function SessionRunner({ id }: { id: string }) {
   const lastInSession = activeSlot
     ? ([...sets].reverse().find((s) => s.slotId === activeSlot.id) ?? null)
     : null
-  const lastComparable = useMemo(() => {
-    if (!history || !ex) return null
-    return (
-      history
-        .filter(
-          (s) =>
-            s.sessionId !== id && s.setType !== 'warmup' && s.completed && keyOf(s) === currentKey,
-        )
-        .sort((a, b) => b.completedAt - a.completedAt)[0] ?? null
-    )
-  }, [history, ex, id, currentKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  const lastComparable = useMemo(
+    () => (history && ex ? lastComparableSet(history, ex, currentKey, id) : null),
+    [history, ex, id, currentKey],
+  )
 
   const baseline = useMemo(() => {
     if (!ex?.liftGroup || !baselines) return null
@@ -188,7 +193,7 @@ export function SessionRunner({ id }: { id: string }) {
     : ''
   const [draft, setDraft] = useState<Draft | null>(null)
   useEffect(() => {
-    if (!activeSlot || !ex || !loading || draft?.key === draftKey) return
+    if (!activeSlot || !ex || !loading || !historyReady || draft?.key === draftKey) return
     const init = initialDraft({
       planned,
       lastInSession,
@@ -234,6 +239,7 @@ export function SessionRunner({ id }: { id: string }) {
     lastInSession,
     lastComparable,
     baseline,
+    historyReady,
     draft?.key,
   ])
 
@@ -624,6 +630,9 @@ export function SessionRunner({ id }: { id: string }) {
           />
         )}
 
+        {ex && resilience ? <SafetyNotice ex={ex} constraints={resilience.constraints} onSwap={() => setSheet('swap')} /> : null}
+        {ex && activeSlot ? <ResilienceExtras key={activeSlot.id} ex={ex} tempo={planned?.tempo ?? ex.resilience?.tempo ?? null} reps={planned?.targetReps ?? null} sessionId={session.id} /> : null}
+
         {showWarmupOffer && draft?.load && loading ? (
           <div className="mt-3 rounded-2xl border border-line bg-surface p-3">
             <p className="text-[14px] font-semibold">Warm-up ramp</p>
@@ -839,6 +848,7 @@ export function SessionRunner({ id }: { id: string }) {
           ex={ex}
           slotId={activeSlot.id}
           equipment={equipment ?? []}
+          constraints={resilience?.constraints ?? null}
         />
       ) : null}
 
@@ -938,11 +948,7 @@ function ExerciseHeader({
   standardLabel: string | null
 }) {
   const unit = loading?.unit ?? 'lb'
-  const target = planned
-    ? planned.setType === 'timed'
-      ? `${planned.targetDurationSec ?? '—'} s hold${planned.side !== 'both' ? ` · ${planned.side}` : ''}`
-      : `${planned.targetLoadKg != null ? `${formatMass(planned.targetLoadKg, unit)} × ` : ''}${planned.targetReps ?? '—'}${planned.targetLoadKg != null ? '' : ' reps'}${planned.targetRepsMax ? `–${planned.targetRepsMax}` : ''}${planned.targetRir != null ? ` · RIR ${planned.targetRir}` : ''}${planned.side !== 'both' ? ` · ${planned.side}` : ''}`
-    : null
+  const target = planned ? targetLabel(planned, unit) : null
   return (
     <section aria-labelledby="ex-name">
       <div className="flex items-start justify-between gap-2">
@@ -1115,56 +1121,77 @@ function LoadControl({
   )
 }
 
+const rank = (c: ReturnType<typeof checkExercise> | null) => (c === null || c.mode === 'ok' ? 0 : c.mode === 'hold' ? 1 : 2)
+
 function SwapSheet({
   open,
   onClose,
   ex,
   slotId,
   equipment,
+  constraints,
 }: {
   open: boolean
   onClose: () => void
   ex: CatalogExercise
   slotId: string
   equipment: Parameters<typeof inventoryOf>[0]
+  constraints: SafetyConstraints | null
 }) {
   const { ctx } = useDb()
   const toast = useToast()
   const { exercises } = useCatalog()
   const [browse, setBrowse] = useState(false)
   const inventory = inventoryOf(equipment)
-  const options = useMemo(
-    () =>
-      substitutes(
-        ex,
-        exercises,
-        {
-          inventory:
-            (equipment?.length ?? 0) > 0
-              ? inventory
-              : {
-                  kinds: new Set([
-                    'barbell',
-                    'plates',
-                    'rack',
-                    'bench',
-                    'dumbbells',
-                    'cable',
-                    'machine-selectorized',
-                    'machine-plate-loaded',
-                    'bodyweight-station',
-                    'band',
-                  ]),
-                },
-        },
-        8,
-      ),
-    [ex, exercises, inventory, equipment],
-  )
+  const currentBlocked = constraints ? checkExercise(ex, constraints).mode === 'blocked' : false
+  const { options, affected } = useMemo(() => {
+    const inv =
+      (equipment?.length ?? 0) > 0
+        ? inventory
+        : {
+            kinds: new Set([
+              'barbell',
+              'plates',
+              'rack',
+              'bench',
+              'dumbbells',
+              'cable',
+              'machine-selectorized',
+              'machine-plate-loaded',
+              'bodyweight-station',
+              'band',
+            ] as const),
+          }
+    if (!constraints) return { options: substitutes(ex, exercises, { inventory: inv }, 8).map((o) => ({ ...o, check: null })), affected: [] }
+    // Safety first: search the whole catalog for allowed matches, then show held ones after allowed.
+    const safe = substitutes(ex, exercises, { inventory: inv, blockedTissues: constraints.tissueLimits }, 40)
+      .map((o) => ({ ...o, check: checkExercise(o.exercise, constraints) }))
+      .filter((o) => o.check.mode !== 'blocked')
+      .map((o, i) => ({ ...o, i }))
+      .sort((a, b) => rank(a.check) - rank(b.check) || a.i - b.i)
+      .slice(0, 8)
+    const blocked = currentBlocked
+      ? substitutes(ex, exercises, { inventory: inv }, 4)
+          .map((o) => ({ ...o, check: checkExercise(o.exercise, constraints) }))
+          .filter((o) => o.check.mode === 'blocked')
+          .slice(0, 3)
+      : []
+    return { options: safe, affected: blocked }
+  }, [ex, exercises, inventory, equipment, constraints, currentBlocked])
+  const skip = async () => {
+    try {
+      const { skipSlot } = await import('../../data/repositories/sessions')
+      await skipSlot(ctx(), slotId, 'pain')
+      toast({ message: 'Skipped for today.' })
+      onClose()
+    } catch (e) {
+      toast({ message: e instanceof RepoError ? e.userMessage : 'Could not skip.', tone: 'bad' })
+    }
+  }
   const swap = async (id: string) => {
     try {
       const { substituteSlot } = await import('../../data/repositories/sessions')
-      await substituteSlot(ctx(), slotId, id, 'equipment-busy')
+      await substituteSlot(ctx(), slotId, id, currentBlocked ? 'pain' : 'equipment-busy')
       toast({ message: 'Swapped. The original stays in your log as skipped.' })
       onClose()
       setBrowse(false)
@@ -1187,8 +1214,15 @@ function SwapSheet({
       ) : (
         <div className="space-y-2 pb-2">
           <p className="text-[14px] text-text-2">
-            Closest matches with your equipment. Loads don't carry over between exercises.
+            {constraints && constraints.tissueLimits.size > 0
+              ? 'Closest matches that avoid the areas you flagged, with your equipment. Loads don\u2019t carry over between exercises.'
+              : 'Closest matches with your equipment. Loads don\u2019t carry over between exercises.'}
           </p>
+          {currentBlocked && options.length === 0 ? (
+            <Banner tone="warn" title="No close match avoids the affected area" action={<Button size="sm" variant="secondary" onClick={() => void skip()}>Skip it today</Button>}>
+              Skipping is the safest choice here. It's logged as skipped for pain, which keeps your history honest.
+            </Banner>
+          ) : null}
           {options.map((o) => (
             <button
               key={o.exercise.id}
@@ -1199,10 +1233,24 @@ function SwapSheet({
               <span className="min-w-0 flex-1">
                 <span className="block font-semibold">{o.exercise.name}</span>
                 <span className="block text-[13px] text-text-2">{o.reasons.join(' · ')}</span>
+                {o.check?.mode === 'hold' ? (
+                  <span className="mt-1 block text-[12px] font-semibold text-warn">Allowed · hold loads</span>
+                ) : null}
               </span>
               <Icon name="chevronRight" size={18} className="text-text-3" />
             </button>
           ))}
+          {currentBlocked && options.length > 0 ? (
+            <Button variant="ghost" block onClick={() => void skip()}>Skip it today instead</Button>
+          ) : null}
+          {affected.length ? (
+            <div className="pt-1">
+              <p className="text-[12px] font-semibold uppercase tracking-wide text-text-3">Also loads the affected area</p>
+              <ul className="mt-1 space-y-1 text-[14px] text-text-2">
+                {affected.map((o) => <li key={o.exercise.id}>{o.exercise.name}</li>)}
+              </ul>
+            </div>
+          ) : null}
           <Button variant="ghost" block icon="search" onClick={() => setBrowse(true)}>
             Search all exercises
           </Button>
@@ -1210,4 +1258,48 @@ function SwapSheet({
       )}
     </Sheet>
   )
+}
+
+const NOTICE: Record<NonNullable<ReturnType<typeof checkExercise>['cause']>, { title: string; body: string }> = {
+  urgent: { title: 'Training paused', body: 'You reported urgent warning signs. Stop training and get medical help.' },
+  restriction: { title: 'Restricted exercise', body: 'A restriction you entered says to avoid this. Swap it or skip it today.' },
+  paused: { title: 'This exercise loads a paused area', body: "Based on your check-ins, skip or swap it today. Don't push through pain." },
+  caution: { title: 'High load on an area you flagged', body: 'Swap to a lower-load option today, or skip it. Loads for this area are on hold.' },
+}
+
+function SafetyNotice({ ex, constraints, onSwap }: { ex: CatalogExercise; constraints: SafetyConstraints; onSwap: () => void }) {
+  const check = checkExercise(ex, constraints)
+  if (check.mode === 'ok' && check.maxLoadKg === null) return null
+  if (check.mode === 'blocked' && check.cause) {
+    const n = NOTICE[check.cause]
+    return (
+      <div className="mt-3">
+        <Banner
+          tone={check.cause === 'caution' ? 'warn' : 'bad'}
+          role="alert"
+          title={n.title}
+          action={check.cause === 'urgent' ? undefined : <Button size="sm" variant="secondary" icon="arrowLeftRight" onClick={onSwap}>Swap exercise</Button>}
+        >
+          {n.body}
+        </Banner>
+      </div>
+    )
+  }
+  return (
+    <div className="mt-3">
+      <Banner tone="warn" title={check.mode === 'hold' ? 'Hold loads today' : 'Load limit applies'}>
+        {check.mode === 'hold' ? "Don't increase the weight for this exercise until check-ins show the area settling." : 'A restriction caps the load for this exercise.'}
+      </Banner>
+    </div>
+  )
+}
+
+/** "100 lb × 5 · RIR 2", "6–10 reps", "30 s hold · left"; null when the plan sets no target. */
+function targetLabel(p: PlannedSet, unit: MassUnit): string | null {
+  const side = p.side !== 'both' ? p.side : null
+  if (p.setType === 'timed') return [p.targetDurationSec !== null ? `${p.targetDurationSec} s hold` : 'Hold', side].filter(Boolean).join(' · ')
+  const reps = p.targetReps !== null ? `${p.targetReps}${p.targetRepsMax ? `–${p.targetRepsMax}` : ''}` : null
+  const main = p.targetLoadKg != null ? `${formatMass(p.targetLoadKg, unit)}${reps ? ` × ${reps}` : ''}` : reps ? `${reps} reps` : null
+  const parts = [main, p.targetRir != null ? `RIR ${p.targetRir}` : null, side].filter(Boolean)
+  return parts.length ? parts.join(' · ') : null
 }

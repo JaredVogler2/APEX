@@ -4,11 +4,12 @@ import { Icon, type IconName } from '../ui/Icon'
 import { Link, type Route } from './router'
 import type { Tab } from './BottomNav'
 
-const ITEMS: { tab: Tab | 'exercises' | 'history'; label: string; icon: IconName; to: Route }[] = [
+const ITEMS: { tab: Tab | 'exercises' | 'history' | 'resilience'; label: string; icon: IconName; to: Route }[] = [
   { tab: 'home', label: 'Home', icon: 'house', to: { name: 'home' } },
   { tab: 'train', label: 'Train', icon: 'dumbbell', to: { name: 'train' } },
   { tab: 'progress', label: 'Progress', icon: 'chartLine', to: { name: 'progress' } },
   { tab: 'exercises', label: 'Exercise library', icon: 'bookOpen', to: { name: 'exercises' } },
+  { tab: 'resilience', label: 'Resilience', icon: 'heartPulse', to: { name: 'resilience' } },
   { tab: 'history', label: 'History', icon: 'calendarDays', to: { name: 'history' } },
   { tab: 'coach', label: 'Coach', icon: 'sparkles', to: { name: 'coach' } },
   { tab: 'settings', label: 'Settings', icon: 'settings', to: { name: 'settings' } },
@@ -23,15 +24,14 @@ export function Sidebar({ active, routeName }: { active: Tab | null; routeName: 
       </div>
       <nav aria-label="Main" className="mt-8 flex flex-col gap-1">
         {ITEMS.map((it) => {
-          const on =
-            it.tab === 'exercises'
-              ? routeName === 'exercises' || routeName === 'exercise'
-              : it.tab === 'history'
-                ? routeName === 'history'
-                : it.tab === active &&
-                  routeName !== 'exercises' &&
-                  routeName !== 'exercise' &&
-                  routeName !== 'history'
+          // Routes with their own sidebar entry win over the tab they live under on mobile.
+          const own: Partial<Record<(typeof ITEMS)[number]['tab'], readonly Route['name'][]>> = {
+            exercises: ['exercises', 'exercise'],
+            history: ['history'],
+            resilience: ['resilience'],
+          }
+          const claimed = Object.values(own).some((names) => names!.includes(routeName))
+          const on = own[it.tab] ? own[it.tab]!.includes(routeName) : !claimed && it.tab === active
           return (
             <Link
               key={it.label}

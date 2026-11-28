@@ -47,11 +47,15 @@ Status legend: ✅ implemented + tested · 🟡 partial (see note) · ⏳ planne
 | S04.3 | 04 | Real vs estimated separation | goals (estimates never achievements), progress.spec | ✅ |
 | S04.4 | 04 | Sparse/irregular data, performant histories | series trend minimums, worker + memoized client | ✅ (very long history perf check in stage 12) |
 | S04.5 | 04 | Charts driven by actual records only | progress.spec empty states, dashboard.ts | ✅ |
-| S05.1 | 05 | Timed/tempo and standard sets logged | tests | ⏳ |
-| S05.2 | 05 | Exposure computed once (no double counting) | resilience tests | ⏳ |
-| S05.3 | 05 | Next-day check-in, no-data states | UI + tests | ⏳ |
-| S05.4 | 05 | Pain flags block affected prescriptions | safety tests | ⏳ |
-| S05.5 | 05 | Overlapping loading and symptom escalation scenarios | scenario tests | ⏳ |
+| S05.1 | 05 | Timed/tempo and standard sets logged | `sessions.test.ts`, `session.spec.ts` (timed hold), `resilience.spec.ts` (tempo boxes) | ✅ |
+| S05.2 | 05 | Exposure computed once (no double counting) | `resilience.test.ts` overlap golden (6.8 units) | ✅ |
+| S05.3 | 05 | Next-day check-in, no-data states | `pendingCheckins` tests; "No recent data"/"No check-ins yet" UI; `resilience.spec.ts` | ✅ |
+| S05.4 | 05 | Pain flags block affected prescriptions | `checkExercise` tests; runner banner + safe-only swap e2e; conditioning excludes constrained tissues | ✅ |
+| S05.5 | 05 | Overlapping loading and symptom escalation scenarios | `resilience.test.ts` escalation/resolution, caution lapse, clinician review, urgent | ✅ |
+| S05.6 | 05 | Symptom entry optional, private, deletable | local-only repository, audit without details, permanent delete e2e | ✅ |
+| S05.7 | 05 | Clinician/self restrictions honored | restriction tests; avoid-restriction e2e | ✅ |
+| S05.8 | 05 | Tempo guide and isometric timer with optional sound | `TempoGuide` (sound/vibration cues), `HoldTimer` (chime/vibration) | ✅ |
+| S05.9 | 05 | Typed exposure + constraints for optimizer/coach | `useResilience()` → `TissueExposure` map + `SafetyConstraints` | ✅ |
 | S06.1 | 06 | Synthetic histories: stagnation, noisy growth, bad session, inconsistent RIR, deload, machine change, symptoms, sparse, edits | plateau tests | ⏳ |
 | S06.2 | 06 | No unsupported diagnosis; traceable evidence; reproducible; configurable thresholds | plateau tests | ⏳ |
 | S07.1 | 07 | Fixtures for 20/30/50/75 min, unknown baseline, unavailable bench, missed reps, symptoms, low readiness, short sessions, progress, plateau | planner tests | ⏳ |

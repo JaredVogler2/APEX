@@ -10,6 +10,12 @@ describe('default prescriptions', () => {
       true,
     )
   })
+  it('non-competition work defaults to its typical rep range; competition lifts stay open', () => {
+    expect(defaultPrescription(getExercise('leg-press-slow')!)[0]).toMatchObject({ targetReps: 6, targetRepsMax: 10, tempo: { ecc: 3, con: 3 } })
+    expect(defaultPrescription(getExercise('bench-press')!)[0]).toMatchObject({ targetReps: null, targetRepsMax: null })
+    expect(defaultPrescription(getExercise('face-pull')!, { reps: 15 })[0]).toMatchObject({ targetReps: 15, targetRepsMax: null })
+    expect(defaultPrescription(getExercise('face-pull')!, { reps: null })[0]).toMatchObject({ targetReps: null })
+  })
   it('timed resilience work uses holds and its default duration', () => {
     const p = defaultPrescription(getExercise('spanish-squat')!)
     expect(p[0]).toMatchObject({ setType: 'timed', targetDurationSec: 30, targetReps: null })

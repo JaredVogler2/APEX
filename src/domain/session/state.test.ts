@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { getExercise } from '../catalog/catalog'
+import { comparableKey } from '../lifts/comparable'
 import {
   activeElapsedSec,
   initialDraft,
   isPaused,
+  lastComparableSet,
   nextOpenSlot,
   remainingPlanSec,
   slotProgress,
@@ -141,3 +143,29 @@ describe('session state', () => {
     ).toMatchObject({ load: null, source: 'none' })
   })
 })
+
+describe('lastComparableSet', () => {
+  const bench = getExercise('bench-press')!
+  const legPress = getExercise('leg-press-slow')!
+  const mk = (over: Partial<{ id: string; exerciseId: string; sessionId: string; setType: string; completed: boolean; completedAt: number; equipmentId: string | null }>) => ({
+    id: 'x', exerciseId: 'bench-press', sessionId: 'old', setType: 'working', completed: true, completedAt: 1, equipmentId: null, standard: null, ...over,
+  })
+  it('never returns a set of another exercise, even if its key would collide', () => {
+    const history = [mk({ id: 'b1', completedAt: 5 })]
+    // Keys are built from the exercise passed in; a stray bench set must not pass as leg press.
+    const key = comparableKey(legPress, { exerciseId: legPress.id, equipmentId: null, standard: null })
+    expect(lastComparableSet(history, legPress, key, 'now')).toBeNull()
+  })
+  it('picks the latest completed working set from other sessions with the same key', () => {
+    const key = comparableKey(bench, { exerciseId: bench.id, equipmentId: null, standard: null })
+    const history = [
+      mk({ id: 'a', completedAt: 1 }),
+      mk({ id: 'b', completedAt: 3 }),
+      mk({ id: 'warm', completedAt: 9, setType: 'warmup' }),
+      mk({ id: 'undone', completedAt: 8, completed: false }),
+      mk({ id: 'same-session', completedAt: 10, sessionId: 'now' }),
+    ]
+    expect(lastComparableSet(history, bench, key, 'now')?.id).toBe('b')
+  })
+})
+

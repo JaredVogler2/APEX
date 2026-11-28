@@ -22,6 +22,7 @@ import { BarChart, Ring, Sparkline } from '../../ui/charts'
 import { cx } from '../../ui/cx'
 import { Icon, type IconName } from '../../ui/Icon'
 import { Badge, Banner, Skeleton } from '../../ui/primitives'
+import { HomeResilienceCard } from '../resilience/HomeResilienceCard'
 
 const LIFT_NAME = { bench: 'Bench', squat: 'Squat', deadlift: 'Deadlift' } as const
 
@@ -196,6 +197,7 @@ export function Home() {
 
         <div className="space-y-4">
           {dash ? <StatsStrip dash={dash} unit={unit} /> : <Skeleton className="h-24 w-full" />}
+          <HomeResilienceCard />
           {dash && dash.weeks.length ? (
             <section className="card p-4" aria-labelledby="load-h">
               <div className="flex items-baseline justify-between">

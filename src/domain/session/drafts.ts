@@ -38,8 +38,13 @@ export function defaultPrescription(
   const timed = ex.tracking === 'time'
   const base: PlannedSetLike = {
     setType: timed ? 'timed' : 'working',
-    targetReps: timed ? null : opts.reps === undefined ? null : opts.reps,
-    targetRepsMax: null,
+    // Without an explicit target, non-competition work gets its typical rep range as guidance;
+    // competition lifts stay open ("log what you do") unless a plan sets reps.
+    targetReps: timed ? null : opts.reps !== undefined ? opts.reps : ex.category === 'competition' ? null : ex.typical.repRange[0],
+    targetRepsMax:
+      timed || opts.reps !== undefined || ex.category === 'competition' || ex.typical.repRange[1] <= ex.typical.repRange[0]
+        ? null
+        : ex.typical.repRange[1],
     targetLoadKg: null,
     targetRir: timed ? null : ex.category === 'competition' ? 2 : null,
     targetDurationSec: timed ? (ex.resilience?.holdSec ?? ex.typical.repRange[0]) : null,
