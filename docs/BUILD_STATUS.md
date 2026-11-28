@@ -31,6 +31,12 @@ ADR 0010), then `npm run verify` and `npm run e2e`.
   figures with separately drawn, shaded, fibre-textured muscles; Male/Female toggle; strength
   heat map; "Weakest areas" with cropped thumbnails; e2e for the toggle (remembered), modes,
   weakest areas, axe and contrast.
+- **Image placeholders for a later art hand-off** (final images will be made separately with
+  ChatGPT/Codex): `src/ui/AssetSlot.tsx` renders a labelled placeholder per slot and swaps in
+  `src/assets/images/<slot>.<ext>` automatically at build time; slots `onboarding-hero` (tall
+  screens only) and `exercise-<id>` (86 exercises). `docs/ASSETS.md` lists every slot with size,
+  format and alt text, plus the contracts for the brand mark, PWA icons, heat-map figures (region
+  IDs), exercise muscle map and icons. e2e: `assets.spec.ts`.
 
 ## Tests actually run
 ### Stage 08 (2026-11-28)
@@ -111,7 +117,6 @@ gateway-preferred AI transport, SVG charts, pure deterministic domain, npm 11 lo
   references only.
 
 ## Next tasks
-- Image placeholders + `docs/ASSETS.md` hand-off guide (creator request).
 - Stage 09 coach agent: tool loop on `runAi` (bounded, `plannedCalls` reservations), typed
   contexts (`DiagnosticContext`, planner/resilience), proposal schemas validated by deterministic
   safety checks, accept/edit/reject with audit, injection tests.

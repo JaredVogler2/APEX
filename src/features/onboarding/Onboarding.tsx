@@ -19,6 +19,7 @@ import { RepoError } from '../../data/errors'
 import { seedDemo } from '../../data/demo'
 import { HeightField } from '../body/HeightField'
 import { BrandLockup } from '../../ui/Brand'
+import { AssetSlot } from '../../ui/AssetSlot'
 
 type Step = 'welcome' | 'goal' | 'about' | 'lifts' | 'equipment' | 'ready'
 const STEPS: Step[] = ['goal', 'about', 'lifts', 'equipment', 'ready']
@@ -165,6 +166,14 @@ export function Onboarding() {
       <div className="mx-auto flex min-h-dvh max-w-md flex-col px-5 pb-8 pt-[max(2.5rem,env(safe-area-inset-top))]">
         <div className="flex flex-1 flex-col justify-center">
           <Wordmark />
+          {/* Hero art only on taller screens so the first screen never needs scrolling. */}
+          <AssetSlot
+            slot="onboarding-hero"
+            alt="Athlete training with APEX"
+            label="Welcome illustration"
+            ratio="2 / 1"
+            className="mt-6 hidden [@media(min-height:900px)]:flex"
+          />
           <h1 className="mt-8 text-[34px] font-bold leading-[1.1]">
             Get stronger in the time you actually have.
           </h1>

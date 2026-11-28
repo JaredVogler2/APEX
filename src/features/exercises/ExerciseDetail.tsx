@@ -26,6 +26,7 @@ import type { MuscleId } from '../../domain/catalog/types'
 import { LOAD_CONVENTION_LABEL } from '../../domain/lifts/comparable'
 import { formatMass, toKg } from '../../domain/units/mass'
 import { BodyMap } from '../../ui/BodyMap'
+import { AssetSlot } from '../../ui/AssetSlot'
 import { Button, IconButton } from '../../ui/Button'
 import { Icon } from '../../ui/Icon'
 import { Badge, Banner, Card, EmptyState, SectionTitle } from '../../ui/primitives'
@@ -177,6 +178,12 @@ export function ExerciseDetail({ id }: { id: string }) {
       </Card>
 
       <SectionTitle>How to</SectionTitle>
+      <AssetSlot
+        slot={`exercise-${e.id}`}
+        alt={`${e.name} demonstration`}
+        label="Demonstration image"
+        className="mb-3"
+      />
       <Card className="space-y-2 text-[15px]">
         <p>{e.action}</p>
         <p className="text-text-2">
