@@ -1,0 +1,534 @@
+/**
+ * Runtime schemas for every persisted record. These are the trust boundary for writes, imports and
+ * AI tool payloads. Types are inferred from the schemas so code and validation cannot drift.
+ * See docs/DATA_DICTIONARY.md for semantics.
+ */
+import { z } from 'zod'
+import { REGION_IDS, TISSUE_IDS } from '../domain/body/regions'
+import { MOVEMENT_PATTERNS, MUSCLE_IDS } from '../domain/catalog/types'
+import { ID_RE } from '../domain/ids/ids'
+import { isLocalDate } from '../domain/time/time'
+
+export const IdSchema = z.string().regex(ID_RE, 'invalid id')
+export const EpochSchema = z.number().int().min(0).max(8.64e15)
+export const LocalDateSchema = z.string().refine(isLocalDate, 'invalid local date (YYYY-MM-DD)')
+export const TzSchema = z.string().min(1).max(64)
+export const ShortText = z.string().max(200)
+export const LongText = z.string().max(4000)
+
+export const SourceSchema = z.enum([
+  'user',
+  'baseline',
+  'import',
+  'demo',
+  'planner',
+  'coach-proposal',
+  'system',
+])
+export type Source = z.infer<typeof SourceSchema>
+
+export const MassUnitSchema = z.enum(['kg', 'lb'])
+export const EnteredMassSchema = z.object({
+  value: z.number().min(0).max(5000),
+  unit: MassUnitSchema,
+})
+/** Upper bound protects against unit-confusion typos (e.g. 2250 instead of 225). */
+export const MassKgSchema = z.number().min(0).max(1500)
+
+const meta = {
+  id: IdSchema,
+  createdAt: EpochSchema,
+  updatedAt: EpochSchema,
+  source: SourceSchema,
+  rev: z.number().int().min(1),
+}
+const soft = { deletedAt: EpochSchema.nullable() }
+const eventTime = { tz: TzSchema, localDate: LocalDateSchema }
+
+export const LiftGroupSchema = z.enum(['squat', 'bench', 'deadlift'])
+export type LiftGroup = z.infer<typeof LiftGroupSchema>
+
+export const LiftStandardsSchema = z.object({
+  benchPause: z.enum(['paused', 'touch-and-go']),
+  squatDepth: z.enum(['competition', 'parallel', 'unspecified']),
+  deadliftStyle: z.enum(['conventional', 'sumo', 'either']),
+  gear: z.enum(['raw', 'wraps', 'equipped']),
+  deadliftStrapsAllowed: z.boolean(),
+})
+export type LiftStandards = z.infer<typeof LiftStandardsSchema>
+
+/** Standard snapshot recorded on a set; only fields relevant to the lift are present. */
+export const SetStandardSchema = z.object({
+  pause: z.enum(['paused', 'touch-and-go']).optional(),
+  depth: z.enum(['competition', 'parallel', 'unspecified']).optional(),
+  gear: z.enum(['raw', 'wraps', 'equipped']).optional(),
+  straps: z.boolean().optional(),
+})
+export type SetStandard = z.infer<typeof SetStandardSchema>
+
+export const ExperienceSchema = z.enum(['new', 'novice', 'intermediate', 'advanced', 'unknown'])
+
+export const ProfileSchema = z.object({
+  ...meta,
+  displayName: ShortText.optional(),
+  unitSystem: MassUnitSchema,
+  experience: ExperienceSchema,
+  trainingDaysPerWeek: z.number().int().min(1).max(7).nullable(),
+  preferredDays: z.array(z.number().int().min(0).max(6)).max(7),
+  sessionMinutes: z.number().int().min(10).max(180),
+  dotsCategory: z.enum(['male', 'female']).nullable(),
+  liftStandards: LiftStandardsSchema,
+  limitationsNote: LongText.optional(),
+  onboardingCompletedAt: EpochSchema.nullable(),
+})
+export type Profile = z.infer<typeof ProfileSchema>
+
+export const GoalSchema = z.object({
+  ...meta,
+  ...soft,
+  kind: z.enum(['total', 'lift', 'bodyweight']),
+  title: ShortText,
+  lifts: z.array(LiftGroupSchema).max(3),
+  targetKg: MassKgSchema.max(2000),
+  entered: EnteredMassSchema,
+  rule: z.literal('actual-single'),
+  window: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('rolling-days'), days: z.number().int().min(1).max(3650) }),
+    z.object({ kind: z.literal('same-day') }),
+  ]),
+  minVerification: z.enum(['none', 'self-confirmed', 'witnessed', 'video']),
+  includeBaselines: z.boolean(),
+  independent: z.boolean(),
+  status: z.enum(['active', 'achieved', 'archived']),
+  priority: z.number().int().min(0).max(100),
+  targetDate: LocalDateSchema.nullable(),
+})
+export type Goal = z.infer<typeof GoalSchema>
+
+export const BaselineSchema = z.object({
+  ...meta,
+  ...soft,
+  liftGroup: LiftGroupSchema,
+  exerciseId: IdSchema,
+  loadKg: MassKgSchema,
+  entered: EnteredMassSchema,
+  reps: z.number().int().min(1).max(30),
+  rir: z.number().min(0).max(10).nullable(),
+  performedOn: LocalDateSchema.nullable(),
+  standard: SetStandardSchema,
+  note: LongText.optional(),
+})
+export type Baseline = z.infer<typeof BaselineSchema>
+
+export const ExercisePrefSchema = z.object({
+  id: IdSchema, // = exerciseId
+  favorite: z.boolean(),
+  hidden: z.boolean(),
+  note: LongText.optional(),
+  lastUsedAt: EpochSchema.nullable(),
+  updatedAt: EpochSchema,
+})
+export type ExercisePref = z.infer<typeof ExercisePrefSchema>
+
+export const EquipmentKindSchema = z.enum([
+  'barbell',
+  'plates',
+  'dumbbells',
+  'kettlebells',
+  'machine-selectorized',
+  'machine-plate-loaded',
+  'cable',
+  'bench',
+  'rack',
+  'band',
+  'bodyweight-station',
+  'smith',
+  'trap-bar',
+  'ez-bar',
+  'landmine',
+  'other',
+])
+export type EquipmentKind = z.infer<typeof EquipmentKindSchema>
+
+export const PlateSchema = z.object({
+  weight: z.number().positive().max(100),
+  pairs: z.number().int().min(0).max(40),
+})
+
+export const EquipmentSchema = z.object({
+  ...meta,
+  ...soft,
+  kind: EquipmentKindSchema,
+  name: ShortText.min(1),
+  unit: MassUnitSchema,
+  available: z.boolean(),
+  location: ShortText.optional(),
+  barWeight: z.number().min(0).max(100).optional(),
+  collarsWeight: z.number().min(0).max(10).optional(),
+  plates: z.array(PlateSchema).max(20).optional(),
+  dumbbells: z.array(z.number().positive().max(200)).max(120).optional(),
+  stack: z
+    .object({
+      min: z.number().min(0),
+      max: z.number().positive().max(1000),
+      step: z.number().positive().max(100),
+    })
+    .optional(),
+  cableRatio: z.string().max(20).optional(),
+  brand: ShortText.optional(),
+  model: ShortText.optional(),
+  settings: z.record(z.string().max(40), z.string().max(80)).optional(),
+  smallestIncrement: z.number().positive().max(50).optional(),
+})
+export type Equipment = z.infer<typeof EquipmentSchema>
+
+export const SetTypeSchema = z.enum([
+  'warmup',
+  'working',
+  'top',
+  'backoff',
+  'amrap',
+  'drop',
+  'timed',
+])
+export type SetType = z.infer<typeof SetTypeSchema>
+export const SideSchema = z.enum(['both', 'left', 'right'])
+export type Side = z.infer<typeof SideSchema>
+export const LoadConventionSchema = z.enum([
+  'total',
+  'per-hand',
+  'stack',
+  'plate-loaded',
+  'assistance',
+  'bodyweight-plus',
+  'band',
+  'none',
+])
+export type LoadConvention = z.infer<typeof LoadConventionSchema>
+
+export const TempoSchema = z.object({
+  ecc: z.number().min(0).max(30),
+  pauseBottom: z.number().min(0).max(30),
+  con: z.number().min(0).max(30),
+  pauseTop: z.number().min(0).max(30),
+})
+export type Tempo = z.infer<typeof TempoSchema>
+
+export const PlannedSetSchema = z.object({
+  setType: SetTypeSchema,
+  targetReps: z.number().int().min(0).max(100).nullable(),
+  targetRepsMax: z.number().int().min(0).max(100).nullable(),
+  targetLoadKg: MassKgSchema.nullable(),
+  targetRir: z.number().min(0).max(10).nullable(),
+  targetDurationSec: z.number().int().min(1).max(600).nullable(),
+  restSec: z.number().int().min(0).max(900),
+  tempo: TempoSchema.nullable(),
+  side: SideSchema,
+  note: ShortText.optional(),
+})
+export type PlannedSet = z.infer<typeof PlannedSetSchema>
+
+export const RestTimerSchema = z.object({
+  startedAt: EpochSchema,
+  durationSec: z.number().int().min(0).max(1800),
+  deadlineAt: EpochSchema,
+  afterSetId: IdSchema.nullable(),
+})
+export type RestTimer = z.infer<typeof RestTimerSchema>
+
+export const SessionSchema = z.object({
+  ...meta,
+  ...soft,
+  ...eventTime,
+  status: z.enum(['in-progress', 'completed', 'abandoned']),
+  kind: z.enum(['freeform', 'repeat', 'template', 'generated']),
+  title: ShortText,
+  programId: IdSchema.nullable(),
+  planEstimateSec: z.number().int().min(0).max(36000).nullable(),
+  startedAt: EpochSchema,
+  endedAt: EpochSchema.nullable(),
+  timeBudgetMin: z.number().int().min(5).max(240),
+  pauses: z.array(z.object({ start: EpochSchema, end: EpochSchema.nullable() })).max(200),
+  restTimer: RestTimerSchema.nullable(),
+  activeSlotId: IdSchema.nullable(),
+  endReason: z.enum(['completed', 'time', 'fatigue', 'pain', 'equipment', 'other']).nullable(),
+  notes: LongText.optional(),
+  nextSessionNote: LongText.optional(),
+  readinessId: IdSchema.nullable(),
+})
+export type Session = z.infer<typeof SessionSchema>
+
+export const SlotSchema = z.object({
+  ...meta,
+  ...soft,
+  sessionId: IdSchema,
+  order: z.number().int().min(0).max(1000),
+  exerciseId: IdSchema,
+  equipmentId: IdSchema.nullable(),
+  role: z.enum(['main', 'secondary', 'accessory', 'resilience']),
+  prescription: z.array(PlannedSetSchema).max(40),
+  status: z.enum(['pending', 'active', 'done', 'skipped']),
+  skipReason: z
+    .enum(['time', 'equipment-busy', 'equipment-missing', 'pain', 'fatigue', 'preference', 'other'])
+    .nullable(),
+  substitutedFrom: IdSchema.nullable(),
+  supersetGroup: z.string().max(8).nullable(),
+  addedMidSession: z.boolean(),
+  rationale: ShortText.optional(),
+})
+export type Slot = z.infer<typeof SlotSchema>
+
+export const VerificationSchema = z.enum(['none', 'self-confirmed', 'witnessed', 'video'])
+export type Verification = z.infer<typeof VerificationSchema>
+
+export const SetLogSchema = z
+  .object({
+    ...meta,
+    ...soft,
+    ...eventTime,
+    sessionId: IdSchema,
+    slotId: IdSchema.nullable(),
+    exerciseId: IdSchema,
+    equipmentId: IdSchema.nullable(),
+    opId: IdSchema,
+    order: z.number().int().min(0).max(10000),
+    setType: SetTypeSchema,
+    side: SideSchema,
+    loadConvention: LoadConventionSchema,
+    loadKg: MassKgSchema.nullable(),
+    entered: EnteredMassSchema.nullable(),
+    assistanceKg: MassKgSchema.nullable(),
+    bodyMassKg: MassKgSchema.nullable(),
+    bandLabel: ShortText.nullable(),
+    reps: z.number().int().min(0).max(200).nullable(),
+    failedReps: z.number().int().min(0).max(50).nullable(),
+    completed: z.boolean(),
+    durationSec: z.number().min(0).max(3600).nullable(),
+    durationMeasured: z.boolean(),
+    rir: z.number().min(0).max(10).nullable(),
+    rpe: z.number().min(1).max(10).nullable(),
+    tempo: TempoSchema.nullable(),
+    isometricAngle: z.number().min(0).max(180).nullable(),
+    romNote: ShortText.nullable(),
+    standard: SetStandardSchema.nullable(),
+    verification: VerificationSchema,
+    stickingPoint: z
+      .enum(['bottom', 'off-chest', 'midrange', 'lockout', 'floor', 'knee', 'grip', 'other'])
+      .nullable(),
+    techniqueNote: ShortText.nullable(),
+    painScore: z.number().int().min(0).max(10).nullable(),
+    painRegion: z.enum(REGION_IDS).nullable(),
+    note: LongText.nullable(),
+    planned: PlannedSetSchema.nullable(),
+    startedAt: EpochSchema.nullable(),
+    completedAt: EpochSchema,
+    restBeforeSec: z.number().min(0).max(7200).nullable(),
+  })
+  .superRefine((s, ctx) => {
+    if (s.loadConvention === 'none' || s.loadConvention === 'band') {
+      if (s.loadKg !== null && s.loadKg !== 0)
+        ctx.addIssue({
+          code: 'custom',
+          message: 'unloaded convention cannot carry loadKg',
+          path: ['loadKg'],
+        })
+    }
+    if (s.loadConvention === 'assistance' && s.assistanceKg === null) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'assisted sets need assistanceKg',
+        path: ['assistanceKg'],
+      })
+    }
+    if (s.setType === 'timed' && s.durationSec === null) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'timed sets need durationSec',
+        path: ['durationSec'],
+      })
+    }
+    if (s.setType !== 'timed' && s.reps === null) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'rep-based sets need reps (use 0 for a failed attempt)',
+        path: ['reps'],
+      })
+    }
+    if (s.rir !== null && s.rpe !== null && Math.abs(10 - s.rpe - s.rir) > 1.01) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'RIR and RPE disagree; record one of them',
+        path: ['rpe'],
+      })
+    }
+    if (s.startedAt !== null && s.startedAt > s.completedAt) {
+      ctx.addIssue({ code: 'custom', message: 'startedAt after completedAt', path: ['startedAt'] })
+    }
+  })
+export type SetLog = z.infer<typeof SetLogSchema>
+
+export const BodyMetricSchema = z.object({
+  ...meta,
+  ...soft,
+  ...eventTime,
+  kind: z.literal('body-mass'),
+  valueKg: z.number().min(20).max(400),
+  entered: EnteredMassSchema,
+  measuredAt: EpochSchema,
+  context: z.enum(['morning', 'evening', 'post-workout', 'other']).nullable(),
+  note: ShortText.optional(),
+})
+export type BodyMetric = z.infer<typeof BodyMetricSchema>
+
+const Scale5 = z.number().int().min(1).max(5).nullable()
+export const ReadinessSchema = z.object({
+  ...meta,
+  ...soft,
+  ...eventTime,
+  at: EpochSchema,
+  sessionId: IdSchema.nullable(),
+  sleepHours: z.number().min(0).max(24).nullable(),
+  sleepQuality: Scale5,
+  energy: Scale5,
+  soreness: Scale5,
+  stress: Scale5,
+  note: ShortText.optional(),
+})
+export type Readiness = z.infer<typeof ReadinessSchema>
+
+export const RedFlagsSchema = z.object({
+  suddenPop: z.boolean(),
+  severeWeakness: z.boolean(),
+  lossOfFunction: z.boolean(),
+  numbness: z.boolean(),
+  rapidSwelling: z.boolean(),
+  worsening: z.boolean(),
+  systemic: z.boolean(),
+})
+export type RedFlags = z.infer<typeof RedFlagsSchema>
+
+export const SymptomSchema = z.object({
+  ...meta,
+  ...soft,
+  ...eventTime,
+  at: EpochSchema,
+  phase: z.enum(['before', 'during', 'after', 'next-day', 'general']),
+  region: z.enum(REGION_IDS),
+  side: z.enum(['left', 'right', 'both', 'center']).nullable(),
+  pain: z.number().int().min(0).max(10),
+  quality: z.enum(['ache', 'sharp', 'stiffness', 'burning', 'tingling', 'other']).nullable(),
+  morningStiffnessMin: z.number().int().min(0).max(600).nullable(),
+  redFlags: RedFlagsSchema,
+  sessionId: IdSchema.nullable(),
+  exerciseId: IdSchema.nullable(),
+  note: LongText.optional(),
+})
+export type Symptom = z.infer<typeof SymptomSchema>
+
+export const RestrictionSchema = z.object({
+  ...meta,
+  ...soft,
+  origin: z.enum(['clinician', 'self']),
+  regions: z.array(z.enum(REGION_IDS)).max(16),
+  exerciseIds: z.array(IdSchema).max(100),
+  patterns: z.array(z.string().max(40)).max(30),
+  rule: z.enum(['avoid', 'no-progression', 'max-load', 'rom-limit']),
+  maxLoadKg: MassKgSchema.nullable(),
+  note: LongText.optional(),
+  startsOn: LocalDateSchema,
+  reviewOn: LocalDateSchema.nullable(),
+  active: z.boolean(),
+})
+export type Restriction = z.infer<typeof RestrictionSchema>
+
+export const AuditEventSchema = z.object({
+  id: IdSchema,
+  at: EpochSchema,
+  entity: z.string().max(40),
+  entityId: z.string().max(80),
+  action: z.enum([
+    'create',
+    'update',
+    'delete',
+    'restore',
+    'accept',
+    'reject',
+    'import',
+    'migrate',
+    'purge',
+  ]),
+  actor: z.enum(['user', 'coach-proposal', 'planner', 'system', 'import']),
+  summary: z.string().max(300),
+  before: z.unknown().optional(),
+  after: z.unknown().optional(),
+})
+export type AuditEvent = z.infer<typeof AuditEventSchema>
+
+export const SettingSchema = z.object({
+  key: z.string().min(1).max(80),
+  value: z.unknown(),
+  updatedAt: EpochSchema,
+})
+export type Setting = z.infer<typeof SettingSchema>
+
+// ---------------------------------------------------------------------------------------------
+// Custom exercises (same shape as the seeded catalog; see domain/catalog/types.ts)
+// ---------------------------------------------------------------------------------------------
+
+const Level = z.enum(['high', 'moderate', 'low'])
+export const CustomExerciseSchema = z.object({
+  id: IdSchema,
+  name: ShortText.min(1),
+  aliases: z.array(ShortText).max(20),
+  pattern: z.enum(MOVEMENT_PATTERNS),
+  category: z.enum(['competition', 'variation', 'compound', 'accessory', 'resilience']),
+  variationOf: IdSchema.optional(),
+  liftGroup: LiftGroupSchema.optional(),
+  primary: z.array(z.enum(MUSCLE_IDS)).max(10),
+  secondary: z.array(z.enum(MUSCLE_IDS)).max(15),
+  tissues: z.array(z.object({ id: z.enum(TISSUE_IDS), level: Level })).max(18),
+  action: ShortText,
+  rom: ShortText,
+  equipment: z.array(EquipmentKindSchema).max(6),
+  loadConvention: LoadConventionSchema,
+  laterality: z.enum(['bilateral', 'unilateral', 'alternating']),
+  tracking: z.enum(['reps', 'time']),
+  increments: z.object({ kg: z.number().positive().max(50), lb: z.number().positive().max(100) }),
+  setTypes: z.array(SetTypeSchema).min(1).max(7),
+  cues: z.array(ShortText).max(12),
+  cautions: z.array(ShortText).max(12),
+  typical: z.object({
+    setupSec: z.number().int().min(0).max(900),
+    restSec: z.tuple([z.number().int().min(0).max(900), z.number().int().min(0).max(900)]),
+    secPerRep: z.number().min(0.5).max(30),
+    repRange: z.tuple([z.number().int().min(1).max(100), z.number().int().min(1).max(100)]),
+  }),
+  fatigue: Level,
+  skill: Level,
+  comparability: z.enum(['exercise', 'equipment-instance']),
+  resilience: z
+    .object({
+      focus: z.array(z.enum(TISSUE_IDS)).max(10),
+      mode: z.enum(['isometric', 'eccentric', 'heavy-slow', 'controlled', 'stability', 'reactive']),
+      holdSec: z.number().int().min(1).max(600).optional(),
+      tempo: TempoSchema.optional(),
+      angleNote: ShortText.optional(),
+      evidence: z.enum(['strong', 'moderate', 'limited', 'practice']),
+      evidenceNote: ShortText,
+      advanced: z.boolean().optional(),
+    })
+    .optional(),
+  tags: z.array(z.string().max(40)).max(20),
+  provenance: z.object({
+    sources: z.array(z.object({ ref: z.string().max(60), note: ShortText.optional() })).max(10),
+    reviewed: z.string().max(20),
+    uncertainty: ShortText.optional(),
+  }),
+  deprecated: z.boolean().optional(),
+  source: z.literal('custom'),
+  createdAt: EpochSchema,
+  updatedAt: EpochSchema,
+  rev: z.number().int().min(1),
+  deletedAt: EpochSchema.nullable(),
+})
+export type CustomExercise = z.infer<typeof CustomExerciseSchema>

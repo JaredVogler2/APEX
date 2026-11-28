@@ -1,0 +1,217 @@
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
+import { DbProvider, useDb, useProfile, useSetting } from './db-context'
+import { ErrorBoundary } from './ErrorBoundary'
+import { BottomNav, tabForRoute } from './BottomNav'
+import { navigate, useRoute, type Route } from './router'
+import { useApplyTheme } from './theme'
+import { useOnline } from './useOnline'
+import { applyUpdate, subscribeUpdate, type UpdateState } from './pwa'
+import { SETTINGS } from '../data/settings'
+import { ToastProvider } from '../ui/Toast'
+import { Banner, Skeleton } from '../ui/primitives'
+import { Button } from '../ui/Button'
+import { Icon } from '../ui/Icon'
+import { Onboarding } from '../features/onboarding/Onboarding'
+import { Home } from '../features/home/Home'
+import { NotFound } from '../features/NotFound'
+
+const Settings = lazy(() =>
+  import('../features/settings/Settings').then((m) => ({ default: m.Settings })),
+)
+const SettingsData = lazy(() =>
+  import('../features/settings/SettingsData').then((m) => ({ default: m.SettingsData })),
+)
+const SettingsDisplay = lazy(() =>
+  import('../features/settings/SettingsDisplay').then((m) => ({ default: m.SettingsDisplay })),
+)
+const SettingsProfile = lazy(() =>
+  import('../features/settings/SettingsProfile').then((m) => ({ default: m.SettingsProfile })),
+)
+const SettingsGoals = lazy(() =>
+  import('../features/settings/SettingsGoals').then((m) => ({ default: m.SettingsGoals })),
+)
+const SettingsAbout = lazy(() =>
+  import('../features/settings/SettingsAbout').then((m) => ({ default: m.SettingsAbout })),
+)
+const SettingsPrivacy = lazy(() =>
+  import('../features/settings/SettingsPrivacy').then((m) => ({ default: m.SettingsPrivacy })),
+)
+const SettingsEquipment = lazy(() =>
+  import('../features/settings/SettingsEquipment').then((m) => ({ default: m.SettingsEquipment })),
+)
+const ExercisesScreen = lazy(() =>
+  import('../features/exercises/ExercisesScreen').then((m) => ({ default: m.ExercisesScreen })),
+)
+const ExerciseDetail = lazy(() =>
+  import('../features/exercises/ExerciseDetail').then((m) => ({ default: m.ExerciseDetail })),
+)
+
+/** Routes that work before onboarding (restore from backup, privacy info). */
+function allowedBeforeOnboarding(r: Route): boolean {
+  return (
+    r.name === 'onboarding' ||
+    (r.name === 'settings-section' &&
+      (r.section === 'data' || r.section === 'privacy' || r.section === 'about'))
+  )
+}
+
+function Screen({ route }: { route: Route }): ReactNode {
+  switch (route.name) {
+    case 'home':
+      return <Home />
+    case 'onboarding':
+      return <Onboarding />
+    case 'exercises':
+      return <ExercisesScreen />
+    case 'exercise':
+      return <ExerciseDetail id={route.id} />
+    case 'settings':
+      return <Settings />
+    case 'settings-section':
+      switch (route.section) {
+        case 'data':
+          return <SettingsData />
+        case 'display':
+          return <SettingsDisplay />
+        case 'profile':
+          return <SettingsProfile />
+        case 'goals':
+          return <SettingsGoals />
+        case 'about':
+          return <SettingsAbout />
+        case 'privacy':
+          return <SettingsPrivacy />
+        case 'equipment':
+          return <SettingsEquipment />
+        default:
+          return <NotFound />
+      }
+    default:
+      return <NotFound />
+  }
+}
+
+function Loading() {
+  return (
+    <div
+      className="mx-auto max-w-xl space-y-3 px-4 pt-10"
+      role="status"
+      aria-busy="true"
+      aria-label="Loading"
+    >
+      <Skeleton className="h-8 w-40" />
+      <Skeleton className="h-40 w-full" />
+      <Skeleton className="h-24 w-full" />
+    </div>
+  )
+}
+
+function UpdatePrompt() {
+  const [state, setState] = useState<UpdateState>({ updateReady: false, offlineReady: false })
+  useEffect(() => subscribeUpdate(setState), [])
+  if (!state.updateReady) return null
+  return (
+    <div className="fixed inset-x-0 top-0 z-50 px-3 pt-[max(0.5rem,env(safe-area-inset-top))]">
+      <div className="mx-auto flex max-w-xl items-center gap-3 rounded-2xl bg-text px-4 py-2.5 text-bg shadow-xl">
+        <Icon name="refreshCw" size={18} />
+        <span className="flex-1 text-[15px] font-medium">A new version of APEX is ready.</span>
+        <Button size="sm" variant="primary" onClick={applyUpdate}>
+          Update
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+function Shell() {
+  const route = useRoute()
+  const profile = useProfile()
+  const { mode, connectionProblem, switchMode } = useDb()
+  const online = useOnline()
+  const [theme] = useSetting(SETTINGS.theme)
+  const [motion] = useSetting(SETTINGS.reducedMotion)
+  useApplyTheme(theme, motion)
+
+  const needsOnboarding =
+    profile === null || (profile !== undefined && !profile.onboardingCompletedAt)
+  useEffect(() => {
+    if (needsOnboarding && !allowedBeforeOnboarding(route))
+      navigate({ name: 'onboarding' }, { replace: true })
+    if (!needsOnboarding && profile && route.name === 'onboarding')
+      navigate({ name: 'home' }, { replace: true })
+  }, [needsOnboarding, profile, route])
+
+  const tab = tabForRoute(route)
+  const showNav =
+    !needsOnboarding &&
+    profile !== undefined &&
+    route.name !== 'onboarding' &&
+    route.name !== 'session'
+
+  return (
+    <div className={showNav ? 'pb-[calc(var(--nav-h)+env(safe-area-inset-bottom)+16px)]' : ''}>
+      <a
+        href="#main"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[60] focus:rounded-xl focus:bg-surface focus:px-4 focus:py-2"
+      >
+        Skip to content
+      </a>
+      {mode === 'demo' && route.name !== 'onboarding' ? (
+        <div
+          className="sticky top-0 z-30 flex items-center justify-center gap-2 bg-info px-3 py-1.5 text-[13px] font-semibold text-white dark:text-[#0b0b0c]"
+          role="status"
+        >
+          <Icon name="layers" size={15} /> Demo data — not your records
+          <button type="button" className="ml-2 underline" onClick={() => switchMode('real')}>
+            Exit
+          </button>
+        </div>
+      ) : null}
+      {!online ? (
+        <div
+          className="flex items-center justify-center gap-1.5 bg-surface-2 py-1 text-[12px] font-semibold text-text-2"
+          role="status"
+        >
+          <Icon name="wifiOff" size={13} /> Offline — everything still works
+        </div>
+      ) : null}
+      {connectionProblem ? (
+        <div className="mx-auto max-w-xl px-4 pt-3">
+          <Banner
+            tone="warn"
+            role="alert"
+            title="Storage connection lost"
+            action={
+              <Button size="sm" variant="secondary" onClick={() => window.location.reload()}>
+                Reload
+              </Button>
+            }
+          >
+            {connectionProblem}
+          </Banner>
+        </div>
+      ) : null}
+      <main id="main">
+        <ErrorBoundary key={route.name}>
+          <Suspense fallback={<Loading />}>
+            {profile === undefined ? <Loading /> : <Screen route={route} />}
+          </Suspense>
+        </ErrorBoundary>
+      </main>
+      {showNav ? <BottomNav active={tab} /> : null}
+      <UpdatePrompt />
+    </div>
+  )
+}
+
+export function App() {
+  return (
+    <ErrorBoundary>
+      <DbProvider>
+        <ToastProvider>
+          <Shell />
+        </ToastProvider>
+      </DbProvider>
+    </ErrorBoundary>
+  )
+}

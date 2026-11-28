@@ -1,0 +1,66 @@
+#!/usr/bin/env node
+// Scans tracked source files and the production build for credential patterns and personal-data
+// markers. Exits non-zero on any finding. Intentionally conservative patterns (long key bodies) so
+// obviously fake short test strings do not trigger.
+import { execSync } from 'node:child_process'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { join } from 'node:path'
+
+const PATTERNS = [
+  ['Anthropic API key', /sk-ant-[A-Za-z0-9_-]{32,}/],
+  ['OpenAI-style secret key', /\bsk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{40,}/],
+  ['AWS access key', /\bAKIA[0-9A-Z]{16}\b/],
+  ['GitHub token', /\bgh[pousr]_[A-Za-z0-9]{36,}\b/],
+  ['Google API key', /\bAIza[0-9A-Za-z_-]{35}\b/],
+  ['Slack token', /\bxox[abprs]-[A-Za-z0-9-]{20,}/],
+  ['Private key block', /-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----/],
+  ['Bearer token literal', /Bearer\s+[A-Za-z0-9._-]{40,}/],
+]
+const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g
+const EMAIL_ALLOW = [
+  /@example\.(com|org|net|test)$/i,
+  /@anthropic\.com$/i,
+  /@users\.noreply\.github\.com$/i,
+]
+const SKIP = [/^package-lock\.json$/, /\.png$/, /\.ico$/, /^public\/icons\//]
+
+function tracked() {
+  try {
+    return execSync('git ls-files', { encoding: 'utf8' }).split('\n').filter(Boolean)
+  } catch {
+    return []
+  }
+}
+function walk(dir) {
+  const out = []
+  if (!existsSync(dir)) return out
+  for (const n of readdirSync(dir)) {
+    const f = join(dir, n)
+    if (statSync(f).isDirectory()) out.push(...walk(f))
+    else out.push(f)
+  }
+  return out
+}
+
+const files = [...new Set([...tracked(), ...walk('dist')])].filter(
+  (f) => existsSync(f) && !SKIP.some((re) => re.test(f)),
+)
+const findings = []
+for (const f of files) {
+  let text
+  try {
+    text = readFileSync(f, 'utf8')
+  } catch {
+    continue
+  }
+  for (const [name, re] of PATTERNS) if (re.test(text)) findings.push(`${f}: ${name}`)
+  for (const m of text.match(EMAIL) ?? []) {
+    if (!EMAIL_ALLOW.some((re) => re.test(m)) && !/\.(png|svg|js|css)$/.test(m))
+      findings.push(`${f}: email address (${m.replace(/^(.).*@/, '$1***@')})`)
+  }
+}
+if (findings.length) {
+  console.error('Secret/personal-data scan FAILED:\n' + findings.map((x) => `  - ${x}`).join('\n'))
+  process.exit(1)
+}
+console.log(`Secret scan passed (${files.length} files).`)

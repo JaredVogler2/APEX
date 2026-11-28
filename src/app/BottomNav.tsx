@@ -1,0 +1,80 @@
+import { cx } from '../ui/cx'
+import { Icon, type IconName } from '../ui/Icon'
+import { Link, type Route } from './router'
+
+export type Tab = 'home' | 'train' | 'progress' | 'coach' | 'settings'
+
+const TABS: { tab: Tab; label: string; icon: IconName; to: Route }[] = [
+  { tab: 'home', label: 'Home', icon: 'house', to: { name: 'home' } },
+  { tab: 'train', label: 'Train', icon: 'dumbbell', to: { name: 'train' } },
+  { tab: 'progress', label: 'Progress', icon: 'chartLine', to: { name: 'progress' } },
+  { tab: 'coach', label: 'Coach', icon: 'messageCircle', to: { name: 'coach' } },
+  { tab: 'settings', label: 'Settings', icon: 'settings', to: { name: 'settings' } },
+]
+
+export function tabForRoute(route: Route): Tab | null {
+  switch (route.name) {
+    case 'home':
+      return 'home'
+    case 'train':
+    case 'history':
+    case 'plan':
+    case 'session-review':
+    case 'exercises':
+    case 'exercise':
+    case 'resilience':
+    case 'tag':
+      return 'train'
+    case 'progress':
+    case 'lift':
+    case 'body':
+    case 'plateau':
+    case 'lab':
+      return 'progress'
+    case 'coach':
+    case 'coach-thread':
+      return 'coach'
+    case 'settings':
+    case 'settings-section':
+      return 'settings'
+    default:
+      return null
+  }
+}
+
+export function BottomNav({ active }: { active: Tab | null }) {
+  return (
+    <nav
+      aria-label="Main"
+      className="safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface/92 backdrop-blur-md"
+    >
+      <ul className="mx-auto flex h-[var(--nav-h)] max-w-xl items-stretch justify-around">
+        {TABS.map((t) => {
+          const on = t.tab === active
+          return (
+            <li key={t.tab} className="flex-1">
+              <Link
+                to={t.to}
+                aria-current={on ? 'page' : undefined}
+                className={cx(
+                  'flex h-full flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition-colors',
+                  on ? 'text-text' : 'text-text-3 hover:text-text-2',
+                )}
+              >
+                <span
+                  className={cx(
+                    'flex h-8 w-14 items-center justify-center rounded-full transition-colors',
+                    on && 'bg-accent-soft text-accent-ink',
+                  )}
+                >
+                  <Icon name={t.icon} size={22} strokeWidth={on ? 2.4 : 2} />
+                </span>
+                {t.label}
+              </Link>
+            </li>
+          )
+        })}
+      </ul>
+    </nav>
+  )
+}

@@ -1,0 +1,389 @@
+import { useEffect, useState } from 'react'
+import { useDb } from '../../app/db-context'
+import { navigate } from '../../app/router'
+import { saveCustomExercise, type CustomExerciseInput } from '../../data/repositories/exercises'
+import { RepoError } from '../../data/errors'
+import { TISSUE_IDS, TISSUE_LABEL, type TissueId } from '../../domain/body/regions'
+import {
+  CATEGORY_LABEL,
+  EQUIPMENT_LABEL,
+  MUSCLE_LABEL,
+  PATTERN_LABEL,
+} from '../../domain/catalog/labels'
+import {
+  MOVEMENT_PATTERNS,
+  MUSCLE_IDS,
+  type CatalogExercise,
+  type CatalogEquipmentKind,
+  type ExposureLevel,
+  type MuscleId,
+} from '../../domain/catalog/types'
+import { LOAD_CONVENTION_LABEL } from '../../domain/lifts/comparable'
+import { Button } from '../../ui/Button'
+import { cx } from '../../ui/cx'
+import { Banner, Field, Segmented, Select, TextInput } from '../../ui/primitives'
+import { Sheet } from '../../ui/Sheet'
+import { useToast } from '../../ui/Toast'
+
+const EQUIPMENT_KINDS = Object.keys(EQUIPMENT_LABEL) as CatalogEquipmentKind[]
+const CONVENTIONS = Object.keys(LOAD_CONVENTION_LABEL) as CatalogExercise['loadConvention'][]
+
+function blank(): CustomExerciseInput {
+  return {
+    name: '',
+    aliases: [],
+    pattern: 'horizontal-press',
+    category: 'accessory',
+    primary: [],
+    secondary: [],
+    tissues: [],
+    action: '',
+    rom: '',
+    equipment: [],
+    loadConvention: 'total',
+    laterality: 'bilateral',
+    tracking: 'reps',
+    increments: { kg: 2.5, lb: 5 },
+    setTypes: ['warmup', 'working', 'backoff', 'amrap'],
+    cues: [],
+    cautions: [],
+    typical: { setupSec: 60, restSec: [90, 150], secPerRep: 3, repRange: [6, 12] },
+    fatigue: 'low',
+    skill: 'low',
+    comparability: 'exercise',
+    tags: [],
+  }
+}
+
+function fromExercise(e: CatalogExercise, mode: 'edit' | 'duplicate'): CustomExerciseInput {
+  const { provenance: _p, source: _s, ...rest } = e as CatalogExercise & Record<string, unknown>
+  void _p
+  void _s
+  const base = { ...(rest as unknown as CustomExerciseInput) }
+  delete (base as Partial<CustomExerciseInput> & { liftGroup?: unknown }).liftGroup
+  if (mode === 'duplicate') {
+    delete base.id
+    base.name = `${e.name} (custom)`
+    base.category = e.category === 'competition' ? 'variation' : e.category
+    base.variationOf = e.variationOf ?? e.id
+  }
+  return base
+}
+
+export function CustomExerciseEditor({
+  open,
+  onClose,
+  base,
+  mode,
+}: {
+  open: boolean
+  onClose: () => void
+  base?: CatalogExercise
+  mode: 'create' | 'edit' | 'duplicate'
+}) {
+  const { ctx } = useDb()
+  const toast = useToast()
+  const [d, setD] = useState<CustomExerciseInput>(blank)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    if (open) {
+      setD(base && mode !== 'create' ? fromExercise(base, mode) : blank())
+      setError(null)
+    }
+  }, [open, base, mode])
+
+  const toggle = <T,>(list: readonly T[], v: T): T[] =>
+    list.includes(v) ? list.filter((x) => x !== v) : [...list, v]
+  const setTissue = (id: TissueId, level: ExposureLevel | 'none') => {
+    const rest = d.tissues.filter((t) => t.id !== id)
+    setD({ ...d, tissues: level === 'none' ? rest : [...rest, { id, level }] })
+  }
+
+  async function save() {
+    if (!d.name.trim()) return setError('Give the exercise a name.')
+    if (!d.primary.length) return setError('Pick at least one primary muscle.')
+    setBusy(true)
+    try {
+      const machine =
+        d.loadConvention === 'stack' ||
+        d.loadConvention === 'plate-loaded' ||
+        d.loadConvention === 'assistance'
+      const rec = await saveCustomExercise(ctx(), {
+        ...d,
+        name: d.name.trim(),
+        action: d.action.trim() || d.name.trim(),
+        rom: d.rom.trim() || 'As comfortable.',
+        comparability: machine ? 'equipment-instance' : 'exercise',
+        setTypes:
+          d.tracking === 'time'
+            ? ['timed']
+            : d.setTypes.filter((t) => t !== 'timed').length
+              ? d.setTypes.filter((t) => t !== 'timed')
+              : ['working'],
+        typical:
+          d.tracking === 'time' ? { ...d.typical, secPerRep: 1, repRange: [20, 45] } : d.typical,
+        resilience:
+          d.category === 'resilience'
+            ? (d.resilience ?? {
+                focus: d.tissues.map((t) => t.id),
+                mode: d.tracking === 'time' ? 'isometric' : 'controlled',
+                evidence: 'practice',
+                evidenceNote: 'User-defined conditioning exercise.',
+              })
+            : undefined,
+      })
+      toast({ message: 'Exercise saved.', tone: 'good' })
+      onClose()
+      if (mode !== 'edit') navigate({ name: 'exercise', id: rec.id })
+    } catch (e) {
+      setError(
+        e instanceof RepoError
+          ? `${e.userMessage}${e.issues?.[0] ? ` (${e.issues[0]})` : ''}`
+          : 'Could not save.',
+      )
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Sheet
+      open={open}
+      onClose={onClose}
+      title={mode === 'edit' ? 'Edit exercise' : 'Custom exercise'}
+      size="full"
+      footer={
+        <Button variant="primary" block size="lg" loading={busy} onClick={() => void save()}>
+          Save exercise
+        </Button>
+      }
+    >
+      <div className="space-y-5 pb-4">
+        <Field label="Name" htmlFor="cx-name">
+          <TextInput
+            id="cx-name"
+            value={d.name}
+            onChange={(e) => setD({ ...d, name: e.target.value })}
+            maxLength={80}
+          />
+        </Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Movement" htmlFor="cx-pattern">
+            <Select
+              id="cx-pattern"
+              value={d.pattern}
+              onChange={(e) =>
+                setD({ ...d, pattern: e.target.value as CustomExerciseInput['pattern'] })
+              }
+            >
+              {MOVEMENT_PATTERNS.map((p) => (
+                <option key={p} value={p}>
+                  {PATTERN_LABEL[p]}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Type" htmlFor="cx-cat">
+            <Select
+              id="cx-cat"
+              value={d.category}
+              onChange={(e) =>
+                setD({ ...d, category: e.target.value as CustomExerciseInput['category'] })
+              }
+            >
+              {(['variation', 'compound', 'accessory', 'resilience'] as const).map((c) => (
+                <option key={c} value={c}>
+                  {CATEGORY_LABEL[c]}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        </div>
+        <Field
+          label="How it is loaded"
+          hint="Machine stacks and plate-loaded machines are tracked per machine."
+        >
+          <Select
+            aria-label="Load convention"
+            value={d.loadConvention}
+            onChange={(e) =>
+              setD({
+                ...d,
+                loadConvention: e.target.value as CustomExerciseInput['loadConvention'],
+              })
+            }
+          >
+            {CONVENTIONS.map((c) => (
+              <option key={c} value={c}>
+                {LOAD_CONVENTION_LABEL[c]}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Logged as">
+            <Segmented
+              size="sm"
+              label="Tracking"
+              value={d.tracking}
+              onChange={(v) => setD({ ...d, tracking: v })}
+              options={[
+                { value: 'reps', label: 'Reps' },
+                { value: 'time', label: 'Time' },
+              ]}
+            />
+          </Field>
+          <Field label="Sides">
+            <Segmented
+              size="sm"
+              label="Laterality"
+              value={d.laterality}
+              onChange={(v) => setD({ ...d, laterality: v })}
+              options={[
+                { value: 'bilateral', label: 'Both' },
+                { value: 'unilateral', label: 'One' },
+              ]}
+            />
+          </Field>
+        </div>
+        <ChipGroup
+          label="Primary muscles"
+          values={MUSCLE_IDS}
+          selected={d.primary}
+          render={(m) => MUSCLE_LABEL[m]}
+          onToggle={(m) =>
+            setD({
+              ...d,
+              primary: toggle(d.primary, m) as MuscleId[],
+              secondary: d.secondary.filter((x) => x !== m),
+            })
+          }
+        />
+        <ChipGroup
+          label="Secondary muscles"
+          values={MUSCLE_IDS.filter((m) => !d.primary.includes(m))}
+          selected={d.secondary}
+          render={(m) => MUSCLE_LABEL[m]}
+          onToggle={(m) => setD({ ...d, secondary: toggle(d.secondary, m) as MuscleId[] })}
+        />
+        <ChipGroup
+          label="Equipment needed"
+          values={EQUIPMENT_KINDS}
+          selected={d.equipment}
+          render={(k) => EQUIPMENT_LABEL[k]}
+          onToggle={(k) =>
+            setD({ ...d, equipment: toggle(d.equipment, k) as CatalogEquipmentKind[] })
+          }
+        />
+        <fieldset>
+          <legend className="mb-2 text-[14px] font-semibold">Tendon loading (optional)</legend>
+          <div className="space-y-2">
+            {TISSUE_IDS.map((t) => {
+              const cur = d.tissues.find((x) => x.id === t)?.level ?? 'none'
+              return (
+                <div key={t} className="flex items-center justify-between gap-2">
+                  <span className="text-[14px]">{TISSUE_LABEL[t]}</span>
+                  <div className="w-52 shrink-0">
+                    <Segmented
+                      size="sm"
+                      label={`${TISSUE_LABEL[t]} level`}
+                      value={cur}
+                      onChange={(v) => setTissue(t, v)}
+                      options={[
+                        { value: 'none', label: '—' },
+                        { value: 'low', label: 'Low' },
+                        { value: 'moderate', label: 'Mod' },
+                        { value: 'high', label: 'High' },
+                      ]}
+                    />
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </fieldset>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Rest (min s)" htmlFor="cx-rest">
+            <TextInput
+              id="cx-rest"
+              inputMode="numeric"
+              value={String(d.typical.restSec[0])}
+              onChange={(e) => {
+                const n = Math.max(0, Math.min(900, Number(e.target.value) || 0))
+                setD({
+                  ...d,
+                  typical: { ...d.typical, restSec: [n, Math.max(n, d.typical.restSec[1])] },
+                })
+              }}
+            />
+          </Field>
+          <Field label="Increment (lb)" htmlFor="cx-inc">
+            <TextInput
+              id="cx-inc"
+              inputMode="decimal"
+              value={String(d.increments.lb)}
+              onChange={(e) => {
+                const n = Number(e.target.value)
+                if (n > 0)
+                  setD({ ...d, increments: { lb: n, kg: Math.round(n * 0.45359237 * 4) / 4 || 1 } })
+              }}
+            />
+          </Field>
+        </div>
+        <Field label="Notes on technique (optional)" htmlFor="cx-action">
+          <TextInput
+            id="cx-action"
+            value={d.action}
+            onChange={(e) => setD({ ...d, action: e.target.value })}
+            maxLength={200}
+          />
+        </Field>
+        {error ? (
+          <Banner tone="bad" role="alert">
+            {error}
+          </Banner>
+        ) : null}
+      </div>
+    </Sheet>
+  )
+}
+
+function ChipGroup<T extends string>({
+  label,
+  values,
+  selected,
+  render,
+  onToggle,
+}: {
+  label: string
+  values: readonly T[]
+  selected: readonly T[]
+  render: (v: T) => string
+  onToggle: (v: T) => void
+}) {
+  return (
+    <fieldset>
+      <legend className="mb-2 text-[14px] font-semibold">{label}</legend>
+      <div className="flex flex-wrap gap-1.5">
+        {values.map((v) => {
+          const on = selected.includes(v)
+          return (
+            <button
+              key={v}
+              type="button"
+              aria-pressed={on}
+              onClick={() => onToggle(v)}
+              className={cx(
+                'min-h-9 rounded-full border px-3 text-[13px] font-semibold',
+                on ? 'border-text bg-text text-bg' : 'border-line bg-surface text-text-2',
+              )}
+            >
+              {render(v)}
+            </button>
+          )
+        })}
+      </div>
+    </fieldset>
+  )
+}

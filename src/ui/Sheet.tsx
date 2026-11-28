@@ -1,0 +1,139 @@
+import { useEffect, useRef, type ReactNode } from 'react'
+import { cx } from './cx'
+import { IconButton } from './Button'
+
+/**
+ * Bottom sheet built on the native <dialog> element (focus trapping, Escape, inert background and
+ * top-layer rendering come from the platform). Closing via Escape or backdrop calls onClose.
+ */
+export function Sheet({
+  open,
+  onClose,
+  title,
+  children,
+  footer,
+  size = 'auto',
+  dismissible = true,
+  labelledBy,
+}: {
+  open: boolean
+  onClose: () => void
+  title?: ReactNode
+  children: ReactNode
+  footer?: ReactNode
+  size?: 'auto' | 'tall' | 'full'
+  dismissible?: boolean
+  labelledBy?: string
+}) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const d = ref.current
+    if (!d) return
+    if (open && !d.open) {
+      if (typeof d.showModal === 'function') d.showModal()
+      else d.setAttribute('open', '')
+    } else if (!open && d.open) {
+      d.close()
+    }
+  }, [open])
+
+  useEffect(() => {
+    const d = ref.current
+    if (!d) return
+    const onCancel = (e: Event) => {
+      e.preventDefault()
+      if (dismissible) onClose()
+    }
+    // Backdrop click is a pointer convenience; Escape (the dialog 'cancel' event) is the keyboard path.
+    const onBackdrop = (e: MouseEvent) => {
+      if (dismissible && e.target === d) onClose()
+    }
+    d.addEventListener('cancel', onCancel)
+    d.addEventListener('click', onBackdrop)
+    return () => {
+      d.removeEventListener('cancel', onCancel)
+      d.removeEventListener('click', onBackdrop)
+    }
+  }, [dismissible, onClose])
+
+  return (
+    <dialog
+      ref={ref}
+      aria-labelledby={labelledBy}
+      aria-label={labelledBy ? undefined : typeof title === 'string' ? title : undefined}
+      className={cx(
+        'm-0 mt-auto w-full max-w-none bg-transparent p-0 text-text backdrop:bg-black/45 sm:m-auto sm:max-w-lg',
+        'open:animate-sheet',
+      )}
+    >
+      {open ? (
+        <div
+          className={cx(
+            'safe-bottom flex flex-col rounded-t-[28px] border border-line bg-surface shadow-2xl sm:rounded-[28px]',
+            size === 'tall' && 'max-h-[88dvh] min-h-[60dvh]',
+            size === 'full' && 'h-[94dvh]',
+            size === 'auto' && 'max-h-[92dvh]',
+          )}
+        >
+          <div className="flex items-center justify-between gap-2 px-5 pb-1 pt-4">
+            <div className="min-w-0 text-[19px] font-bold" id={labelledBy}>
+              {title}
+            </div>
+            {dismissible ? <IconButton icon="x" label="Close" onClick={onClose} /> : null}
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4">{children}</div>
+          {footer ? <div className="border-t border-line px-5 py-3">{footer}</div> : null}
+        </div>
+      ) : null}
+    </dialog>
+  )
+}
+
+/** Confirmation dialog for destructive or consequential actions. */
+export function ConfirmSheet({
+  open,
+  title,
+  body,
+  confirmLabel,
+  tone = 'primary',
+  onConfirm,
+  onCancel,
+  busy,
+}: {
+  open: boolean
+  title: string
+  body: ReactNode
+  confirmLabel: string
+  tone?: 'primary' | 'danger'
+  onConfirm: () => void
+  onCancel: () => void
+  busy?: boolean
+}) {
+  return (
+    <Sheet open={open} onClose={onCancel} title={title}>
+      <div className="pb-2 text-[15px] text-text-2">{body}</div>
+      <div className="mt-4 flex flex-col gap-2">
+        <button
+          type="button"
+          onClick={onConfirm}
+          disabled={busy}
+          className={cx(
+            'min-h-14 rounded-2xl text-base font-semibold disabled:opacity-50',
+            tone === 'danger'
+              ? 'bg-bad text-white dark:text-[#111112]'
+              : 'bg-accent text-on-accent',
+          )}
+        >
+          {confirmLabel}
+        </button>
+        <button
+          type="button"
+          onClick={onCancel}
+          className="min-h-12 rounded-2xl font-semibold text-text-2 hover:bg-surface-2"
+        >
+          Cancel
+        </button>
+      </div>
+    </Sheet>
+  )
+}

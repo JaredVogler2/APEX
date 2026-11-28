@@ -1,0 +1,170 @@
+# APEX data dictionary
+
+Canonical definitions live in `src/data/schema.ts` (Zod) and `src/data/db.ts` (Dexie stores). This
+document explains semantics; if they disagree, the code wins and this file must be fixed.
+
+## Conventions (all tables)
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `id` | string (UUIDv7) | Stable, time-ordered, globally unique. Never reused. Seeded catalog IDs are human-readable slugs (`bench-press`) and are never deleted, only deprecated. |
+| `createdAt`, `updatedAt` | number (epoch ms, UTC) | Wall-clock instants. |
+| `tz` | string (IANA) | Time zone in effect when the event happened (e.g. `America/Chicago`). |
+| `localDate` | `YYYY-MM-DD` | Calendar date in `tz` at the event. Day/week bucketing uses this, never re-derived from UTC, so DST and travel do not move workouts between days. |
+| `source` | enum | `user`, `baseline` (self-reported starting point), `import`, `demo`, `planner`, `coach-proposal`, `system`. |
+| `rev` | integer ≥ 1 | Incremented on every update; used for optimistic concurrency and stale-proposal detection. |
+| `deletedAt` | number \| null | Soft delete. Analytics ignore rows with a value. Undo clears it. |
+
+**Missing vs zero.** Unknown numeric values are `null`, never `0`. `reps: 0` means a failed attempt
+with zero completed reps; `reps: null` means "not a rep-based set" (e.g. timed hold).
+
+**Mass.** Canonical unit is **kilograms** (`*Kg` fields, IEEE double). Every user-entered mass also
+stores `entered: { value, unit }` exactly as typed so display and audits can reproduce it without
+rounding drift. Comparisons use an epsilon of 1e-6 kg. Display converts with `1 lb = 0.45359237 kg`
+(exact by definition) and rounds for presentation only.
+
+**Load convention** (`loadConvention`, snapshotted on every set):
+
+| Value | `loadKg` means | Comparable with |
+| --- | --- | --- |
+| `total` | Total external load including bar (barbell, trap bar, machine total). | Same exercise + standard. |
+| `per-hand` | Load in each hand (dumbbells, kettlebells). | Same exercise, per hand. |
+| `stack` | Selected pin weight on a specific machine. | **Only the same equipment instance.** |
+| `plate-loaded` | Plates added to a specific plate-loaded machine (sled weight noted separately). | Only the same equipment instance. |
+| `assistance` | Counterweight assisting the athlete (higher = easier). | Same machine; never treated as added load. |
+| `bodyweight-plus` | Added external load on a bodyweight movement (belt/vest); body mass snapshotted separately. | Same exercise. |
+| `band` | No mass; band label recorded. | Same band label only. |
+| `none` | Unloaded/bodyweight only, no added load. | Same exercise. |
+
+## Training tables (database `apex`; mirror schema in `apex-demo`)
+
+### `profiles` (one active profile)
+`displayName?` (optional, never required), `unitSystem` (`lb`/`kg`), `experience`
+(`new`/`novice`/`intermediate`/`advanced`/`unknown`), `trainingDaysPerWeek?`, `preferredDays?`
+(0–6), `sessionMinutes` (default 50), `dotsCategory?` (`male`/`female`; optional, only for the DOTS
+coefficient set), `liftStandards` (bench pause `paused`/`touch-and-go`, squat depth
+`competition`/`parallel`/`unspecified`, deadlift style `conventional`/`sumo`/`either`, gear
+`raw`/`wraps`/`equipped`, deadlift straps allowed), `limitationsNote?`, `onboardingCompletedAt?`.
+
+### `goals`
+`kind` (`total` | `lift` | `bodyweight`), `lifts` (subset of `squat`/`bench`/`deadlift`),
+`targetKg` + `entered`, `rule` (`actual-single`; e.g. verified/self-confirmed completed singles),
+`window` (`rolling-days` with `days` | `same-day`), `includeBaselines` (default false),
+`independent` (bench 315 is evaluated independently of the total), `status`
+(`active`/`achieved`/`archived`), `priority`.
+
+### `baselines`
+Self-reported starting points entered during onboarding (`liftGroup`, `exerciseId`, `loadKg`,
+`entered`, `reps`, `performedOn?`, `standard`, `note?`). Used to seed planning loads; shown as
+"self-reported"; excluded from verified achievements unless the goal opts in.
+
+### `exercises` (custom only)
+Same shape as catalog entries (`domain/catalog/types.ts`) with `source: 'custom'`.
+
+### `exercisePrefs`
+`exerciseId`, `favorite`, `hidden`, `note?`, `lastUsedAt?` — user preferences layered on seeded
+or custom exercises without mutating catalog data.
+
+### `equipment`
+`kind` (`barbell`, `plates`, `dumbbells`, `kettlebells`, `machine-selectorized`,
+`machine-plate-loaded`, `cable`, `bench`, `rack`, `band`, `bodyweight-station`, `other`), `name`,
+`unit`, `available`, `location?`, plus kind-specific fields: `barKg`, `plates` (weight + pair
+count), `collarsKg`, `dumbbellKg[]`, `stack` (min/max/step, add-on weights), `cableRatio`,
+`brand?`, `model?`, `settings` (seat/pad positions as free key/value), `smallestIncrementKg`.
+
+### `sessions`
+`status` (`in-progress`/`completed`/`abandoned`), `kind` (`freeform`/`repeat`/`template`/
+`generated`), `title`, `planSnapshot?` (planned items + time estimate at start), `programId?`,
+`startedAt`, `endedAt?`, `tz`, `localDate`, `timeBudgetMin`, `pauses[]` (start/end),
+`restTimer?` (`startedAt`, `durationSec`, `deadlineAt`, `afterSetId`) — the timer is an absolute
+deadline so reloads, background throttling and screen lock cannot drift it — `activeSlotId?`,
+`endReason?`, `notes?`, `nextSessionNote?`, `readinessId?`.
+
+### `slots` (planned exercises within a session)
+`sessionId`, `order`, `exerciseId`, `equipmentId?`, `role` (`main`/`secondary`/`accessory`/
+`resilience`), `prescription` (`sets[]` of `{setType, targetReps?, targetRepsMax?, targetLoadKg?,
+targetRir?, targetDurationSec?, restSec, tempo?, side?}`), `status` (`pending`/`active`/`done`/
+`skipped`), `skipReason?`, `substitutedFrom?`, `supersetGroup?`, `addedMidSession`.
+
+### `sets` (actual performed sets — the ground truth)
+`sessionId`, `slotId?`, `exerciseId`, `equipmentId?`, `opId` (client idempotency key: a repeated
+log with the same `opId` returns the existing set), `order`, `setType` (`warmup`/`working`/`top`/
+`backoff`/`amrap`/`drop`/`timed`), `side` (`both`/`left`/`right`), `loadConvention`, `loadKg?`,
+`entered?`, `assistanceKg?`, `bodyMassKg?` (snapshot), `bandLabel?`, `reps?`, `failedReps?`,
+`completed` (false = failed attempt), `durationSec?` + `durationMeasured` (never inferred),
+`rir?`, `rpe?` (either, neither required), `tempo?` (`ecc`/`pauseBottom`/`con`/`pauseTop` seconds),
+`isometricAngle?`, `romNote?`, `standard?` (lift-standard snapshot), `verification` (`none`/
+`self-confirmed`/`witnessed`/`video`), `stickingPoint?`, `techniqueNote?`, `painScore?` +
+`painRegion?`, `note?`, `planned?` (snapshot of the target), `startedAt?`, `completedAt`,
+`restBeforeSec?` (measured only), `tz`, `localDate`.
+
+### `bodyMetrics`
+`kind` (`body-mass`), `valueKg`, `entered`, `measuredAt`, `tz`, `localDate`, `context?`
+(`morning`/`evening`/`post-workout`/`other`), `note?`.
+
+### `readiness`
+`at`, `sessionId?`, `sleepHours?`, `sleepQuality?` (1–5), `energy?`, `soreness?`, `stress?`
+(1–5), `note?`. All optional; missing ≠ neutral.
+
+### `symptoms`
+`at`, `phase` (`before`/`during`/`after`/`next-day`/`general`), `region`, `side?`, `pain`
+(0–10), `quality?` (`ache`/`sharp`/`stiffness`/`burning`/`tingling`/`other`),
+`morningStiffnessMin?`, `redFlags` (`suddenPop`, `severeWeakness`, `lossOfFunction`,
+`numbness`, `rapidSwelling`, `worsening`, `systemic` — e.g. chest pain, fainting), `sessionId?`,
+`exerciseId?`, `note?`. Privacy-sensitive: never sent to AI without the `symptoms` consent
+category; individually deletable; included in exports (user-controlled), excluded from CSV.
+
+### `restrictions`
+`origin` (`clinician`/`self`), `regions[]`, `exerciseIds[]`, `patterns[]`, `rule` (`avoid`/
+`no-progression`/`max-load`/`rom-limit`), `maxLoadKg?`, `note?`, `startsOn`, `reviewOn?`,
+`active`. Clinician restrictions are entered by the user; APEX never diagnoses.
+
+### `programs`
+`name`, `templateId`, `version`, `parentId?` (previous version), `status` (`active`/
+`superseded`/`archived`/`draft`), `startedOn`, `blocks[]` (phase, weeks, day templates, slot
+specs, progression policies), `weekIndex`, `createdBy` (`user`/`planner`/`coach-proposal`).
+
+### `interventions` / `experiments`
+Plateau interventions (stage 06) and N-of-1 experiments (stage 10): `liftKey`, `hypothesis`,
+`evidenceIds[]`, `change` (structured), `status`, `baselineWindow`, `followUpWindow`, `reviewOn`,
+`confounders[]`, `outcome?`, `decision?`.
+
+### Coach tables
+`coachThreads` (`title`, `summary?`, `summaryProvenance?`), `coachMessages` (`threadId`, `role`,
+`text`, `toolCalls?`, `toolResults?` (compact), `evidenceIds[]`, `usage?`, `provider?`,
+`model?`), `proposals` (`kind`, `status` `pending`/`accepted`/`rejected`/`stale`/`invalid`,
+`payload`, `base` {entity, id, rev}, `diff`, `rationale`, `evidenceIds`, `assumptions`, `risks`,
+`alternatives`, `validation`, `decidedAt?`), `memories` (`kind` `preference`/`strategy`/
+`hypothesis`/`fact`, `text`, `status` `confirmed`/`unconfirmed`, `provenance`, `reviewOn?`).
+No hidden chain-of-thought is stored.
+
+### `auditEvents` (append-only)
+`at`, `entity`, `entityId`, `action` (`create`/`update`/`delete`/`restore`/`accept`/`reject`/
+`import`/`migrate`), `actor` (`user`/`coach-proposal`/`planner`/`system`/`import`), `summary`,
+`before?`, `after?` (compact JSON, no credentials).
+
+### `settings` (key/value)
+Theme, units, feature flags, timer sound/haptics, AI configuration **without credentials**
+(provider, model, endpoint origin, consent categories, budgets, usage counters), storage nudges.
+
+## Credential database `apex-vault` (separate, never exported)
+`credentials`: `providerConfigId`, `label`, `kdf` (`PBKDF2`, `SHA-256`, `iterations`, `salt`),
+`cipher` (`AES-GCM`, `iv`), `ciphertext`, `createdAt`. Present only when the user opts into
+encrypted persistence. Plaintext credentials exist only in memory.
+
+## Export formats
+- **JSON (lossless)**: `{ format: 'apex-export', formatVersion, schemaVersion, appVersion,
+  exportedAt, mode: 'real', tables: {…}, checksum }`. Credentials and the vault are never included.
+- **CSV**: `sets` and `body-mass` with explicit unit columns.
+- **Encrypted backup** (`.apexbackup`): the JSON export encrypted with AES-GCM, PBKDF2-SHA-256 key
+  from a passphrase; header carries KDF parameters, salt and IV.
+
+## Retention
+Data stays until the user deletes it. Soft-deleted rows are purged after 30 days (configurable).
+Audit events are kept for 1 year by default. "Delete all data" removes both databases, caches and
+the vault after confirmation.
+
+## Migrations
+Dexie `version(n).stores(...).upgrade(fn)`. Rules: never drop user data silently; each upgrade has a
+test that opens a frozen fixture of the previous version and verifies the result; import of an
+older export runs the same pure migration functions before validation.

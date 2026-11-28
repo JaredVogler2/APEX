@@ -1,0 +1,47 @@
+# Exercise-science references, scope and confidence
+
+APEX uses research to choose **conservative defaults and honest explanations**, not to make medical
+claims. Confidence: **High** = consistent meta-analytic support in relevant populations;
+**Moderate** = supported but population/protocol-limited; **Low** = small studies, mixed results or
+practice-based convention. Citations were curated from the literature as known to the authors on
+2026-11-28; verify primary sources before relying on any specific number.
+
+## Strength estimation
+| Topic | How APEX uses it | Sources | Confidence / limits |
+| --- | --- | --- | --- |
+| e1RM formulas | Epley `w·(1+r/30)`; Brzycki `w·36/(37−r)`; default rep window 2–8 (configurable ≤ 12); a single is its own load; estimates are labelled and never shown as achievements. | Epley B. *Poundage Chart*, 1985; Brzycki M. JOPERD 1993;64(1):88–90; LeSuer DA et al. J Strength Cond Res 1997;11(4):211–213 | Moderate within ~10 reps; error grows with reps and differs by lift (deadlift often underestimated). |
+| RIR / RPE | Optional effort entry (RIR or RPE, never both required); RIR-adjusted e1RM shown separately. | Zourdos MC et al. J Strength Cond Res 2016;30(1):267–275; Helms ER et al. Strength Cond J 2016;38(4):42–49; Halperin I et al. Sports Med 2022;52:377–390 | Moderate; prediction error ≈ 1–2 reps, larger far from failure — APEX treats RIR as noisy. |
+| Autoregulation vs fixed % | Load targets combine recent performance and target RIR with caps on change. | Helms ER et al. Front Physiol 2018;9:247 | Moderate (trained men, short trials). |
+
+## Programming
+| Topic | Use | Sources | Confidence / limits |
+| --- | --- | --- | --- |
+| Weekly volume | Hard-set targets per lift/muscle with diminishing returns; avoid sudden spikes. | Schoenfeld BJ et al. J Sports Sci 2017;35(11):1073–1082; Ralston GW et al. Sports Med 2017;47(12):2585–2601 | Moderate; dose–response for strength flatter than for hypertrophy. |
+| Frequency | Bench emphasis via 2–3 exposures/week; squat/deadlift balanced 1–2×. | Grgic J et al. Sports Med 2018;48(5):1207–1220; Schoenfeld BJ et al. J Sports Sci 2019;37(11):1286–1295 | Moderate; frequency mostly a way to distribute volume. |
+| Rest intervals | Main lifts default 3–4 min, secondary 2–3, accessories 60–120 s; never compressed to fit time. | Schoenfeld BJ et al. J Strength Cond Res 2016;30(7):1805–1812; Grgic J et al. Sports Med 2018;48(1):137–151 | Moderate; longer rests favour strength in trained lifters. |
+| Time-efficient design | Trim lower-priority work first; supersets only for non-competing accessories. | Iversen VM et al. Sports Med 2021;51(10):2079–2095; Weakley JJS et al. Eur J Appl Physiol 2017;117(9):1877–1889; Robbins DW et al. J Strength Cond Res 2010;24(10):2873–2882 | Moderate. |
+| Periodization | Simple, stable block structure; no daily strategy switching. | Williams TD et al. Sports Med 2017;47(10):2083–2100 | Moderate; periodized ≥ non-periodized for strength, models broadly similar. |
+| Warm-up | Progressive specific ramp (capped sets) before main lifts. | McCrary JM et al. Br J Sports Med 2015;49(14):935–942 | Low–moderate; ramp structure is convention. |
+| Sticking points | Logged as observations only; not proof of a weak muscle. | Kompf J, Arandjelović O. Sports Med 2016;46(6):751–762 | Low for diagnostic use. |
+
+## Tendon and connective tissue (stage 05)
+| Topic | Use | Sources | Confidence / limits |
+| --- | --- | --- | --- |
+| Tendon adaptation to load | Healthy tendons adapt to sustained, relatively high loads and long contraction durations over weeks–months; slower than muscle. Used to justify consistent, progressive exposure — not a tendon-force model. | Bohm S, Mersmann F, Arampatzis A. Sports Med Open 2015;1:7; Lazarczuk SL et al. Sports Med 2022;52(10):2405–2429; Magnusson SP, Kjaer M. J Physiol 2019;597(5):1283–1298 | Moderate for lower limb (Achilles/patellar); **upper-limb evidence is sparse** — labelled in UI. |
+| Heavy slow resistance (HSR) | Slow-tempo options (e.g. 3 s up / 3 s down) in the catalog. | Kongsgaard M et al. Scand J Med Sci Sports 2009;19(6):790–802; Beyer R et al. Am J Sports Med 2015;43(7):1704–1711 | Moderate in **tendinopathy** populations; APEX does not prescribe rehab. |
+| Eccentrics | Available, not presented as uniquely superior. | Alfredson H et al. Am J Sports Med 1998;26(3):360–366; Beyer 2015; Malliaras P et al. Sports Med 2013;43(4):267–286 | Moderate; comparable outcomes to HSR in trials. |
+| Isometrics | Sub-maximal holds (no maximal isometrics by default); pain-relief effects **not** claimed. | Rio E et al. Br J Sports Med 2015;49(19):1277–1283 (n = 6); Holden S et al. J Sci Med Sport 2020;23(3):208–214 (no superior analgesia) | Low for analgesia; mixed. |
+| Hamstring/adductor programmes | Nordic and Copenhagen variants offered as optional conditioning; **no injury-prevention promise**. | van Dyk N et al. Br J Sports Med 2019;53(21):1362–1370; Harøy J et al. Br J Sports Med 2019;53(3):150–157 | Moderate in field-sport athletes only. |
+| Symptom monitoring | Next-day check-ins; increasing or sharp pain blocks progression of affected work and prompts clinician review. Thresholds are conservative product rules, not a clinical protocol. | Silbernagel KG et al. Am J Sports Med 2007;35(6):897–906 (pain-monitoring model in Achilles rehab — context only) | Low as a general rule; APEX never prescribes rehab or return-to-sport timelines. |
+
+## Analytics methods
+| Topic | Use | Sources |
+| --- | --- | --- |
+| Robust trend | Theil–Sen slope with rank-based confidence interval; minimum points and span before showing trends; forecasts only as ranges. | Theil H. 1950; Sen PK. JASA 1968;63(324):1379–1389 |
+| Body-mass trend | Time-aware exponential smoothing (irregular intervals). | Walker J. *The Hacker's Diet*, 1991 (exponentially smoothed moving average) |
+| DOTS | Optional; requires body mass and the user's chosen coefficient set; formula and categories shown. | DOTS formula (2019) as implemented in open powerlifting tooling; coefficients verified by unit tests against published reference values. |
+
+## Explicit non-claims
+APEX does not calculate tendon force, health scores or injury/rupture probability; does not
+diagnose; does not guarantee injury prevention or results; does not require max testing; and
+treats all correlations as exploratory.
