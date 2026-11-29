@@ -1,9 +1,10 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useDb, useProfile } from '../../app/db-context'
+import { useDb, useProfile, useSetting } from '../../app/db-context'
 import { back, navigate } from '../../app/router'
 import { useCatalog, useEquipment } from '../../app/useCatalog'
 import { deleteCustomExercise, listPrefs, setFavorite } from '../../data/repositories/exercises'
+import { SETTINGS } from '../../data/settings'
 import { TISSUE_LABEL } from '../../domain/body/regions'
 import { getExercise } from '../../domain/catalog/catalog'
 import {
@@ -17,30 +18,28 @@ import {
   EQUIPMENT_LABEL,
   EVIDENCE_LABEL,
   EXPOSURE_LABEL,
-  MODE_LABEL,
-  MUSCLE_LABEL,
   PATTERN_LABEL,
 } from '../../domain/catalog/labels'
 import { SOURCES, isSourceKey } from '../../domain/catalog/sources'
-import type { MuscleId } from '../../domain/catalog/types'
 import { LOAD_CONVENTION_LABEL } from '../../domain/lifts/comparable'
 import { formatMass, toKg } from '../../domain/units/mass'
-import { BodyMap } from '../../ui/BodyMap'
-import { AssetSlot } from '../../ui/AssetSlot'
 import { Button, IconButton } from '../../ui/Button'
 import { Icon } from '../../ui/Icon'
 import { Badge, Banner, Card, EmptyState, SectionTitle } from '../../ui/primitives'
 import { ConfirmSheet } from '../../ui/Sheet'
 import { useToast } from '../../ui/Toast'
 import { BackButton } from '../settings/SettingsPage'
+import { ExerciseMuscleMap } from '../body/ExerciseMuscleMap'
 import { CustomExerciseEditor } from './CustomExerciseEditor'
 import { ExerciseHistory } from './ExerciseHistory'
+import { ExerciseTechnique } from './ExerciseTechnique'
 
 export function ExerciseDetail({ id }: { id: string }) {
   const { db, ctx } = useDb()
   const { exercises, ready } = useCatalog()
   const { inventory, equipment } = useEquipment()
   const profile = useProfile()
+  const [figurePref] = useSetting(SETTINGS.bodyFigure)
   const prefs = useLiveQuery(() => listPrefs(db), [db])
   const toast = useToast()
   const [editing, setEditing] = useState(false)
@@ -96,9 +95,8 @@ export function ExerciseDetail({ id }: { id: string }) {
     )
   }
   const fav = prefs?.find((p) => p.id === e.id)?.favorite ?? false
-  const intensity: Partial<Record<MuscleId, number>> = {}
-  for (const m of e.secondary) intensity[m] = 0.4
-  for (const m of e.primary) intensity[m] = 1
+  const figure =
+    figurePref === 'auto' ? (profile?.dotsCategory === 'female' ? 'female' : 'male') : figurePref
   const hasEquipment = (equipment?.length ?? 0) > 0
   const available = equipmentAvailable(e, inventory)
 
@@ -148,69 +146,13 @@ export function ExerciseDetail({ id }: { id: string }) {
         </div>
       ) : null}
 
-      <Card className="mt-4">
-        <BodyMap intensity={intensity} label={`Muscles worked by ${e.name}`} height={200} />
-        <div className="mt-3 grid grid-cols-2 gap-3 text-[14px]">
-          <div>
-            <p className="text-[12px] font-semibold uppercase tracking-wide text-text-2">Primary</p>
-            <ul>
-              {e.primary.map((m) => (
-                <li key={m}>{MUSCLE_LABEL[m]}</li>
-              ))}
-            </ul>
-          </div>
-          <div>
-            <p className="text-[12px] font-semibold uppercase tracking-wide text-text-2">
-              Secondary
-            </p>
-            <ul>
-              {e.secondary.length ? (
-                e.secondary.map((m) => <li key={m}>{MUSCLE_LABEL[m]}</li>)
-              ) : (
-                <li className="text-text-2">—</li>
-              )}
-            </ul>
-          </div>
-        </div>
-        <p className="mt-3 text-[12px] text-text-3">
-          Approximate regions for orientation, not measured muscle activity.
-        </p>
+      <SectionTitle>How to</SectionTitle>
+      <Card className="p-3">
+        <ExerciseTechnique exercise={e} />
       </Card>
 
-      <SectionTitle>How to</SectionTitle>
-      <AssetSlot
-        slot={`exercise-${e.id}`}
-        alt={`Illustration of the ${e.name}`}
-        ratio="4 / 5"
-        className="mx-auto mb-3 max-w-72 object-contain bg-surface-2"
-      />
-      <Card className="space-y-2 text-[15px]">
-        <p>{e.action}</p>
-        <p className="text-text-2">
-          <span className="font-semibold text-text">Range: </span>
-          {e.rom}
-        </p>
-        {e.cues.length ? (
-          <ul className="space-y-1 pt-1">
-            {e.cues.map((c) => (
-              <li key={c} className="flex gap-2">
-                <Icon name="check" size={18} className="mt-0.5 shrink-0 text-good" />
-                {c}
-              </li>
-            ))}
-          </ul>
-        ) : null}
-        {e.resilience ? (
-          <p className="rounded-xl bg-info-soft p-3 text-[14px] text-text">
-            <span className="font-semibold">{MODE_LABEL[e.resilience.mode]}</span>
-            {e.resilience.holdSec ? ` · default hold ${e.resilience.holdSec} s` : ''}
-            {e.resilience.tempo
-              ? ` · tempo ${e.resilience.tempo.ecc}-${e.resilience.tempo.pauseBottom}-${e.resilience.tempo.con}-${e.resilience.tempo.pauseTop}`
-              : ''}
-            {e.resilience.angleNote ? ` · ${e.resilience.angleNote}` : ''}
-          </p>
-        ) : null}
-      </Card>
+      <SectionTitle>Muscles worked</SectionTitle>
+      <ExerciseMuscleMap exercise={e} figure={figure} />
 
       {e.cautions.length ? (
         <>

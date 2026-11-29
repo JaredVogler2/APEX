@@ -1,0 +1,78 @@
+"""Run with Blender to render the catalog's offline exercise illustrations."""
+
+import argparse
+import json
+from pathlib import Path
+import re
+import sys
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).parent))
+
+from poses import (
+    ankle_work, cables, carries, chest_press, deadlifts, dip, elbow_work, hanging, hip_work,
+    lateral_planks, leg_machines, machine_chest, machine_isolations, pushups, rollout, rows,
+    shoulder_work, squats, step_work, vertical_press,
+)
+from studio import Studio
+
+
+RECIPES = {
+    squats: 'back-squat paused-squat tempo-squat front-squat box-squat goblet-squat spanish-squat wall-sit',
+    deadlifts: 'deadlift sumo-deadlift paused-deadlift deficit-deadlift block-pull romanian-deadlift trap-bar-deadlift good-morning',
+    chest_press: 'bench-press paused-bench close-grip-bench spoto-press pin-press tempo-bench incline-bench db-bench db-incline-bench floor-press',
+    pushups: 'push-up push-up-iso-hold plank',
+    vertical_press: 'overhead-press db-shoulder-press',
+    dip: 'dip',
+    leg_machines: 'hack-squat leg-press leg-press-slow',
+    step_work: 'single-leg-rdl bulgarian-split-squat walking-lunge step-up',
+    hip_work: 'hip-thrust hamstring-bridge-iso back-extension nordic-curl',
+    machine_isolations: 'leg-extension leg-extension-iso leg-curl hip-adduction-machine hip-abduction-machine',
+    machine_chest: 'machine-chest-press',
+    ankle_work: 'standing-calf-raise seated-calf-raise single-leg-calf-raise-slow calf-raise-iso tibialis-raise pogo-hops',
+    lateral_planks: 'side-plank copenhagen-plank',
+    hanging: 'pull-up assisted-pull-up dead-hang hanging-leg-raise',
+    rows: 'lat-pulldown barbell-row db-row chest-supported-row seated-cable-row',
+    shoulder_work: 'band-pull-apart lateral-raise rear-delt-fly cable-external-rotation side-lying-external-rotation prone-y-raise',
+    cables: 'triceps-pushdown face-pull cable-fly pallof-press',
+    elbow_work: 'overhead-triceps-extension skull-crusher db-curl hammer-curl reverse-curl wrist-flexion-slow wrist-extension-slow',
+    rollout: 'ab-rollout',
+    carries: 'farmer-carry suitcase-carry plate-pinch',
+}
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--model', type=Path, required=True, help='Directory containing base.obj, rig.json and weights.json')
+    parser.add_argument('--out', type=Path, required=True)
+    parser.add_argument('--samples', type=int, default=4)
+    parser.add_argument('--width', type=int, default=760)
+    parser.add_argument('--engine', choices=('cycles', 'eevee'), default='eevee')
+    parser.add_argument('--check-reach', action='store_true', help='Report unreachable joint targets without rendering')
+    parser.add_argument('ids', nargs='*', help='Render only these IDs when provided')
+    options = parser.parse_args(sys.argv[sys.argv.index('--') + 1:])
+    recipe = {exercise: pose for pose, ids in RECIPES.items() for exercise in ids.split()}
+    catalog = (ROOT / 'src/domain/catalog/seed.ts').read_text()
+    default_ids = re.findall(r"\bid: '([a-z0-9-]+)',", catalog)
+    ids = options.ids or default_ids
+    if missing := set(ids) - recipe.keys():
+        parser.error('Missing recipes for ' + ', '.join(sorted(missing)))
+    options.out.mkdir(parents=True, exist_ok=True)
+    studio = Studio(options.model, (options.width, round(options.width * 0.74)), options.samples, options.engine)
+    captions_file = options.out / 'captions.json'
+    captions = json.loads(captions_file.read_text()) if captions_file.exists() else {}
+    for exercise in ids:
+        studio.clear()
+        view, caption = recipe[exercise](studio, exercise)
+        if options.check_reach:
+            if studio.athlete.unreached:
+                print(exercise + ' ' + ', '.join(studio.athlete.unreached))
+            continue
+        studio.render(options.out / f'{exercise}.png', view)
+        captions[exercise] = caption
+        captions_file.write_text(json.dumps(captions, indent=2, sort_keys=True) + '\n')
+
+
+if __name__ == '__main__':
+    main()

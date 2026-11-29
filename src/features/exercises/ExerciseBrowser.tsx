@@ -10,6 +10,7 @@ import type { CatalogExercise } from '../../domain/catalog/types'
 import { cx } from '../../ui/cx'
 import { Icon } from '../../ui/Icon'
 import { Badge, EmptyState } from '../../ui/primitives'
+import { ExerciseThumbnail } from './ExerciseTechnique'
 
 export interface ExerciseBrowserProps {
   onSelect: (e: CatalogExercise) => void
@@ -133,9 +134,10 @@ export function ExerciseBrowser({
                 onClick={() => onSelect(e)}
                 className="flex min-h-14 w-full items-center gap-3 px-3 py-2.5 text-left hover:bg-surface-2"
               >
+                <ExerciseThumbnail id={e.id} />
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center gap-1.5">
-                    <span className="truncate text-[15px] font-semibold">{e.name}</span>
+                    <span className="text-[15px] font-semibold leading-snug">{e.name}</span>
                     {favorites.has(e.id) ? (
                       <Icon
                         name="star"

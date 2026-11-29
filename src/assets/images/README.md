@@ -1,5 +1,3 @@
-# Local artwork
+# Welcome artwork
 
-Use the file names and formats listed in [the artwork guide](../../../docs/ASSETS.md).
-Vite resolves images at build time. The exercise screen shows technique cues and its muscle map
-when a dedicated illustration is unavailable.
+The welcome image is in this directory. Movement stills live in `src/assets/exercises/`. See the [artwork guide](../../../docs/ASSETS.md) for the renderer and source inputs.

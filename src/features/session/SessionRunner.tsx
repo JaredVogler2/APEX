@@ -52,6 +52,7 @@ import { Sheet } from '../../ui/Sheet'
 import { Stepper } from '../../ui/Stepper'
 import { useToast, useToastPlacement } from '../../ui/Toast'
 import { ExerciseBrowser } from '../exercises/ExerciseBrowser'
+import { ExerciseGuideSheet, ExerciseThumbnail } from '../exercises/ExerciseTechnique'
 import { HoldTimer } from './HoldTimer'
 import { loadingContext, toUnit, type LoadingContext } from './loading'
 import { RestPanel } from './RestPanel'
@@ -123,7 +124,7 @@ export function SessionRunner({ id }: { id: string }) {
   const lock = useWorkoutLock(id, !!inProgress)
   const [busy, setBusy] = useState(false)
   const [sheet, setSheet] = useState<
-    null | 'add' | 'swap' | 'menu' | 'finish' | 'details' | 'set-type' | 'machine' | 'entry'
+    null | 'add' | 'swap' | 'menu' | 'finish' | 'details' | 'guide' | 'set-type' | 'machine' | 'entry'
   >(null)
   const [voiceFlag] = useFlag('voice')
   const [detailsSet, setDetailsSet] = useState<SetLog | null>(null)
@@ -684,7 +685,7 @@ export function SessionRunner({ id }: { id: string }) {
             lastComparable={lastComparable}
             loading={loading}
             draftSource={draft?.source ?? 'none'}
-            onInfo={() => navigate({ name: 'exercise', id: ex.id })}
+            onGuide={() => setSheet('guide')}
             onSwap={() => setSheet('swap')}
             onMachine={() => setSheet('machine')}
             standardLabel={
@@ -941,6 +942,8 @@ export function SessionRunner({ id }: { id: string }) {
         onResume={() => void resumeSession(ctx(), session.id)}
       />
 
+      <ExerciseGuideSheet exercise={sheet === 'guide' ? ex : undefined} onClose={() => setSheet(null)} />
+
       <Sheet open={sheet === 'add'} onClose={() => setSheet(null)} title="Add exercise" size="full">
         <ExerciseBrowser
           actionLabel="Add"
@@ -1058,7 +1061,7 @@ function ExerciseHeader({
   lastComparable,
   loading,
   draftSource,
-  onInfo,
+  onGuide,
   onSwap,
   onMachine,
   standardLabel,
@@ -1070,7 +1073,7 @@ function ExerciseHeader({
   lastComparable: SetLog | null
   loading: LoadingContext | null
   draftSource: string
-  onInfo: () => void
+  onGuide: () => void
   onSwap: () => void
   onMachine: () => void
   standardLabel: string | null
@@ -1103,13 +1106,6 @@ function ExerciseHeader({
         </div>
         <div className="flex shrink-0 gap-1">
           <IconButton
-            icon="info"
-            label="Exercise details"
-            onClick={onInfo}
-            variant="secondary"
-            size="sm"
-          />
-          <IconButton
             icon="arrowLeftRight"
             label="Swap exercise"
             onClick={onSwap}
@@ -1118,6 +1114,18 @@ function ExerciseHeader({
           />
         </div>
       </div>
+      <button
+        type="button"
+        onClick={onGuide}
+        aria-label={`How to do ${ex.name}`}
+        aria-haspopup="dialog"
+        className="mt-2 flex min-h-11 items-center gap-2 rounded-xl bg-surface-2 pr-3 text-sm font-semibold text-accent-ink"
+      >
+        <ExerciseThumbnail id={ex.id} />
+        <span className="flex items-center gap-1.5 pl-2">
+          <Icon name="bookOpen" size={16} /> How to
+        </span>
+      </button>
       {slot.rationale ? <p className="mt-1 text-[14px] text-text-2">{slot.rationale}</p> : null}
       <dl className="mt-3 space-y-1.5 text-[15px]">
         {target ? (

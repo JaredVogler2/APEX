@@ -1,4 +1,4 @@
-import { useId } from 'react'
+import { useId, type ReactNode } from 'react'
 import type { BalanceTone, BodyRegionId } from '../../domain/body/muscleBalance'
 import { FIGURE_ARTWORK, type Figure } from './atlas/artwork'
 import maleRegions from './atlas/male.json'
@@ -22,6 +22,7 @@ interface AnatomyAtlasProps {
   onSelect?: (id: BodyRegionId) => void
   weakSpot?: (id: BodyRegionId) => boolean
   thumbnail?: { region: BodyRegionId }
+  overlays?: ReactNode
   className?: string
 }
 
@@ -46,6 +47,7 @@ export function AnatomyAtlas({
   onSelect,
   weakSpot,
   thumbnail,
+  overlays,
   className,
 }: AnatomyAtlasProps) {
   const hatch = useId()
@@ -106,6 +108,7 @@ export function AnatomyAtlas({
           </g>
         )
       })}
+      {overlays}
     </svg>
   )
 }
