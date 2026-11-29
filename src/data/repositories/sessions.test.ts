@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { onboardedDb } from '../../test/fixtures'
+import { computeDashboard } from '../../domain/analytics/dashboard'
 import { newId } from '../../domain/ids/ids'
+import { addDays } from '../../domain/time/time'
+import { loadDashboardInput } from '../analyticsInput'
 import {
   addSlot,
   adjustRestTimer,
@@ -134,6 +137,43 @@ describe('sessions', () => {
     expect(a.set.loadKg).toBeCloseTo(102.0582833, 6)
     expect(a.set.entered).toEqual({ value: 225, unit: 'lb' })
     expect(a.set.restBeforeSec).toBeNull() // never inferred without a measured start
+  })
+
+  it('counts brace-loss observations once per lift and completed workout', async () => {
+    const { ctx, clock, session, bundle, db } = await setup()
+    const slotId = bundle.slots[0]!.id
+    const { set: work } = await logSet(ctx, benchSet(session.id, slotId, { stickingPoint: 'midrange' }))
+    expect(work.braceLoss).toBeUndefined()
+    const marked = await updateSet(ctx, work.id, { braceLoss: true }, work.rev)
+    expect(marked.stickingPoint).toBe('midrange')
+    const { set: missed } = await logSet(
+      ctx,
+      benchSet(session.id, slotId, { completed: false, reps: 0, failedReps: 1, braceLoss: true }),
+    )
+    const readInput = () => loadDashboardInput(db, clock.now(), clock.timeZone())
+    expect(computeDashboard(await readInput()).braceObservations).toEqual([])
+    await endSession(ctx, session.id, { reason: 'completed' })
+    const input = await readInput()
+    const liftObservation = { lift: 'bench', sessionId: session.id, localDate: session.localDate }
+    expect(computeDashboard(input).braceObservations).toEqual([liftObservation])
+
+    await updateSet(ctx, marked.id, { braceLoss: false }, marked.rev)
+    expect(computeDashboard(await readInput()).braceObservations).toEqual([liftObservation])
+
+    for (const change of [
+      { setType: 'warmup' },
+      { standard: { pause: 'touch-and-go' as const } },
+      { localDate: addDays(input.asOf, 1) },
+      { localDate: addDays(input.asOf, -84) },
+    ]) {
+      const sets = [{ ...missed, ...change }]
+      expect(computeDashboard({ ...input, sets }).braceObservations).toEqual([])
+    }
+
+    const abandoned = { ...session, status: 'abandoned' as const }
+    expect(computeDashboard({ ...input, sessions: [abandoned] }).braceObservations).toEqual([])
+    await deleteSet(ctx, missed.id)
+    expect(computeDashboard(await readInput()).braceObservations).toEqual([])
   })
 
   it('marks a slot done when its planned sets are logged, and active after the first', async () => {

@@ -2,11 +2,15 @@ import { describe, expect, it } from 'vitest'
 import { testDb } from '../test/fixtures'
 import { seedDemo } from './demo'
 import { DATA_TABLES } from './db'
+import { loadDashboardInput } from './analyticsInput'
+import { computeDashboard } from '../domain/analytics/dashboard'
+import { goalPriorities } from '../domain/strength/goalPriorities'
 
 describe('demo data', () => {
   it('fills only the demo database, with every record marked demo', async () => {
     const db = testDb('demo')
-    await seedDemo(db, Date.UTC(2026, 10, 28, 12))
+    const now = Date.UTC(2026, 10, 28, 12)
+    await seedDemo(db, now)
     const sessions = await db.sessions.toArray()
     expect(sessions.length).toBeGreaterThanOrEqual(25)
     expect(sessions.every((s) => s.status === 'completed')).toBe(true)
@@ -18,6 +22,15 @@ describe('demo data', () => {
       (s) => s.reps === 1 && s.verification === 'self-confirmed',
     )
     expect(singles.length).toBe(1)
+    const dash = computeDashboard(await loadDashboardInput(db, now))
+    expect(dash.braceObservations).toHaveLength(6)
+    expect(goalPriorities(dash, {}).priorities[0]).toMatchObject({
+      title: 'Core bracing',
+      exerciseId: 'plank',
+      confidence: 'supported',
+      lifts: expect.arrayContaining(['bench', 'squat', 'deadlift']),
+      goals: expect.arrayContaining(['1,000 lb total', '315 lb bench']),
+    })
   }, 60_000)
 
   it('refuses to run against the real database', async () => {

@@ -11,6 +11,7 @@
  *      say so and suggest a shorter safe session instead of compressing it.
  * Pure: the same inputs always give the same plan (ties broken by priority, then exercise id).
  */
+import { REGION_INFO, type BodyRegionId } from '../body/muscleBalance'
 import type { TissueId } from '../body/regions'
 import { equipmentAvailable, substitutes, type Inventory } from '../catalog/graph'
 import type { CatalogExercise } from '../catalog/types'
@@ -43,6 +44,8 @@ export interface PlannerInput {
   barKg: (exerciseId: string) => number | null
   interventions: readonly { liftKey: string; kind: string; exerciseId: string | null }[]
   readiness: 'low' | 'normal'
+  /** Athlete-selected focus for the current block. */
+  goalFocus?: { region: BodyRegionId; exerciseId: string }
   /** Competition lifts trained hard in the last 48 hours (fatigue across days). */
   recentHeavyLifts?: readonly LiftKey[]
   timeModel?: Partial<TimeModelOptions>
@@ -188,6 +191,11 @@ export function planSession(input: PlannerInput): SessionPlan {
 
   // Prescriptions.
   const slots: PlannedSlot[] = works.map((w) => buildSlot(w, input, phase))
+  // A shorter focus prescription may use this optional slot even when its usual exercise is
+  // too long for today's budget. Remember its prescription before the time pass trims it.
+  const originalAccessory = input.goalFocus
+    ? slots.findLast((slot) => slot.role === 'accessory' && slot.optional)
+    : undefined
 
   // A few minutes of targeted tendon/stability work, if it adds something new.
   const lifts = [...new Set(works.flatMap((w) => (w.spec.lift ? [w.spec.lift] : [])))]
@@ -241,9 +249,74 @@ export function planSession(input: PlannerInput): SessionPlan {
   if (over()) {
     feasible = false
     warnings.push(`Even the main lift needs about ${Math.ceil(estimate.total / 60)} minutes with safe warm-ups and rests. Do a shorter main-lift-only session, or plan this day when you have more time — rests are never cut to fit.`)
-  } else if (budgetSec - estimate.total > 12 * 60) notes.push('Finishes early — that’s fine; extra filler isn’t added.')
+  }
 
-  return { dayKey: day.key, title: day.label, phase, blockWeek, budgetSec, estimate, slots, trimmed, warnings, notes, feasible, blocked: false }
+  const plan = applyGoalFocus(input, { dayKey: day.key, title: day.label, phase, blockWeek, budgetSec, estimate, slots, trimmed, warnings, notes, feasible, blocked: false }, originalAccessory)
+  if (plan.feasible && budgetSec - plan.estimate.total > 12 * 60) plan.notes.push('Finishes early — that’s fine; extra filler isn’t added.')
+  return plan
+}
+
+function applyGoalFocus(input: PlannerInput, plan: SessionPlan, originalAccessory: PlannedSlot | undefined): SessionPlan {
+  const focus = input.goalFocus
+  if (!focus) return plan
+  const region = REGION_INFO[focus.region]
+  const defer = (reason: string): SessionPlan => ({
+    ...plan,
+    notes: [...plan.notes, `Goal focus deferred because ${reason}`],
+  })
+  if (input.readiness === 'low') return defer('readiness is low today.')
+  if (!plan.feasible) return defer('there is no time for optional work today.')
+
+  const ex = input.pool.find((exercise) => exercise.id === focus.exerciseId)
+  if (
+    !ex || ex.deprecated || ex.category === 'competition' || ex.category === 'variation'
+    || ex.fatigue === 'high' || ex.resilience?.advanced
+    || !ex.primary.some((muscle) => region.muscles.includes(muscle))
+  ) {
+    return defer('the selected exercise is unavailable as a direct accessory for this area.')
+  }
+  const check = checkExercise(ex, input.constraints)
+  if (check.mode !== 'ok' || check.maxLoadKg !== null) return defer('the selected exercise is affected by a safety restriction or symptom hold.')
+  if (input.inventory?.kinds.size && !equipmentAvailable(ex, input.inventory)) {
+    return defer('the equipment for the selected exercise is unavailable.')
+  }
+
+  const existingIdx = plan.slots.findIndex((slot) => slot.exerciseId === ex.id)
+  const existing = plan.slots[existingIdx]
+  if (existing?.role === 'main' || existing?.role === 'secondary') {
+    return defer('the selected exercise is already scheduled as part of the main work.')
+  }
+  const index = existingIdx >= 0
+    ? existingIdx
+    : plan.slots.findLastIndex((slot) => slot.role === 'accessory' && slot.optional)
+  const sourceSlot = plan.slots[index] ?? originalAccessory
+  if (!sourceSlot) return defer('there is no optional accessory slot in today’s plan.')
+
+  // Retain a compatible prescription when the movement is already scheduled. New focus work
+  // trades for existing accessory sets and is kept submaximal, using catalog rests and tracking.
+  const sets = Math.min(plan.phase === 'review' ? 1 : 2, sourceSlot.prescription.filter((set) => set.side !== 'left').length)
+  const prescription = existing && ex.tracking !== 'time'
+    ? existing.prescription
+    : defaultPrescription(ex, { sets, role: 'accessory' }).map((set) => ({
+        ...set,
+        targetRir: ex.tracking === 'reps' ? 3 : null,
+      }))
+  const rationale = `Goal focus for ${region.label}. Log the same exercise and setup to compare at your review.`
+  const replacement: PlannedSlot = existing
+    ? { ...existing, prescription, rationale: `${rationale} ${existing.rationale}`.trim() }
+    : { exerciseId: ex.id, role: 'accessory', priority: 3, optional: true, prescription, rationale }
+  const slots = [...plan.slots]
+  const firstConditioning = slots.findIndex((slot) => slot.priority === 4)
+  if (index >= 0) slots[index] = replacement
+  else slots.splice(firstConditioning >= 0 ? firstConditioning : slots.length, 0, replacement)
+  const estimate = estimateSession(slots.map((slot) => itemOf(input.pool.find((e) => e.id === slot.exerciseId)!, slot.prescription)), input.timeModel)
+  if (estimate.total > plan.budgetSec) return defer('the selected exercise does not fit today’s time budget.')
+
+  const notes = existing || sourceSlot.exerciseId === ex.id
+    ? plan.notes
+    : [...plan.notes, `For your goal focus, ${ex.name} replaces ${exName(input.pool, sourceSlot.exerciseId)}.`]
+  const trimmed = index >= 0 ? plan.trimmed : plan.trimmed.filter((item) => item.exerciseId !== sourceSlot.exerciseId)
+  return { ...plan, slots, estimate, notes, trimmed }
 }
 
 function lastReducible(p: readonly PlannedSetLike[]): number {

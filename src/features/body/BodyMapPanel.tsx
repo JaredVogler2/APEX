@@ -33,6 +33,7 @@ import {
 } from '../../domain/strength/benchmarks'
 import { BenchmarkDetails, benchmarkLabel, benchmarkResult } from './BenchmarkDetails'
 import { BodyHeatMap, type BodyHeatMode } from './BodyHeatMap'
+import { GoalTrainingPriorities } from '../progress/GoalTrainingPriorities'
 
 const SWATCH: Record<BalanceTone, string> = {
   green: 'bg-[var(--heat-green)]',
@@ -387,7 +388,7 @@ export function BodyMapPanel({
                   : undefined
               }
               selected={selection?.id}
-              onSelect={mode === 'heat' || ok ? selectFromMap : undefined}
+              onSelect={balance && mode !== 'focus' ? selectFromMap : undefined}
             />
             <div className="-mt-1 grid grid-cols-2 text-center" aria-hidden>
               <span className="mx-auto rounded-full bg-surface-2 px-3 py-0.5 text-[12px] font-semibold text-text-2">
@@ -681,6 +682,7 @@ export function BodyMapPanel({
                       <button
                         type="button"
                         aria-expanded={mode === 'heat' ? undefined : open}
+                        aria-haspopup={mode === 'heat' ? 'dialog' : undefined}
                         onClick={() =>
                           mode === 'heat'
                             ? selectFromMap(id)
@@ -726,11 +728,19 @@ export function BodyMapPanel({
                         </span>
                       </button>
                       {open ? (
-                        <ul className="list-disc space-y-0.5 px-4 pb-3 pl-11 text-[13px] text-text-2">
-                          {r.reasons.map((x) => (
-                            <li key={x}>{x}</li>
-                          ))}
-                        </ul>
+                        <div className="px-4 pb-2 pl-7 text-[13px]">
+                          <ul className="list-disc space-y-0.5 pl-4 text-text-2">
+                            {r.reasons.map((x) => <li key={x}>{x}</li>)}
+                          </ul>
+                          <button
+                            type="button"
+                            aria-haspopup="dialog"
+                            onClick={() => selectFromMap(id)}
+                            className="min-h-11 px-2 font-semibold text-accent-ink"
+                          >
+                            View muscle details
+                          </button>
+                        </div>
                       ) : null}
                     </li>
                   )
@@ -764,6 +774,7 @@ export function BodyMapPanel({
             Related lifts to review: {affectedLifts.join(', ')}.
           </p>
         ) : null}
+        {sel && dash ? <GoalTrainingPriorities dash={dash} unit={unit} region={sel.region} /> : null}
         {sel ? (
           <BenchmarkDetails
             key={sel.region}

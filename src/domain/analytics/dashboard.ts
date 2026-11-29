@@ -20,6 +20,7 @@ import {
 } from '../strength/series'
 import {
   goalStatus,
+  meetsStandard,
   supportingTargets,
   type AthleteStandards,
   type BaselineLike,
@@ -51,6 +52,7 @@ export interface RawSet {
   deletedAt: number | null
   /** Where a hard rep slowed or failed, if the athlete noted it (stage 03 set details). */
   stickingPoint?: string | null
+  braceLoss?: boolean
 }
 
 export interface RawSession {
@@ -93,6 +95,12 @@ export interface LiftSummary {
   keyChange: { date: LocalDate; note: string } | null
 }
 
+export interface BraceObservation {
+  lift: LiftGroup
+  sessionId: string
+  localDate: LocalDate
+}
+
 export interface Dashboard {
   asOf: LocalDate
   goals: (GoalStatus & { title: string })[]
@@ -110,6 +118,8 @@ export interface Dashboard {
   computedFromSets: number
   /** Sticking-point reports per competition lift over the last 8 weeks (work sets only). */
   sticking: Record<LiftGroup, Record<string, number>>
+  /** Athlete-reported brace loss over the last 84 days, counted once per lift per completed workout. */
+  braceObservations: BraceObservation[]
 }
 
 export function toAnalyticsSet(s: RawSet): AnalyticsSet | null {
@@ -350,7 +360,41 @@ export function computeDashboard(input: DashboardInput): Dashboard {
       : null,
     computedFromSets: sets.length,
     sticking: stickingCounts(input.sets, completedIds, asOf),
+    braceObservations: braceObservations(input.sets, done, input.standards, asOf),
   }
+}
+
+function braceObservations(
+  sets: readonly RawSet[],
+  completedSessions: readonly RawSession[],
+  standards: AthleteStandards,
+  asOf: LocalDate,
+): BraceObservation[] {
+  const end = dayNumber(asOf)
+  const inWindow = (date: LocalDate) => {
+    const age = end - dayNumber(date)
+    return age >= 0 && age < 84
+  }
+  const sessions = new Map(
+    completedSessions
+      .filter((session) => inWindow(session.localDate))
+      .map((session) => [session.id, session]),
+  )
+  const observations = new Map<string, BraceObservation>()
+  for (const set of sets) {
+    if (!set.braceLoss || set.deletedAt !== null || set.setType === 'warmup' || set.setType === 'timed')
+      continue
+    const session = sessions.get(set.sessionId)
+    if (!session || !inWindow(set.localDate)) continue
+    const lift = getExercise(set.exerciseId)?.liftGroup
+    if (!lift || !meetsStandard(lift, set.exerciseId, set.standard, standards)) continue
+    observations.set(`${lift}:${session.id}`, {
+      lift,
+      sessionId: session.id,
+      localDate: session.localDate,
+    })
+  }
+  return [...observations.values()]
 }
 
 /** Counts noted sticking points per lift group over the last 56 days (work sets, live sessions). */

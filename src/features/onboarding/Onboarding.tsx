@@ -16,7 +16,6 @@ import { Icon, type IconName } from '../../ui/Icon'
 import { Banner, Chip, Field, Segmented, TextInput } from '../../ui/primitives'
 import { useToast } from '../../ui/Toast'
 import { RepoError } from '../../data/errors'
-import { seedDemo } from '../../data/demo'
 import { HeightField } from '../body/HeightField'
 import { BrandLockup } from '../../ui/Brand'
 import { AssetSlot } from '../../ui/AssetSlot'
@@ -598,7 +597,8 @@ function DemoSeeder() {
         loading={state === 'busy'}
         onClick={() => {
           setState('busy')
-          seedDemo(db)
+          void import('../../data/demo')
+            .then(({ seedDemo }) => seedDemo(db))
             .then(() => navigate({ name: 'home' }, { replace: true }))
             .catch(() => setState('error'))
         }}

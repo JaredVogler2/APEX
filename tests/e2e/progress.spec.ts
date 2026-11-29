@@ -49,6 +49,7 @@ test.describe('analytics and progress', () => {
   test('demo: goals separate rolling total, same-day total and estimate', async ({ page }) => {
     await demo(page)
     await page.goto('/progress')
+    await expect(page.getByRole('region', { name: 'Goal training priorities' })).toContainText('Core bracing')
     await expect(page.getByText(/Rolling best total/)).toBeVisible()
     await expect(page.getByText(/Best same-day total/)).toBeVisible()
     await expect(page.getByText(/never counted as an achievement/)).toBeVisible()

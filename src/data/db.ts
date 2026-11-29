@@ -166,5 +166,12 @@ export const DATA_TABLES = [
 export type DataTable = (typeof DATA_TABLES)[number]
 
 export function openDb(mode: DbMode, name?: string): ApexDB {
-  return new ApexDB(mode, name)
+  const db = new ApexDB(mode, name)
+  if (mode === 'demo') {
+    db.on('ready', async (readyDb) => {
+      const { seedDemoBraceObservations } = await import('./demo')
+      await seedDemoBraceObservations(readyDb as ApexDB)
+    })
+  }
+  return db
 }

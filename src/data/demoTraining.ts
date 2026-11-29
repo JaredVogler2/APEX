@@ -8,11 +8,21 @@ import { getExercise } from '../domain/catalog/catalog'
 import { defaultPrescription } from '../domain/session/drafts'
 import type { ApexDB } from './db'
 import { ctxFor } from './repo'
-import { endSession, logSet, startSession } from './repositories/sessions'
+import { PROFILE_ID } from './repositories/profile'
+import { endSession, logSet, startSession, updateSet } from './repositories/sessions'
 import type { PlannedSet, SlotDraft } from './records'
 import { RepoError } from './errors'
 
 const DAY = 86_400_000
+const DAY_A_TITLE = 'Bench + squat'
+const DAY_B_TITLE = 'Deadlift + paused bench'
+const DAY_C_TITLE = 'Bench heavy + front squat'
+const DEMO_BRACE_SEEDED = 'demo.braceObservationsSeeded'
+const BRACE_EXAMPLES = [
+  { title: DAY_A_TITLE, exerciseId: 'back-squat', reps: 5 },
+  { title: DAY_B_TITLE, exerciseId: 'deadlift', reps: 3 },
+  { title: DAY_C_TITLE, exerciseId: 'bench-press', reps: 2 },
+] as const
 
 interface Item {
   exerciseId: string
@@ -90,9 +100,9 @@ export async function seedDemoTraining(db: ApexDB, now: number, weeks = 10): Pro
 
   for (let w = 0; w < weeks; w++) {
     for (const [dayOffset, plan, title] of [
-      [0, DAY_A, 'Bench + squat'],
-      [2, DAY_B, 'Deadlift + paused bench'],
-      [4, DAY_C, 'Bench heavy + front squat'],
+      [0, DAY_A, DAY_A_TITLE],
+      [2, DAY_B, DAY_B_TITLE],
+      [4, DAY_C, DAY_C_TITLE],
     ] as const) {
       const dayStart = start + (w * 7 + dayOffset) * DAY + 18 * 3_600_000
       if (dayStart > now - 2 * 3_600_000) continue
@@ -193,4 +203,60 @@ export async function seedDemoTraining(db: ApexDB, now: number, weeks = 10): Pro
       await endSession(ctx, session.id, { reason: 'completed' })
     }
   }
+}
+
+/** Seed a few technique reports in untouched workouts from the original example block. */
+export async function seedDemoBraceObservations(db: ApexDB, now = Date.now()): Promise<void> {
+  if (db.mode !== 'demo') return
+  const ctx = ctxFor(db, 'system', { now: () => now, timeZone: () => 'UTC' })
+  await db.transaction(
+    'rw',
+    [db.profiles, db.settings, db.sessions, db.sets, db.slots, db.auditEvents],
+    async () => {
+      if (await db.settings.get(DEMO_BRACE_SEEDED)) return
+      const profile = await db.profiles.get(PROFILE_ID)
+      const anchor = profile?.onboardingCompletedAt
+      if (profile?.source !== 'demo' || anchor == null) return
+      const workouts = await db.sessions
+        .where('startedAt')
+        .between(anchor - 21 * DAY, anchor, true, true)
+        .reverse()
+        .toArray()
+      for (const example of BRACE_EXAMPLES) {
+        let count = 0
+        for (const workout of workouts) {
+          if (count === 2) break
+          if (
+            workout.title !== example.title ||
+            workout.source !== 'demo' ||
+            workout.deletedAt !== null ||
+            workout.status !== 'completed'
+          )
+            continue
+          const createdBySystem = await db.auditEvents
+            .where('[entity+entityId]')
+            .equals(['session', workout.id])
+            .filter((event) => event.action === 'create' && event.actor === 'system')
+            .first()
+          if (!createdBySystem) continue
+          count += 1
+          const sets = await db.sets.where('sessionId').equals(workout.id).sortBy('order')
+          const set = sets.findLast(
+            (set) =>
+              set.exerciseId === example.exerciseId &&
+              set.setType === 'working' &&
+              set.reps === example.reps,
+          )
+          if (
+            set?.source === 'demo' &&
+            set.deletedAt === null &&
+            set.rev === 1 &&
+            set.braceLoss === undefined
+          )
+            await updateSet(ctx, set.id, { braceLoss: true }, set.rev)
+        }
+      }
+      await db.settings.put({ key: DEMO_BRACE_SEEDED, value: true, updatedAt: now })
+    },
+  )
 }
