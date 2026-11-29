@@ -17,8 +17,10 @@ import { getProfile, listBaselines } from '../data/repositories/profile'
 import { listPrograms } from '../data/repositories/programs'
 import { listExperiments } from '../data/repositories/experiments'
 import { getActiveSession } from '../data/repositories/sessions'
+import { getSetting } from '../data/repositories/settings'
 import { listRestrictions, listSymptoms } from '../data/repositories/symptoms'
 import type { SessionRecord, SetLog } from '../data/records'
+import { SETTINGS } from '../data/settings'
 import type { Dashboard } from '../domain/analytics/dashboard'
 import { allExercises, setCustomExercises } from '../domain/catalog/catalog'
 import type { CatalogExercise } from '../domain/catalog/types'
@@ -72,6 +74,7 @@ export async function buildCoachEnv(
     restrictions,
     memories,
     experiments,
+    goalFocus,
   ] = await Promise.all([
     getProfile(db),
     listEquipment(db),
@@ -82,6 +85,7 @@ export async function buildCoachEnv(
     listRestrictions(db),
     listMemories(db),
     listExperiments(db),
+    getSetting(db, SETTINGS.goalFocus),
   ])
   const [sets70, sessions7, sets84, sessions84] = await Promise.all([
     db.sets.where('localDate').aboveOrEqual(addDays(asOf, -70)).toArray(),
@@ -113,6 +117,7 @@ export async function buildCoachEnv(
           programs,
           baselines,
           interventions,
+          goalFocus,
           recent: { sets: live(sets84), sessions: live(sessions84) as SessionRecord[] },
           programSessions,
         },

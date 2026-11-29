@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import { useDb, useProfile } from '../../app/db-context'
-import { back, navigate } from '../../app/router'
+import { back, Link, navigate } from '../../app/router'
 import { usePlanner } from '../../app/usePlanner'
 import { RepoError } from '../../data/errors'
 import { startProgram } from '../../data/repositories/programs'
 import { getActiveSession, startSession } from '../../data/repositories/sessions'
 import type { PlannedSet } from '../../data/records'
+import { REGION_INFO } from '../../domain/body/muscleBalance'
 import { getExercise } from '../../domain/catalog/catalog'
 import type { PlannedSlot } from '../../domain/planner/generate'
 import { TEMPLATES } from '../../domain/planner/templates'
@@ -67,6 +68,7 @@ export function PlanScreen() {
   const budgetMin = state.input.budgetMin
   const est = plan.estimate
   const pct = Math.min(1.25, est.total / plan.budgetSec)
+  const activeFocus = state.goalFocus
 
   async function start() {
     setBusy(true)
@@ -102,6 +104,17 @@ export function PlanScreen() {
         <p className="text-[14px] text-text-2">Built from your logs, equipment, time and any symptoms. You can change anything in the workout.</p>
       </header>
 
+      {activeFocus ? (
+        <Card className="mt-3 flex flex-wrap items-center justify-between gap-x-3 p-3">
+          <div>
+            <p className="text-sm font-semibold">Goal focus · {getExercise(activeFocus.exerciseId)?.name ?? REGION_INFO[activeFocus.region].label}</p>
+            <p className="text-sm text-text-2">Review on {formatLocalDate(activeFocus.reviewOn)}</p>
+          </div>
+          <Link to={{ name: 'progress' }} className="flex min-h-11 items-center text-sm font-semibold text-accent-ink">
+            View goal focus
+          </Link>
+        </Card>
+      ) : null}
       <Card className="mt-4 space-y-2">
         {program ? (
           <>

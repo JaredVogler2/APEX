@@ -158,6 +158,60 @@ describe('planner — inputs and safety', () => {
   })
 })
 
+describe('planner — accepted goal focus', () => {
+  const goalFocus = { region: 'abs', exerciseId: 'plank' } as const
+
+  it('exchanges one accessory for focus work and preserves other slots, exact rests, and the time limit', () => {
+    const input = base({ budgetMin: 75 })
+    const normal = planSession(input)
+    const focused = planSession({ ...input, goalFocus })
+    const focus = focused.slots.find((slot) => slot.exerciseId === goalFocus.exerciseId)!
+    expect(focus.rationale).toMatch(/Goal focus for Abs & obliques/)
+    expect(focus.prescription).toHaveLength(2)
+    expect(focus.prescription.every((set) => set.setType === 'timed' && set.targetDurationSec === 30 && set.targetReps === null && set.restSec === 30)).toBe(true)
+    expect(focused.slots.filter((slot) => slot !== focus)).toEqual(normal.slots.filter((slot) => slot.exerciseId !== 'triceps-pushdown'))
+    expect(focused.estimate.total).toBeLessThanOrEqual(focused.budgetSec)
+  })
+
+  it('uses a shorter focus exercise when the normal accessory was trimmed for time', () => {
+    const input = base({ budgetMin: 25 })
+    const normal = planSession(input)
+    const focused = planSession({ ...input, goalFocus })
+    expect(normal.trimmed.some((item) => item.exerciseId === 'triceps-pushdown')).toBe(true)
+    expect(focused.slots.find((slot) => slot.exerciseId === 'plank')?.prescription).toHaveLength(2)
+    expect(focused.slots.filter((slot) => slot.exerciseId !== 'plank')).toEqual(normal.slots)
+    expect(focused.estimate.total).toBeLessThanOrEqual(focused.budgetSec)
+  })
+
+  it('uses an existing focus exercise without stacking work and lightens its dose during review', () => {
+    const input = base({ template: templateById('novice-3')!, weekIndex: 3, budgetMin: 75, goalFocus })
+    const focused = planSession(input)
+    const matching = focused.slots.filter((slot) => slot.exerciseId === goalFocus.exerciseId)
+    expect(matching).toHaveLength(1)
+    expect(matching[0]!.prescription).toHaveLength(1)
+    expect(matching[0]!.prescription[0]!.setType).toBe('timed')
+  })
+
+  it('preserves the normal plan on tight budgets, low readiness, and safety holds', () => {
+    const held = evaluateSafety([], [{ id: 'r', regions: [], exerciseIds: ['plank'], patterns: [], rule: 'no-progression', maxLoadKg: null, startsOn: AS_OF, reviewOn: null, active: true, origin: 'clinician', deletedAt: null }], AS_OF)
+    for (const input of [base({ budgetMin: 12 }), base({ readiness: 'low' }), base({ constraints: held })]) {
+      const target = planSession({ ...input, goalFocus })
+      expect(target.slots).toEqual(planSession(input).slots)
+      expect(target.notes.join(' ')).toMatch(/Goal focus deferred/)
+    }
+  })
+
+  it('requires primary muscle involvement and the equipment for the chosen exercise', () => {
+    const input = base({ budgetMin: 75, inventory: { kinds: new Set([...FULL.kinds].filter((kind) => kind !== 'cable')) } })
+    const normal = planSession(input)
+    for (const focus of [{ ...goalFocus, exerciseId: 'pallof-press' }, { ...goalFocus, exerciseId: 'db-curl' }]) {
+      const target = planSession({ ...input, goalFocus: focus })
+      expect(target.slots).toEqual(normal.slots)
+      expect(target.notes.join(' ')).toMatch(/Goal focus deferred/)
+    }
+  })
+})
+
 describe('planner — progression, plateau changes and review weeks', () => {
   it('progress: linear adds the smallest jump after a smooth session; a miss holds', () => {
     const tpl = templateById('novice-3')!

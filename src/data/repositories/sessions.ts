@@ -390,6 +390,7 @@ export interface LogSetInput {
   standard?: SetStandard | null
   verification?: SetLog['verification']
   stickingPoint?: SetLog['stickingPoint']
+  braceLoss?: boolean
   techniqueNote?: string | null
   painScore?: number | null
   painRegion?: SetLog['painRegion']
@@ -484,6 +485,7 @@ export async function logSet(
         standard: input.standard ?? null,
         verification: input.verification ?? 'none',
         stickingPoint: input.stickingPoint ?? null,
+        ...(input.braceLoss !== undefined ? { braceLoss: input.braceLoss } : {}),
         techniqueNote: input.techniqueNote ?? null,
         painScore: input.painScore ?? null,
         painRegion: input.painRegion ?? null,
@@ -538,6 +540,7 @@ export type SetPatch = Partial<
     | 'standard'
     | 'verification'
     | 'stickingPoint'
+    | 'braceLoss'
     | 'techniqueNote'
     | 'painScore'
     | 'painRegion'

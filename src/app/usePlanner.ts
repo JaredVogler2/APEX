@@ -1,12 +1,13 @@
 import { useMemo } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useDb, useProfile } from './db-context'
+import { useDb, useProfile, useSetting } from './db-context'
 import { useCatalog, useEquipment } from './useCatalog'
 import { useDashboard } from './useDashboard'
 import { useResilience } from './useResilience'
 import { listInterventions } from '../data/repositories/interventions'
 import { listBaselines, standardFor } from '../data/repositories/profile'
 import { getActiveProgram, listPrograms } from '../data/repositories/programs'
+import { SETTINGS, type GoalFocus } from '../data/settings'
 import type {
   Baseline,
   Equipment,
@@ -41,6 +42,7 @@ export interface PlannerState {
   programs: Program[]
   template: ProgramTemplate
   review: WeekReview | null
+  goalFocus: GoalFocus | null
   plan: SessionPlan
   input: PlannerInput
 }
@@ -57,6 +59,7 @@ export function usePlanner(opts: {
   const res = useResilience()
   const { exercises } = useCatalog()
   const { equipment, inventory } = useEquipment()
+  const [goalFocus] = useSetting(SETTINGS.goalFocus)
   const program = useLiveQuery(() => getActiveProgram(db), [db])
   const programs = useLiveQuery(() => listPrograms(db), [db])
   const baselines = useLiveQuery(() => listBaselines(db), [db])
@@ -105,6 +108,7 @@ export function usePlanner(opts: {
         programs,
         baselines,
         interventions,
+        goalFocus,
         recent,
         programSessions,
       },
@@ -118,6 +122,7 @@ export function usePlanner(opts: {
     programs,
     baselines,
     interventions,
+    goalFocus,
     recent,
     programSessions,
     exercises,
@@ -140,6 +145,7 @@ export interface PlannerSources {
   programs: Program[]
   baselines: Baseline[]
   interventions: Intervention[]
+  goalFocus?: GoalFocus | null
   recent: { sets: SetLog[]; sessions: SessionRecord[] }
   programSessions: SessionRecord[]
 }
@@ -160,6 +166,7 @@ export function plannerState(
     programs,
     baselines,
     interventions,
+    goalFocus,
     recent,
     programSessions,
   } = src
@@ -242,6 +249,8 @@ export function plannerState(
     .filter((l) => l.points.some((p) => dayNumber(dash.asOf) - dayNumber(p.localDate) <= 1))
     .map((l) => l.lift)
   const dayKey = opts.dayKey ?? review?.nextDay.key ?? template.days[0]!.key
+  const activeGoalFocus =
+    goalFocus && goalFocus.startedOn <= dash.asOf && dash.asOf < goalFocus.reviewOn ? goalFocus : null
   const input: PlannerInput = {
     template,
     dayKey,
@@ -264,8 +273,9 @@ export function plannerState(
     interventions: interventions
       .filter((i) => i.status === 'active')
       .map((i) => ({ liftKey: i.liftKey, kind: i.kind, exerciseId: i.exerciseId })),
+    ...(activeGoalFocus ? { goalFocus: activeGoalFocus } : {}),
     readiness: opts.readiness,
     recentHeavyLifts,
   }
-  return { program, programs, template, review, plan: planSession(input), input }
+  return { program, programs, template, review, goalFocus: activeGoalFocus, plan: planSession(input), input }
 }

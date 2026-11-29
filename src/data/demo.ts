@@ -8,7 +8,9 @@ import type { ApexDB } from './db'
 import { COMPETITION_STANDARDS, completeOnboarding, getProfile } from './repositories/profile'
 import { addBodyComp, addBodyMass } from './repositories/body'
 import { RepoError } from './errors'
-import { seedDemoTraining } from './demoTraining'
+import { seedDemoBraceObservations, seedDemoTraining } from './demoTraining'
+
+export { seedDemoBraceObservations }
 
 export async function seedDemo(db: ApexDB, now = Date.now(), weeks = 10): Promise<void> {
   if (db.mode !== 'demo')
@@ -17,7 +19,7 @@ export async function seedDemo(db: ApexDB, now = Date.now(), weeks = 10): Promis
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
   const ctx = ctxFor(db, 'system', { now: () => now, timeZone: () => tz })
   // One atomic transaction: an interrupted run (tab closed, error) leaves no partial demo data.
-  // The profile is written last, so the app only leaves onboarding once everything exists.
+  // The app only leaves onboarding once the full example history and profile exist.
   await db.transaction('rw', db.tables, async () => {
     for (const t of db.tables) await t.clear()
     const rand = mulberry32(20261128)
@@ -86,5 +88,6 @@ export async function seedDemo(db: ApexDB, now = Date.now(), weeks = 10): Promis
       ],
       equipmentPreset: 'commercial-lb',
     })
+    await seedDemoBraceObservations(db, now)
   })
 }

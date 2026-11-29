@@ -3,6 +3,20 @@
  * on write. Credentials are never settings.
  */
 import { z } from 'zod'
+import { BODY_REGIONS } from '../domain/body/muscleBalance'
+
+const goalFocusSchema = z
+  .object({
+    region: z.enum(BODY_REGIONS),
+    exerciseId: z.string().min(1),
+    startedOn: z.iso.date(),
+    reviewOn: z.iso.date(),
+    lifts: z.array(z.enum(['bench', 'squat', 'deadlift'])).min(1).max(3).optional(),
+    reviewNote: z.string().min(1).max(500).optional(),
+  })
+  .refine((focus) => focus.startedOn < focus.reviewOn)
+
+export type GoalFocus = z.infer<typeof goalFocusSchema>
 
 export interface SettingDef<T> {
   readonly key: string
@@ -43,6 +57,7 @@ export const SETTINGS = {
     {} as Record<string, number>,
   ),
   bodyFigure: def('ui.bodyFigure', z.enum(['auto', 'male', 'female']), 'auto'),
+  goalFocus: def('training.goalFocus', goalFocusSchema.nullable(), null),
   /** When the athlete accepted the voice-input disclosure (null = not yet; stage 11). */
   voiceConsentAt: def('input.voiceConsentAt', z.number().int().nullable(), null),
   /** Proactive coach suggestions hidden until a time (snoozed or dismissed). */

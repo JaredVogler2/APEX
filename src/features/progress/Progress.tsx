@@ -18,6 +18,7 @@ import { Badge, Card, EmptyState, PageHeader, SectionTitle, Skeleton } from '../
 import { screenIntents } from '../../coach/intents'
 import { useFlag } from '../../app/useFlag'
 import { AskApex } from '../coach/AskApex'
+import { GoalTrainingPriorities } from './GoalTrainingPriorities'
 
 const LIFT_NAME = { bench: 'Bench press', squat: 'Squat', deadlift: 'Deadlift' } as const
 const fmt = (kg: number | null | undefined, unit: MassUnit, d = 0) =>
@@ -63,6 +64,7 @@ export function Progress() {
       ) : (
         <div className="grid gap-x-6 lg:grid-cols-2">
           <div>
+            <GoalTrainingPriorities dash={dash} unit={unit} />
             <SectionTitle>Goals</SectionTitle>
             <div className="space-y-3">
               {dash.goals.length === 0 ? (

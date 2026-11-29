@@ -63,6 +63,7 @@ export function SetDetailsSheet({
   const [reps, setReps] = useState<number | null>(null)
   const [load, setLoad] = useState<number | null>(null)
   const [sticking, setSticking] = useState<Sticking | null>(null)
+  const [braceLoss, setBraceLoss] = useState(false)
   const [technique, setTechnique] = useState('')
   const [angle, setAngle] = useState<number | null>(null)
   const [rom, setRom] = useState('')
@@ -81,6 +82,7 @@ export function SetDetailsSheet({
     setReps(set.reps)
     setLoad(set.entered?.value ?? null)
     setSticking(set.stickingPoint)
+    setBraceLoss(set.braceLoss === true)
     setTechnique(set.techniqueNote ?? '')
     setAngle(set.isometricAngle)
     setRom(set.romNote ?? '')
@@ -96,6 +98,8 @@ export function SetDetailsSheet({
   const ex = getExercise(set.exerciseId)
   const sticks = STICKING[ex?.liftGroup ?? 'other']!
   const single = set.reps === 1 && set.completed && !!ex?.liftGroup && set.setType !== 'warmup'
+  const canReportBraceLoss =
+    ex?.category === 'competition' && set.setType !== 'warmup' && set.setType !== 'timed'
 
   async function save() {
     if (!set) return
@@ -111,6 +115,7 @@ export function SetDetailsSheet({
       note: note.trim() || null,
       ...(single ? { verification: verified ? 'self-confirmed' : 'none' } : {}),
     }
+    if (canReportBraceLoss && braceLoss !== (set.braceLoss === true)) patch.braceLoss = braceLoss
     if (set.setType !== 'timed' && reps !== null && reps !== set.reps) {
       patch.reps = reps
       patch.completed = reps > 0
@@ -305,6 +310,17 @@ export function SetDetailsSheet({
               An observation for trends — it doesn't prove which muscle is limiting.
             </p>
           </fieldset>
+        ) : null}
+        {canReportBraceLoss ? (
+          <label className="flex min-h-11 items-center gap-3 rounded-2xl border border-line px-3">
+            <input
+              type="checkbox"
+              className="size-5"
+              checked={braceLoss}
+              onChange={(e) => setBraceLoss(e.target.checked)}
+            />
+            <span className="text-[14px] font-semibold">Lost my brace</span>
+          </label>
         ) : null}
         <Field label="Technique note (optional)" htmlFor="sd-tech">
           <TextInput

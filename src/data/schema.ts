@@ -317,6 +317,7 @@ export const SetLogSchema = z
     stickingPoint: z
       .enum(['bottom', 'off-chest', 'midrange', 'lockout', 'floor', 'knee', 'grip', 'other'])
       .nullable(),
+    braceLoss: z.boolean().optional(),
     techniqueNote: ShortText.nullable(),
     painScore: z.number().int().min(0).max(10).nullable(),
     painRegion: z.enum(REGION_IDS).nullable(),
