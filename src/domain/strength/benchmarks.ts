@@ -120,7 +120,10 @@ export function strengthImbalances(rows: readonly BenchmarkComparison[]): {
       if (!liftResult || !supportResult) continue
       compared++
       const gap = liftResult.ratio - supportResult.ratio
-      if (supportResult.ratio >= 1 || gap + 1e-9 < 0.1) continue
+      if (gap + 1e-9 < 0.1) continue
+      // A target comparison needs an unmet target. In a historical comparison both lifts
+      // can improve at different rates, so a lag can appear while the supporting lift improves.
+      if (targets ? supportResult.ratio >= 1 : liftResult.ratio < 1) continue
       gaps.push({
         lift: liftResult,
         support: supportResult,

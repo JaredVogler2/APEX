@@ -250,6 +250,17 @@ export function BodyMapPanel({
   const focus = useMemo(() => (areas ? focusIntensities(areas) : undefined), [areas])
   const ok = balance?.status === 'ok'
   const sel = selection && balance ? balance.regions[selection.id] : null
+  const affectedLifts = sel
+    ? [
+        ...new Set(
+          imbalances.gaps
+            .filter((gap) =>
+              gap.muscles.some((muscle) => REGION_INFO[sel.region].muscles.includes(muscle)),
+            )
+            .map((gap) => getExercise(gap.lift.row.exerciseId)?.name ?? gap.lift.row.exerciseId),
+        ),
+      ]
+    : []
   const weak = balance && ok ? weakest(balance.regions) : []
   const strengthRows = BODY_REGIONS.flatMap((id) => {
     const row = representativeBenchmark(muscleEvidence[id])
@@ -462,9 +473,9 @@ export function BodyMapPanel({
               ) : (
                 <>
                   <p className="text-[13px] text-text-2">
-                    A possible weak area appears when a related exercise is below its reference and
-                    trails the other exercise by at least 10 percentage points. These gaps are leads
-                    to investigate alongside technique, fatigue and symptoms.
+                    An exercise can lag if it improves more slowly or falls short of its target
+                    while a related lift is at least 10 percentage points ahead. Investigate these
+                    leads alongside technique, fatigue and symptoms.
                   </p>
                   {imbalances.gaps.map((gap, index) => (
                     <details
@@ -747,6 +758,11 @@ export function BodyMapPanel({
               ))}
             </ul>
           </>
+        ) : null}
+        {affectedLifts.length ? (
+          <p className="mt-3 text-[14px] text-text-2">
+            Related lifts to review: {affectedLifts.join(', ')}.
+          </p>
         ) : null}
         {sel ? (
           <BenchmarkDetails

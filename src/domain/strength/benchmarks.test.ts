@@ -68,7 +68,7 @@ describe('strength benchmarks', () => {
       [
         curl(3, 225, bench),
         curl(31, 195, bench),
-        curl(5, 90, row),
+        curl(5, 102, row),
         curl(36, 100, row),
         curl(4, 180, { ...row, key: 'barbell-row@other', reps: 6 }),
       ],
