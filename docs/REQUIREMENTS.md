@@ -111,6 +111,6 @@ Status legend: ✅ implemented + tested · 🟡 partial (see note) · ⏳ planne
 | --- | --- | --- | --- | --- |
 | U1 | Creator, 2026-11-28 | FFMI calculator with imperial height (ft/in) and weight (lb); metric for kg users | `composition.test.ts` goldens; `body.spec.ts` calculator flow | ✅ |
 | U2 | Creator, 2026-11-28 | FFMI tracker with fat and muscle graphs | `bodyComps` (schema v3 + migration tests); Composition tab charts (FFMI, body fat % / fat mass, lean / skeletal muscle); `body.spec.ts` | ✅ |
-| U4 | Creator, 2026-11-28 | Create original APEX artwork with ChatGPT/Codex | Welcome, three competition lifts and interactive anatomy figures. See `docs/ASSETS.md` and `assets.spec.ts`. | 🟡 Dedicated illustrations for remaining exercises are open. |
+| U4 | Creator, 2026-11-28 | Create original APEX artwork with ChatGPT/Codex | Welcome artwork, shared anatomy plates, and 87 exercise stills with technique guides. See `docs/ASSETS.md`, `exerciseArtwork.test.ts`, and `assets.spec.ts`. | ✅ |
 | U3 | Creator, 2026-11-28 | Body visualization as heat maps: tendon focus areas and red/yellow/green muscle balance / weak spots, clearly visible on dark and light backgrounds | `muscleBalance.test.ts`; `heatmap.spec.ts` (modes, tap-for-reasons, strength vs target, ≥ 3:1 outline contrast in both themes, axe); ADR 0012 | ✅ |
 

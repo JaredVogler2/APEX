@@ -20,6 +20,7 @@ import { Sheet } from '../../ui/Sheet'
 import { Stepper } from '../../ui/Stepper'
 import { useToast } from '../../ui/Toast'
 import { BackButton } from '../settings/SettingsPage'
+import { ExerciseGuideSheet, ExerciseThumbnail } from '../exercises/ExerciseTechnique'
 import { screenIntents } from '../../coach/intents'
 import { AskApex } from '../coach/AskApex'
 
@@ -60,6 +61,7 @@ export function PlanScreen() {
   const [budget, setBudget] = useState<number | null>(null)
   const [readiness, setReadiness] = useState<'low' | 'normal'>('normal')
   const [setup, setSetup] = useState(false)
+  const [guide, setGuide] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const state = usePlanner({ dayKey, budgetMin: budget, readiness })
   const unit: MassUnit = profile?.unitSystem ?? 'lb'
@@ -181,21 +183,39 @@ export function PlanScreen() {
             </p>
           </div>
           <ol className="space-y-2">
-            {plan.slots.map((s, i) => (
-              <li key={s.exerciseId} className="rounded-2xl border border-[var(--card-border)] bg-surface-2/50 p-3" data-testid={`plan-slot-${i}`}>
-                <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
-                  <p className="min-w-0 font-semibold">{getExercise(s.exerciseId)?.name ?? s.exerciseId}</p>
-                  <div className="flex flex-wrap gap-1">
-                    {s.optional ? <Badge>Optional</Badge> : null}
-                    <Badge tone={s.role === 'main' ? 'accent' : s.role === 'resilience' ? 'info' : 'neutral'}>{ROLE[s.role]}</Badge>
+            {plan.slots.map((s, i) => {
+              const ex = getExercise(s.exerciseId)
+              return (
+                <li key={s.exerciseId} className="rounded-2xl border border-[var(--card-border)] bg-surface-2/50 p-3" data-testid={`plan-slot-${i}`}>
+                  <div className="flex items-start gap-3">
+                    <ExerciseThumbnail id={s.exerciseId} />
+                    <div className="min-w-0 flex-1">
+                      <p className="font-semibold">{ex?.name ?? s.exerciseId}</p>
+                      <div className="flex flex-wrap items-center gap-1">
+                        {s.optional ? <Badge>Optional</Badge> : null}
+                        <Badge tone={s.role === 'main' ? 'accent' : s.role === 'resilience' ? 'info' : 'neutral'}>{ROLE[s.role]}</Badge>
+                      </div>
+                    </div>
+                    {ex ? (
+                      <Button
+                        variant="quiet"
+                        size="sm"
+                        className="min-h-11 shrink-0 px-2"
+                        aria-label={`How to do ${ex.name}`}
+                        aria-haspopup="dialog"
+                        onClick={() => setGuide(ex.id)}
+                      >
+                        How to
+                      </Button>
+                    ) : null}
                   </div>
-                </div>
-                <ul className="num mt-1 space-y-0.5 text-[13px] text-text-2">
-                  {summarize(s.prescription, unit).map((l) => <li key={l}>{l}</li>)}
-                </ul>
-                {s.rationale ? <p className="mt-1 text-[12px] text-text-3">{s.rationale}</p> : null}
-              </li>
-            ))}
+                  <ul className="num mt-2 space-y-0.5 text-[13px] text-text-2">
+                    {summarize(s.prescription, unit).map((l) => <li key={l}>{l}</li>)}
+                  </ul>
+                  {s.rationale ? <p className="mt-1 text-[12px] text-text-3">{s.rationale}</p> : null}
+                </li>
+              )
+            })}
           </ol>
           {plan.trimmed.length ? (
             <div className="rounded-xl bg-surface-2/60 p-3">
@@ -245,6 +265,7 @@ export function PlanScreen() {
         </div>
       ) : null}
 
+      <ExerciseGuideSheet exercise={guide ? getExercise(guide) : undefined} onClose={() => setGuide(null)} />
       <ProgramSheet open={setup} onClose={() => setSetup(false)} currentId={program?.templateId ?? null} minutes={program?.minutesPerSession ?? profile?.sessionMinutes ?? 50} onStart={async (templateId, minutes) => {
         try {
           await startProgram(ctx(), { templateId, minutesPerSession: minutes, changeNote: program ? 'Changed by the athlete' : null })

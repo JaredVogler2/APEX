@@ -51,3 +51,7 @@ SOFTWARE.
 ## Runtime dependencies
 
 React and React DOM (MIT), Dexie and dexie-react-hooks (Apache-2.0), Zod (MIT), Anthropic TypeScript SDK `@anthropic-ai/sdk` (Apache-2.0; loaded only when AI is used) with its dependencies `@opentelemetry/api` (Apache-2.0), `standardwebhooks` (MIT), `json-schema-to-ts` (MIT), `ts-algebra` (MIT), `@stablelib/base64` (MIT), `fast-sha256` (Unlicense) and `@babel/runtime` (MIT). See each package's LICENSE in node_modules.
+
+## MakeHuman MPFB base mesh and rig
+
+The original APEX exercise stills use the MPFB base mesh and game-engine rig as rendering inputs. The assets are distributed under [CC0 1.0 Universal](https://github.com/makehumancommunity/mpfb2/blob/d9648f3257a0b9712281d466245f30d656250154/LICENSE.ASSETS.md). The base mesh credits Data Collection AB, Joel Palmius, and Jonas Hauquier. The app ships the rendered illustrations.

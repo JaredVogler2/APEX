@@ -1,166 +1,42 @@
 # APEX artwork
 
-APEX ships original ChatGPT-generated artwork for the welcome screen and the three competition
-lifts. The muscle maps use shaded anatomy plates generated with ChatGPT. Codex traced their muscle
-regions for live colour and selection. Icons and charts retain their existing vector rendering.
+APEX uses the same shaded front and back anatomy plates for Muscle Balance, Strength Heat Map, Muscle Exposure, Tendon Focus, and exercise details. ChatGPT generated the plates and Codex aligned the region paths for each figure. Exercise details use the saved male or female figure and show primary and secondary muscle groups in two blue tones. The small exercise-only regions in `ExerciseMuscleMap.tsx` cover areas such as the front of the shin and rotator cuff.
 
-| Shipped slot | Artwork | Dimensions |
-| --- | --- | --- |
-| `onboarding-hero` | Strength athlete setting up at a loaded barbell | 1120 × 560 |
-| `exercise-back-squat` | Bottom position of a barbell squat | 526 × 600 |
-| `exercise-bench-press` | Barbell bench press at lockout | 568 × 600 |
-| `exercise-deadlift` | Starting position of a conventional deadlift | 521 × 600 |
+## Exercise demonstrations
 
-The four WebP files total about 78 KiB. They are served on the same origin and cached for offline use.
-The welcome image appears at viewport heights of at least 800 px. Exercises without a dedicated
-illustration show the existing muscle diagram and technique cues.
+The 87 built-in exercises each have a WebP still and a caption in `src/assets/exercises/`. The exercise library and plan use the still as a thumbnail. A user can see the movement, equipment, and cues on the exercise page or open the same guide from their plan or active workout. Vite hashes the assets and the app's service worker caches them for offline use.
 
-## Adding exercise artwork
+The illustrations are original APEX renders authored with Codex in Blender. The human base mesh and rig are [MakeHuman MPFB assets released under CC0](https://github.com/makehumancommunity/mpfb2/blob/d9648f3257a0b9712281d466245f30d656250154/LICENSE.ASSETS.md). Joint targets, equipment, clothing, lighting, cameras, and movement captions are in `scripts/artwork/`. The source mesh and rig stay in the rendering workspace. See [third-party notices](../THIRD_PARTY_NOTICES.md).
 
-- Add a file named `exercise-<id>.<ext>` to `src/assets/images/`. Supported formats are AVIF,
-  WebP, PNG, JPEG and SVG.
-- Use a near-portrait composition for the exercise detail slot and verify the full equipment and
-  contact points are visible. Check the movement against the catalog cues before shipping.
-- Keep the image under 150 KB. Use a clean background with daylight and dark-theme contrast.
-- Keep instructional copy in the UI so screen readers can access it and translation can preserve it.
-- Rebuild and verify the resulting local asset and offline cache.
+To update the set, add or edit the recipe for the exercise ID from `src/domain/catalog/seed.ts`. Review the pose and equipment against the catalog cues. Keep words and timing instructions in the caption or catalog so they are readable without the image. A new built-in ID requires both a still and a caption, which the exercise artwork test checks.
 
-Catalog slot IDs from `src/domain/catalog/seed.ts`
+### Rendering
 
-| Slot ID                                 | Exercise                            |
-| --------------------------------------- | ----------------------------------- |
-| `exercise-back-squat`                   | Back squat                          |
-| `exercise-bench-press`                  | Bench press                         |
-| `exercise-deadlift`                     | Deadlift (conventional)             |
-| `exercise-sumo-deadlift`                | Deadlift (sumo)                     |
-| `exercise-paused-squat`                 | Paused squat                        |
-| `exercise-front-squat`                  | Front squat                         |
-| `exercise-box-squat`                    | Box squat                           |
-| `exercise-tempo-squat`                  | Tempo squat (3-1-1)                 |
-| `exercise-goblet-squat`                 | Goblet squat                        |
-| `exercise-hack-squat`                   | Hack squat (machine)                |
-| `exercise-leg-press`                    | Leg press                           |
-| `exercise-leg-press-slow`               | Leg press, heavy-slow (3-0-3)       |
-| `exercise-paused-bench`                 | Long-pause bench                    |
-| `exercise-close-grip-bench`             | Close-grip bench press              |
-| `exercise-spoto-press`                  | Spoto press                         |
-| `exercise-pin-press`                    | Pin press (bench)                   |
-| `exercise-tempo-bench`                  | Tempo bench (3-1-1)                 |
-| `exercise-incline-bench`                | Incline bench press                 |
-| `exercise-db-bench`                     | Dumbbell bench press                |
-| `exercise-db-incline-bench`             | Incline dumbbell press              |
-| `exercise-machine-chest-press`          | Machine chest press                 |
-| `exercise-floor-press`                  | Floor press                         |
-| `exercise-push-up`                      | Push-up                             |
-| `exercise-dip`                          | Dip                                 |
-| `exercise-overhead-press`               | Overhead press                      |
-| `exercise-db-shoulder-press`            | Seated dumbbell shoulder press      |
-| `exercise-push-up-iso-hold`             | Push-up isometric hold (mid-range)  |
-| `exercise-paused-deadlift`              | Paused deadlift                     |
-| `exercise-deficit-deadlift`             | Deficit deadlift                    |
-| `exercise-block-pull`                   | Block / rack pull                   |
-| `exercise-romanian-deadlift`            | Romanian deadlift                   |
-| `exercise-trap-bar-deadlift`            | Trap bar deadlift                   |
-| `exercise-good-morning`                 | Good morning                        |
-| `exercise-hip-thrust`                   | Barbell hip thrust                  |
-| `exercise-back-extension`               | Back extension (45°)                |
-| `exercise-single-leg-rdl`               | Single-leg Romanian deadlift        |
-| `exercise-bulgarian-split-squat`        | Bulgarian split squat               |
-| `exercise-walking-lunge`                | Walking lunge                       |
-| `exercise-step-up`                      | Step-up                             |
-| `exercise-leg-extension`                | Leg extension                       |
-| `exercise-leg-extension-iso`            | Leg extension isometric hold        |
-| `exercise-leg-curl`                     | Leg curl                            |
-| `exercise-nordic-curl`                  | Nordic hamstring curl               |
-| `exercise-standing-calf-raise`          | Standing calf raise                 |
-| `exercise-seated-calf-raise`            | Seated calf raise                   |
-| `exercise-single-leg-calf-raise-slow`   | Single-leg calf raise, slow (3-1-3) |
-| `exercise-calf-raise-iso`               | Calf raise isometric hold           |
-| `exercise-hip-adduction-machine`        | Hip adduction machine               |
-| `exercise-hip-abduction-machine`        | Hip abduction machine               |
-| `exercise-copenhagen-plank`             | Copenhagen plank (short lever)      |
-| `exercise-spanish-squat`                | Spanish squat hold                  |
-| `exercise-wall-sit`                     | Wall sit                            |
-| `exercise-hamstring-bridge-iso`         | Hamstring bridge hold               |
-| `exercise-side-plank`                   | Side plank                          |
-| `exercise-tibialis-raise`               | Tibialis raise                      |
-| `exercise-pogo-hops`                    | Pogo hops                           |
-| `exercise-pull-up`                      | Pull-up                             |
-| `exercise-assisted-pull-up`             | Assisted pull-up (machine)          |
-| `exercise-lat-pulldown`                 | Lat pulldown                        |
-| `exercise-barbell-row`                  | Barbell row                         |
-| `exercise-db-row`                       | One-arm dumbbell row                |
-| `exercise-chest-supported-row`          | Chest-supported dumbbell row        |
-| `exercise-seated-cable-row`             | Seated cable row                    |
-| `exercise-face-pull`                    | Face pull                           |
-| `exercise-band-pull-apart`              | Band pull-apart                     |
-| `exercise-lateral-raise`                | Dumbbell lateral raise              |
-| `exercise-rear-delt-fly`                | Rear delt fly                       |
-| `exercise-cable-external-rotation`      | Cable external rotation             |
-| `exercise-side-lying-external-rotation` | Side-lying external rotation        |
-| `exercise-prone-y-raise`                | Prone Y raise                       |
-| `exercise-cable-fly`                    | Cable fly                           |
-| `exercise-triceps-pushdown`             | Triceps pushdown                    |
-| `exercise-overhead-triceps-extension`   | Overhead triceps extension, slow    |
-| `exercise-skull-crusher`                | EZ-bar skull crusher                |
-| `exercise-db-curl`                      | Dumbbell curl                       |
-| `exercise-hammer-curl`                  | Hammer curl                         |
-| `exercise-reverse-curl`                 | Reverse curl (EZ bar)               |
-| `exercise-wrist-flexion-slow`           | Wrist curl, slow lowering           |
-| `exercise-wrist-extension-slow`         | Wrist extension, slow lowering      |
-| `exercise-plank`                        | Plank                               |
-| `exercise-ab-rollout`                   | Ab wheel rollout                    |
-| `exercise-hanging-leg-raise`            | Hanging leg raise                   |
-| `exercise-pallof-press`                 | Pallof press                        |
-| `exercise-suitcase-carry`               | Suitcase carry                      |
-| `exercise-dead-hang`                    | Dead hang                           |
-| `exercise-plate-pinch`                  | Plate pinch hold                    |
+Use Blender 4.3 or later and Python with Pillow. Download the three CC0 inputs from the pinned MPFB revision into a rendering directory. Run the following from the repository root.
 
-Demonstration images should show the movement's key position (or a two-frame start → finish
-strip) with neutral lighting, a plain background, and the working side visible.
+```bash
+revision=d9648f3257a0b9712281d466245f30d656250154
+asset_root="https://raw.githubusercontent.com/makehumancommunity/mpfb2/$revision/src/mpfb/data"
+model=/tmp/apex-art-model
+frames=/tmp/apex-art-frames
+mkdir -p "$model" "$frames"
+curl -fsSL "$asset_root/3dobjs/base.obj" -o "$model/base.obj"
+curl -fsSL "$asset_root/rigs/standard/rig.game_engine.json" -o "$model/rig.json"
+curl -fsSL "$asset_root/rigs/standard/weights.game_engine.json" -o "$model/weights.json"
+blender -b --python-exit-code 1 -P scripts/artwork/render.py -- --model "$model" --out "$frames"
+python scripts/artwork/package_frames.py "$frames"
+```
 
-## Vector artwork
+Pass exercise IDs after the renderer options to update individual stills in an existing frame directory. Review at phone size, then run `npm run verify` and the artwork browser tests.
 
-### Brand mark and app icons
+## Interactive anatomy atlas
 
-- In-app mark: `BrandMark` in `src/ui/Brand.tsx` (inline SVG, 64 × 64 viewBox).
-- PWA icons: `public/icons/icon.svg` and `public/icons/maskable.svg` (keep the important content
-  inside the central 80 % safe zone for maskable icons). Regenerate the PNGs with
-  `node scripts/render-icons.mjs` (writes `icon-192.png`, `icon-512.png`, `maskable-512.png`,
-  `apple-touch-icon.png`).
-- Product identity rules (CLAUDE.md, ADR 0011): “APEX — by jaredvogler.com”, local assets only,
-  creator link only on an intentional tap.
+- `src/features/body/atlas/` contains the grayscale WebP plates and matching region paths. The left side of each 640 × 640 plate is the front view and the right side is the back view.
+- `AnatomyAtlas.tsx` tints the shared art, adds a pattern to marked weak spots, and crops the ranked-area thumbnails. Keep the heat map's `data-region` IDs aligned with `BODY_REGIONS` in `src/domain/body/muscleBalance.ts`.
+- Tendon Focus uses the same plates and its own attachment paths in `src/features/body/atlas/tendons.ts`. It shades relative area load from logs. A dashed outline marks a symptom flag.
 
-### Interactive anatomy atlas
+## Welcome and brand assets
 
-- `src/features/body/atlas/` contains the male and female grayscale WebP art and matching region
-  paths. Each 640 × 640 plate places the anterior view on the left and the posterior view on the
-  right. The art and both sets of paths share the same coordinates.
-- `AnatomyAtlas.tsx` tints the shaded art with live Muscle Balance or Strength Heat Map values,
-  adds a pattern to weak spots and crops the ranked-area thumbnails from the same plate. Keep
-  `data-region` IDs aligned with `BODY_REGIONS` in `src/domain/body/muscleBalance.ts`.
-- Tendon Focus reuses the shaded plates. Its attachment paths are aligned independently for each
-  figure in `src/features/body/atlas/tendons.ts`. The blue shading represents relative area load
-  from training logs, and a dashed outline marks a symptom flag.
-- The illustrations orient training regions. The underlying data comes from recorded sets.
-
-### Exercise muscle map
-
-- `src/ui/BodyMap.tsx`: simple front/back figure on the exercise detail page with shapes keyed by
-  muscle ID (`src/domain/catalog/types.ts` → `MuscleId`). Same rule: keep one shape per muscle ID.
-
-### Icons
-
-- `src/ui/iconData.ts`: vendored Lucide paths (ISC; notice in `THIRD_PARTY_NOTICES.md`). Icons are
-  referenced by name (`<Icon name="dumbbell" />`); a replacement set must keep the names.
-
-### Charts
-
-- Generated from data (`src/ui/charts.tsx`); not artwork.
-
-## Checklist for the hand-off
-
-1. Produce files for the slots above and verify each exercise pose.
-2. Drop them in `src/assets/images/` with exact slot names.
-3. For brand or figure changes, edit the SVG sources listed above and keep the ID contracts.
-4. Run `npm run verify` and `npm run e2e` (the heat-map tests check region IDs, contrast and taps).
+- ChatGPT generated the welcome workout photo in `src/assets/images/onboarding-hero.webp`. The welcome screen shows it at viewport heights of at least 800 px.
+- `BrandMark` in `src/ui/Brand.tsx` provides the in-app mark. Regenerate the PWA icon PNGs with `node scripts/render-icons.mjs` from `public/icons/icon.svg` and `public/icons/maskable.svg`.
+- The icons in `src/ui/iconData.ts` use vendored Lucide paths. Charts in `src/ui/charts.tsx` render from recorded data.
