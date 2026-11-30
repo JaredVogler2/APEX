@@ -14,7 +14,10 @@ import { DEFAULT_ANTHROPIC_MODEL, RECOMMENDED_TIER_MODELS } from './routing'
 
 export { AI_DB_NAME }
 
-export const AnthropicWorkspaceIdSchema = z.string().max(128).regex(/^wrkspc_[A-Za-z0-9]+$/)
+export const AnthropicWorkspaceIdSchema = z
+  .string()
+  .max(128)
+  .regex(/^wrkspc_[A-Za-z0-9]+$/)
 
 export const AiConfigSchema = z.object({
   enabled: z.boolean(),
