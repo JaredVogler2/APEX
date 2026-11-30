@@ -1,32 +1,10 @@
 import { BRAND } from '../brand'
 import { cx } from './cx'
 
-/**
- * Original APEX mark: a summit chevron over a loaded bar. Colors follow the theme (charcoal tile,
- * green peak, light bar) and work at favicon sizes.
- */
+/** The same summit monogram used by the favicon and installed app. */
 export function BrandMark({ size = 32, className }: { size?: number; className?: string }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden className={className}>
-      <defs>
-        <linearGradient id="apex-peak" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#7fb0ff" />
-          <stop offset="1" stopColor="#2563eb" />
-        </linearGradient>
-      </defs>
-      <rect width="64" height="64" rx="15" fill="#05080d" />
-      <path
-        d="M17 41 L32 18 L47 41"
-        fill="none"
-        stroke="url(#apex-peak)"
-        strokeWidth="7"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path d="M14 47 H50" stroke="#eef3fa" strokeWidth="4.5" strokeLinecap="round" />
-      <rect x="11" y="41.5" width="4.5" height="11" rx="1.6" fill="#eef3fa" />
-      <rect x="48.5" y="41.5" width="4.5" height="11" rx="1.6" fill="#eef3fa" />
-    </svg>
+    <img src="/icons/icon.svg" alt="" width={size} height={size} className={className} />
   )
 }
 
@@ -45,31 +23,38 @@ export function CreatorLink({ className }: { className?: string }) {
   )
 }
 
-/** Wordmark with optional creator signature beneath (welcome, About, desktop footer). */
+/** Wordmark with the creator signature alongside it. */
 export function BrandLockup({
   size = 'lg',
   signature = true,
+  tone = 'default',
+  className,
 }: {
   size?: 'lg' | 'sm'
   signature?: boolean
+  tone?: 'default' | 'light'
+  className?: string
 }) {
   const lg = size === 'lg'
   return (
-    <div className="flex items-center gap-2.5">
-      <BrandMark size={lg ? 40 : 28} />
-      <div className="leading-none">
-        <span className={cx('wordmark block text-text', lg ? 'text-[30px]' : 'text-[20px]')}>
+    <div className={cx('inline-flex max-w-full items-center gap-2.5', className)}>
+      <BrandMark size={lg ? 44 : 32} className="shrink-0" />
+      <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-1 leading-none">
+        <span
+          className={cx(
+            'wordmark',
+            lg ? 'text-[32px]' : 'text-[21px]',
+            tone === 'light' ? 'text-white' : 'text-text',
+          )}
+        >
           {BRAND.name}
         </span>
-        <span
-          aria-hidden
-          className={cx('mt-1 block h-[3px] rounded-full bg-accent-bright', lg ? 'w-10' : 'w-7')}
-        />
         {signature ? (
           <span
             className={cx(
-              'mt-1 block font-medium tracking-wide text-text-3',
+              'whitespace-nowrap border-s ps-2.5 font-medium',
               lg ? 'text-[12px]' : 'text-[11px]',
+              tone === 'light' ? 'border-white/25 text-slate-300' : 'border-line text-text-3',
             )}
           >
             by <CreatorLink />

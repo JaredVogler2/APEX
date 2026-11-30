@@ -80,12 +80,12 @@ export function Home() {
 
   return (
     <div className="mx-auto max-w-5xl px-4 pb-28">
-      <header className="flex items-center justify-between pt-[calc(env(safe-area-inset-top)+0.75rem)] lg:hidden">
-        <BrandLockup size="sm" signature={false} />
+      <header className="flex items-center justify-between gap-3 pt-[calc(env(safe-area-inset-top)+0.75rem)] lg:hidden">
+        <BrandLockup size="sm" />
         <Link
           to={{ name: 'settings' }}
           aria-label="Settings"
-          className="flex size-11 items-center justify-center rounded-full border border-[var(--card-border)] bg-surface text-text-2"
+          className="flex size-11 shrink-0 items-center justify-center rounded-full border border-[var(--card-border)] bg-surface text-text-2"
         >
           <Icon name="settings" size={20} />
         </Link>

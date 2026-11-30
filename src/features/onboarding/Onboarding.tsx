@@ -18,7 +18,7 @@ import { useToast } from '../../ui/Toast'
 import { RepoError } from '../../data/errors'
 import { HeightField } from '../body/HeightField'
 import { BrandLockup } from '../../ui/Brand'
-import { AssetSlot } from '../../ui/AssetSlot'
+import { Welcome } from './Welcome'
 
 type Step = 'welcome' | 'goal' | 'about' | 'lifts' | 'equipment' | 'ready'
 const STEPS: Step[] = ['goal', 'about', 'lifts', 'equipment', 'ready']
@@ -162,63 +162,12 @@ export function Onboarding() {
 
   if (step === 'welcome') {
     return (
-      <div className="mx-auto flex min-h-dvh max-w-md flex-col px-5 pb-8 pt-[max(2.5rem,env(safe-area-inset-top))]">
-        <div className="flex flex-1 flex-col justify-center">
-          <Wordmark />
-          <AssetSlot
-            slot="onboarding-hero"
-            alt="Strength athlete gripping a loaded barbell"
-            ratio="2 / 1"
-            className="mt-4 hidden max-h-36 [@media(min-height:800px)]:block"
-          />
-          <h1 className="mt-5 text-[34px] font-bold leading-[1.1]">
-            Get stronger in the time you actually have.
-          </h1>
-          <p className="mt-3 text-[17px] text-text-2">
-            An adaptive strength coach that lives on your device.
-          </p>
-          <ul className="mt-5 space-y-3">
-            <Feature icon="timer" title="Plans that fit 50 minutes">
-              Includes warm-ups, setup and rest.
-            </Feature>
-            <Feature icon="heartPulse" title="Tendon work built in">
-              Track targeted conditioning alongside your lifts.
-            </Feature>
-            <Feature icon="lock" title="Private by default">
-              Start without an account and train offline.
-            </Feature>
-          </ul>
-        </div>
-        <div className="mt-8 flex flex-col gap-2">
-          <Button
-            variant="primary"
-            size="xl"
-            block
-            onClick={() => go('goal')}
-            iconRight="arrowRight"
-          >
-            Get started
-          </Button>
-          <Button
-            variant="secondary"
-            size="lg"
-            block
-            onClick={() => void startDemo()}
-            loading={busy}
-          >
-            Explore with demo data
-          </Button>
-          <Button
-            variant="ghost"
-            size="md"
-            block
-            icon="upload"
-            onClick={() => navigate({ name: 'settings-section', section: 'data' })}
-          >
-            Restore from a backup
-          </Button>
-        </div>
-      </div>
+      <Welcome
+        onStart={() => go('goal')}
+        onDemo={() => void startDemo()}
+        onRestore={() => navigate({ name: 'settings-section', section: 'data' })}
+        exploring={busy}
+      />
     )
   }
 
@@ -615,28 +564,6 @@ function DemoSeeder() {
 
 export function Wordmark({ small }: { small?: boolean }) {
   return <BrandLockup size={small ? 'sm' : 'lg'} signature />
-}
-
-function Feature({
-  icon,
-  title,
-  children,
-}: {
-  icon: IconName
-  title: string
-  children: ReactNode
-}) {
-  return (
-    <li className="flex gap-3">
-      <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-accent-soft text-accent-ink">
-        <Icon name={icon} size={20} />
-      </span>
-      <span>
-        <span className="block font-semibold">{title}</span>
-        <span className="block text-[15px] text-text-2">{children}</span>
-      </span>
-    </li>
-  )
 }
 
 function StepBody({

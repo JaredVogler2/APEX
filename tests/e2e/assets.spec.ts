@@ -107,18 +107,43 @@ test.describe('local artwork', () => {
     await expectNoHorizontalOverflow(page, 'active workout with movement guide')
   })
 
-  test('welcome artwork fits on iPhone-sized screens with the primary action', async ({ page }) => {
+  test('welcome artwork and entry choices fit on iPhone-sized screens', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' })
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto('/')
-    await expect(
-      page.getByRole('img', { name: 'Strength athlete gripping a loaded barbell' }),
-    ).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Get started' })).toBeInViewport()
+    const photo = page.getByRole('img', { name: 'Strength athlete gripping a loaded barbell' })
+    await expect
+      .poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth))
+      .toBeGreaterThan(0)
+    await expect(page.getByRole('link', { name: 'jaredvogler.com' })).toHaveAttribute(
+      'href',
+      'https://jaredvogler.com',
+    )
 
-    await page.setViewportSize({ width: 375, height: 667 })
-    await expect(
-      page.getByRole('img', { name: 'Strength athlete gripping a loaded barbell' }),
-    ).toBeHidden()
-    await expect(page.getByRole('button', { name: 'Get started' })).toBeInViewport()
+    for (const viewport of [
+      { width: 390, height: 844 },
+      { width: 375, height: 667 },
+      { width: 320, height: 568 },
+    ]) {
+      await page.setViewportSize(viewport)
+      await expect(photo).toBeInViewport({ ratio: 0.98 })
+      for (const name of ['Get started', 'Explore with demo data', 'Restore from a backup']) {
+        await expect(page.getByRole('button', { name })).toBeInViewport({ ratio: 1 })
+      }
+      await expectNoHorizontalOverflow(page, `welcome at ${viewport.width} px`)
+    }
+  })
+
+  test('welcome entrance respects system and app motion preferences', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    await page.goto('/')
+    const photo = page.getByRole('img', { name: 'Strength athlete gripping a loaded barbell' })
+    await expect(photo).not.toHaveCSS('animation-name', 'none')
+    await page.evaluate(() => (document.documentElement.dataset['motion'] = 'reduce'))
+    await expect(photo).toHaveCSS('animation-name', 'none')
+    await page.evaluate(() => delete document.documentElement.dataset['motion'])
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await expect(photo).toHaveCSS('animation-name', 'none')
+    await expect(page.getByRole('button', { name: 'Get started' })).toBeEnabled()
   })
 })

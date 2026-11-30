@@ -1,1 +1,23 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><defs><linearGradient id="p" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7fb0ff"/><stop offset="1" stop-color="#2563eb"/></linearGradient></defs><rect width="512" height="512" fill="#05080d"/><path d="M166 306 L256 170 L346 306" fill="none" stroke="url(#p)" stroke-width="42" stroke-linecap="round" stroke-linejoin="round"/><path d="M148 342 H364" stroke="#eef3fa" stroke-width="27" stroke-linecap="round"/><rect x="130" y="309" width="27" height="66" rx="10" fill="#eef3fa"/><rect x="355" y="309" width="27" height="66" rx="10" fill="#eef3fa"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#172b4c"/>
+      <stop offset="1" stop-color="#080d1e"/>
+    </linearGradient>
+    <linearGradient id="summit" x1="30" y1="10" x2="11" y2="48" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#f0f8ff"/>
+      <stop offset=".42" stop-color="#a9d5ff"/>
+      <stop offset="1" stop-color="#548bff"/>
+    </linearGradient>
+    <linearGradient id="ridge" x1="38" y1="30" x2="54" y2="49" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#7ab5ff"/>
+      <stop offset="1" stop-color="#4169ec"/>
+    </linearGradient>
+  </defs>
+  <path d="M0 0h64v64H0Z" fill="url(#tile)"/>
+  <g transform="translate(7.04 7.04) scale(.78)">
+    <path d="M8 49 31 11l11 18-7 6-4-7-13 21Z" fill="url(#summit)"/>
+    <path d="m44 32 12 17H45L37 38Z" fill="url(#ridge)"/>
+    <path d="m26 43 16-8 4 6-25 12Z" fill="#9ceeff"/>
+  </g>
+</svg>
