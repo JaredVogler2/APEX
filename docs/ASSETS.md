@@ -41,6 +41,6 @@ For Blender builds with Open Image Denoise, add `--denoise` to the render comman
 
 ## Welcome and brand assets
 
-- ChatGPT generated the welcome workout photo in `src/assets/images/onboarding-hero.webp`. The welcome screen shows it at viewport heights of at least 800 px.
-- `BrandMark` in `src/ui/Brand.tsx` provides the in-app mark. Regenerate the PWA icon PNGs with `node scripts/render-icons.mjs` from `public/icons/icon.svg` and `public/icons/maskable.svg`.
+- ChatGPT generated the original strength photo in `src/assets/images/onboarding-hero.webp`. The welcome screen loads it with high priority. Its entrance respects the system and APEX reduced-motion settings.
+- `BrandMark` in `src/ui/Brand.tsx` uses the same angular summit monogram as the favicon. Regenerate the PWA and iOS icon PNGs with `node scripts/render-icons.mjs` from `public/icons/icon.svg` and `public/icons/maskable.svg`.
 - The icons in `src/ui/iconData.ts` use vendored Lucide paths. Charts in `src/ui/charts.tsx` render from recorded data.
