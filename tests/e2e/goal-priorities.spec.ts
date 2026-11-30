@@ -155,7 +155,8 @@ test.describe('goal training priorities', () => {
     await expect(mainLifts).toHaveCount(2)
     const originalMainLifts = await mainLifts.allTextContents()
 
-    await include.uncheck()
+    await include.click()
+    await expect(include).not.toBeChecked()
     await expect(goalWork).toHaveCount(0)
     await expect(scheduled).toHaveCount(0)
     await page.reload()
@@ -165,7 +166,8 @@ test.describe('goal training priorities', () => {
     await expect(goalWork).toHaveCount(0)
     await expect(mainLifts).toHaveText(originalMainLifts)
 
-    await include.check()
+    await include.click()
+    await expect(include).toBeChecked()
     await expect(scheduled).toBeVisible()
     await expect(goalWork).toHaveCount(1)
     const readiness = page.getByRole('checkbox', { name: /Feeling run down today/ })
@@ -179,6 +181,7 @@ test.describe('goal training priorities', () => {
     await expect(mainLifts).toHaveText(originalMainLifts)
 
     await page.getByTestId('start-plan').click()
+    await expect(page).toHaveURL(/\/session\//)
     await page
       .getByRole('navigation', { name: 'Exercises in this workout' })
       .getByRole('button', { name: /^Plank\b/ })
@@ -198,7 +201,9 @@ test.describe('goal training priorities', () => {
     const mainLifts = slots.filter({ has: page.getByText('Main lift', { exact: true }) })
     await page.goto('/train/plan')
     await pickTrainingDay(page)
-    await page.getByRole('checkbox', { name: 'Include suggested goal work' }).uncheck()
+    const include = page.getByRole('checkbox', { name: 'Include suggested goal work' })
+    await include.click()
+    await expect(include).not.toBeChecked()
     await expect(mainLifts).toHaveCount(2)
     const originalMainLifts = await mainLifts.allTextContents()
 
