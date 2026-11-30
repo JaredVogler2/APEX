@@ -75,6 +75,8 @@ export async function buildCoachEnv(
     memories,
     experiments,
     goalFocus,
+    strengthBenchmarks,
+    autoGoalWork,
   ] = await Promise.all([
     getProfile(db),
     listEquipment(db),
@@ -86,6 +88,8 @@ export async function buildCoachEnv(
     listMemories(db),
     listExperiments(db),
     getSetting(db, SETTINGS.goalFocus),
+    getSetting(db, SETTINGS.strengthBenchmarks),
+    getSetting(db, SETTINGS.autoGoalWork),
   ])
   const [sets70, sessions7, sets84, sessions84] = await Promise.all([
     db.sets.where('localDate').aboveOrEqual(addDays(asOf, -70)).toArray(),
@@ -118,6 +122,8 @@ export async function buildCoachEnv(
           baselines,
           interventions,
           goalFocus,
+          strengthBenchmarks,
+          autoGoalWork,
           recent: { sets: live(sets84), sessions: live(sessions84) as SessionRecord[] },
           programSessions,
         },

@@ -9,6 +9,7 @@
  *   5. Time: estimate with the session time model (warm-ups, setup, work, safe rests, buffer) and
  *      trim optional work first; rests are never shortened. If even the main lift doesn't fit,
  *      say so and suggest a shorter safe session instead of compressing it.
+ *   6. When time allows, exchange one optional accessory for goal work.
  * Pure: the same inputs always give the same plan (ties broken by priority, then exercise id).
  */
 import { REGION_INFO, type BodyRegionId } from '../body/muscleBalance'
@@ -46,6 +47,8 @@ export interface PlannerInput {
   readiness: 'low' | 'normal'
   /** Athlete-selected focus for the current block. */
   goalFocus?: { region: BodyRegionId; exerciseId: string }
+  /** Evidence-based optional work, only for days with a linked lift and no selected focus. */
+  autoGoalWork?: { region: BodyRegionId; exerciseId: string; lifts: readonly LiftKey[] }
   /** Competition lifts trained hard in the last 48 hours (fatigue across days). */
   recentHeavyLifts?: readonly LiftKey[]
   timeModel?: Partial<TimeModelOptions>
@@ -193,7 +196,7 @@ export function planSession(input: PlannerInput): SessionPlan {
   const slots: PlannedSlot[] = works.map((w) => buildSlot(w, input, phase))
   // A shorter focus prescription may use this optional slot even when its usual exercise is
   // too long for today's budget. Remember its prescription before the time pass trims it.
-  const originalAccessory = input.goalFocus
+  const originalAccessory = input.goalFocus || input.autoGoalWork
     ? slots.findLast((slot) => slot.role === 'accessory' && slot.optional)
     : undefined
 
@@ -257,33 +260,43 @@ export function planSession(input: PlannerInput): SessionPlan {
 }
 
 function applyGoalFocus(input: PlannerInput, plan: SessionPlan, originalAccessory: PlannedSlot | undefined): SessionPlan {
-  const focus = input.goalFocus
+  const automatic = input.goalFocus ? undefined : input.autoGoalWork
+  const focus = input.goalFocus ?? automatic
   if (!focus) return plan
   const region = REGION_INFO[focus.region]
+  const label = automatic ? 'Suggested goal work' : 'Goal focus'
+  const exerciseLabel = automatic ? 'the exercise' : 'the selected exercise'
   const defer = (reason: string): SessionPlan => ({
     ...plan,
-    notes: [...plan.notes, `Goal focus deferred because ${reason}`],
+    notes: [...plan.notes, `${label} deferred because ${reason}`],
   })
   if (input.readiness === 'low') return defer('readiness is low today.')
   if (!plan.feasible) return defer('there is no time for optional work today.')
+  if (
+    automatic && !plan.slots.some((slot) =>
+      (slot.role === 'main' || slot.role === 'secondary') && slot.lift && automatic.lifts.includes(slot.lift),
+    )
+  ) return defer('none of the linked lifts are scheduled today.')
 
+  const existingIdx = plan.slots.findIndex((slot) => slot.exerciseId === focus.exerciseId)
+  const existing = plan.slots[existingIdx]
+  const alreadyMainWork = existing?.role === 'main' || existing?.role === 'secondary'
+  if (automatic && alreadyMainWork) return plan
   const ex = input.pool.find((exercise) => exercise.id === focus.exerciseId)
   if (
     !ex || ex.deprecated || ex.category === 'competition' || ex.category === 'variation'
     || ex.fatigue === 'high' || ex.resilience?.advanced
     || !ex.primary.some((muscle) => region.muscles.includes(muscle))
   ) {
-    return defer('the selected exercise is unavailable as a direct accessory for this area.')
+    return defer(`${exerciseLabel} is unavailable as a direct accessory for this area.`)
   }
   const check = checkExercise(ex, input.constraints)
-  if (check.mode !== 'ok' || check.maxLoadKg !== null) return defer('the selected exercise is affected by a safety restriction or symptom hold.')
+  if (check.mode !== 'ok' || check.maxLoadKg !== null) return defer(`${exerciseLabel} is affected by a safety restriction or symptom hold.`)
   if (input.inventory?.kinds.size && !equipmentAvailable(ex, input.inventory)) {
-    return defer('the equipment for the selected exercise is unavailable.')
+    return defer(`the equipment for ${exerciseLabel} is unavailable.`)
   }
 
-  const existingIdx = plan.slots.findIndex((slot) => slot.exerciseId === ex.id)
-  const existing = plan.slots[existingIdx]
-  if (existing?.role === 'main' || existing?.role === 'secondary') {
+  if (alreadyMainWork) {
     return defer('the selected exercise is already scheduled as part of the main work.')
   }
   const index = existingIdx >= 0
@@ -301,7 +314,9 @@ function applyGoalFocus(input: PlannerInput, plan: SessionPlan, originalAccessor
         ...set,
         targetRir: ex.tracking === 'reps' ? 3 : null,
       }))
-  const rationale = `Goal focus for ${region.label}. Log the same exercise and setup to compare at your review.`
+  const rationale = automatic
+    ? `${label} for ${region.label}. Your logs suggest this area could support a lift in today’s plan.`
+    : `${label} for ${region.label}. Log the same exercise and setup to compare at your review.`
   const replacement: PlannedSlot = existing
     ? { ...existing, prescription, rationale: `${rationale} ${existing.rationale}`.trim() }
     : { exerciseId: ex.id, role: 'accessory', priority: 3, optional: true, prescription, rationale }
@@ -310,11 +325,14 @@ function applyGoalFocus(input: PlannerInput, plan: SessionPlan, originalAccessor
   if (index >= 0) slots[index] = replacement
   else slots.splice(firstConditioning >= 0 ? firstConditioning : slots.length, 0, replacement)
   const estimate = estimateSession(slots.map((slot) => itemOf(input.pool.find((e) => e.id === slot.exerciseId)!, slot.prescription)), input.timeModel)
-  if (estimate.total > plan.budgetSec) return defer('the selected exercise does not fit today’s time budget.')
+  if (estimate.total > plan.budgetSec) return defer(`${exerciseLabel} does not fit today’s time budget.`)
 
+  const replacedName = exName(input.pool, sourceSlot.exerciseId)
   const notes = existing || sourceSlot.exerciseId === ex.id
     ? plan.notes
-    : [...plan.notes, `For your goal focus, ${ex.name} replaces ${exName(input.pool, sourceSlot.exerciseId)}.`]
+    : [...plan.notes, automatic
+        ? `${ex.name} replaces ${replacedName} as optional goal work.`
+        : `For your goal focus, ${ex.name} replaces ${replacedName}.`]
   const trimmed = index >= 0 ? plan.trimmed : plan.trimmed.filter((item) => item.exerciseId !== sourceSlot.exerciseId)
   return { ...plan, slots, estimate, notes, trimmed }
 }

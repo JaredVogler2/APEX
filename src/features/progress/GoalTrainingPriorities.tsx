@@ -177,7 +177,9 @@ export function GoalTrainingPriorities({
             <p className="font-semibold">Four-week training focus</p>
           )}
           <p className="text-text-2">
-            The planner can trade one optional accessory for this focus when it fits your session.
+            {priority.confidence === 'supported' && !focus
+              ? 'The highest-ranked priority with multiple signs can go into your daily plan when it fits. Start a focus to work on this priority for four weeks.'
+              : 'The planner can trade one optional accessory for this focus when it fits your session.'}
           </p>
           <p className="text-text-2">{priority.success}</p>
         </div>
