@@ -40,7 +40,7 @@ import {
   remainingPlanSec,
   slotProgress,
 } from '../../domain/session/state'
-import { formatDuration, formatLocalDate } from '../../domain/time/time'
+import { formatDuration, formatLocalDate, formatMinutes } from '../../domain/time/time'
 import { formatMass, fromKg, toKg, type MassUnit } from '../../domain/units/mass'
 import { warmupRamp } from '../../domain/warmup/warmup'
 import { Button, IconButton } from '../../ui/Button'
@@ -124,7 +124,17 @@ export function SessionRunner({ id }: { id: string }) {
   const lock = useWorkoutLock(id, !!inProgress)
   const [busy, setBusy] = useState(false)
   const [sheet, setSheet] = useState<
-    null | 'add' | 'swap' | 'menu' | 'finish' | 'details' | 'guide' | 'set-type' | 'machine' | 'entry'
+    | null
+    | 'add'
+    | 'swap'
+    | 'menu'
+    | 'finish'
+    | 'cancel'
+    | 'details'
+    | 'guide'
+    | 'set-type'
+    | 'machine'
+    | 'entry'
   >(null)
   const [voiceFlag] = useFlag('voice')
   const [detailsSet, setDetailsSet] = useState<SetLog | null>(null)
@@ -324,6 +334,7 @@ export function SessionRunner({ id }: { id: string }) {
   const remaining = remainingPlanSec(slots, sets, getExercise)
   const projected = elapsed + remaining
   const budgetSec = session.timeBudgetMin * 60
+  const overBudget = !paused && projected > budgetSec + 60
   const readOnly = lock.state !== 'held'
 
   async function applyAdjustment(a: Adjustment) {
@@ -515,20 +526,20 @@ export function SessionRunner({ id }: { id: string }) {
               {session.title}
               {mode === 'demo' ? ' · demo' : ''}
             </p>
-            <p
-              className={cx(
-                'num text-[13px]',
-                projected > budgetSec + 60 ? 'font-semibold text-warn' : 'text-text-2',
+            <p className={cx('num text-[13px]', overBudget ? 'font-semibold text-warn' : 'text-text-2')}>
+              {paused ? (
+                `Paused · ${formatDuration(elapsed)} active`
+              ) : (
+                <>
+                  {formatDuration(elapsed)} ·{' '}
+                  {remaining > 0
+                    ? `~${Math.max(1, Math.round(remaining / 60))} min left`
+                    : 'plan complete'}
+                  {overBudget
+                    ? ` · ${formatMinutes(projected - budgetSec)} over ${session.timeBudgetMin} min`
+                    : ` of ${session.timeBudgetMin} min`}
+                </>
               )}
-            >
-              {paused ? 'Paused · ' : ''}
-              {formatDuration(elapsed)} ·{' '}
-              {remaining > 0
-                ? `~${Math.max(1, Math.round(remaining / 60))} min left`
-                : 'plan complete'}
-              {projected > budgetSec + 60
-                ? ` · ${Math.round((projected - budgetSec) / 60)} min over ${session.timeBudgetMin}`
-                : ` of ${session.timeBudgetMin}`}
             </p>
           </div>
           <AskApex
@@ -537,11 +548,36 @@ export function SessionRunner({ id }: { id: string }) {
               exerciseId: activeSlot?.exerciseId,
               exerciseName: ex?.name,
               // "What to cut?" only when the rest of the plan no longer fits the time budget.
-              minutesLeft:
-                projected > budgetSec + 60 ? Math.max(5, (budgetSec - elapsed) / 60) : undefined,
+              minutesLeft: overBudget ? Math.max(5, (budgetSec - elapsed) / 60) : undefined,
             })}
           />
           <IconButton icon="ellipsis" label="Workout menu" onClick={() => setSheet('menu')} />
+        </div>
+        <div
+          role="group"
+          aria-label="Workout controls"
+          className="mx-auto mt-1 grid max-w-xs grid-cols-2 gap-2"
+        >
+          <Button
+            size="sm"
+            variant="secondary"
+            icon={paused ? 'play' : 'pause'}
+            className="min-h-11"
+            disabled={readOnly}
+            onClick={() => void (paused ? resumeSession : pauseSession)(ctx(), session.id)}
+          >
+            {paused ? 'Resume workout' : 'Pause workout'}
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            icon="x"
+            className="min-h-11"
+            disabled={readOnly}
+            onClick={() => setSheet('cancel')}
+          >
+            Cancel workout
+          </Button>
         </div>
         {/* Exercise strip */}
         <nav
@@ -608,19 +644,7 @@ export function SessionRunner({ id }: { id: string }) {
 
       <div className="flex-1 px-4 pb-4 pt-4">
         {paused ? (
-          <Banner
-            tone="info"
-            title="Workout paused"
-            action={
-              <Button
-                size="sm"
-                variant="primary"
-                onClick={() => void resumeSession(ctx(), session.id)}
-              >
-                Resume
-              </Button>
-            }
-          >
+          <Banner tone="info" title="Workout paused">
             Paused time doesn't count toward your session.
           </Banner>
         ) : null}
@@ -931,13 +955,14 @@ export function SessionRunner({ id }: { id: string }) {
       ) : null}
 
       <SessionMenu
-        open={sheet === 'menu' || sheet === 'finish'}
-        startView={sheet === 'finish' ? 'end' : 'main'}
+        open={sheet === 'menu' || sheet === 'finish' || sheet === 'cancel'}
+        startView={sheet === 'finish' ? 'end' : sheet === 'cancel' ? 'cancel' : 'main'}
         onClose={() => setSheet(null)}
         session={session}
         slots={slots}
         sets={sets}
         activeSlot={activeSlot}
+        canCancel={!readOnly}
         onPause={() => void pauseSession(ctx(), session.id)}
         onResume={() => void resumeSession(ctx(), session.id)}
       />

@@ -1,0 +1,20 @@
+{
+  "back-squat": {
+    "alternate": "Standing setup",
+    "alternateFirst": true,
+    "caption": "Stand with the bar on the upper back and weight across the whole foot.",
+    "main": "At depth"
+  },
+  "bench-press": {
+    "alternate": "Chest touch",
+    "alternateFirst": false,
+    "caption": "Lower the bar under control to the lower chest, with your feet planted.",
+    "main": "Lockout"
+  },
+  "deadlift": {
+    "alternate": "Lockout",
+    "alternateFirst": false,
+    "caption": "Finish tall with hips and knees extended and the bar against the thighs.",
+    "main": "Floor setup"
+  }
+}

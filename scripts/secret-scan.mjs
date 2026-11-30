@@ -46,6 +46,31 @@ function walk(dir) {
   return out
 }
 
+function scanText(path) {
+  const data = readFileSync(path)
+  const isWebP = path.endsWith('.webp') && data.length >= 12 &&
+    data.toString('ascii', 0, 4) === 'RIFF' && data.toString('ascii', 8, 12) === 'WEBP' &&
+    data.readUInt32LE(4) + 8 === data.length
+  if (!isWebP) return data.toString('utf8')
+
+  // Compressed picture bytes can resemble text by chance. Scan metadata and
+  // any unknown chunks. Fall back to the full file if the container is damaged.
+  const metadata = []
+  for (let offset = 12; offset < data.length;) {
+    if (offset + 8 > data.length) return data.toString('utf8')
+    const type = data.toString('ascii', offset, offset + 4)
+    const length = data.readUInt32LE(offset + 4)
+    const start = offset + 8
+    const end = start + length
+    offset = end + (length % 2)
+    if (offset > data.length) return data.toString('utf8')
+    const lossy = type === 'VP8 ' && length >= 10 && data.subarray(start + 3, start + 6).equals(Buffer.from([0x9d, 0x01, 0x2a]))
+    const lossless = type === 'VP8L' && length >= 5 && data[start] === 0x2f
+    if (!lossy && !lossless) metadata.push(data.toString('utf8', start, end))
+  }
+  return metadata.join('\n')
+}
+
 const files = [...new Set([...tracked(), ...walk('dist')])].filter(
   (f) => existsSync(f) && !SKIP.some((re) => re.test(f)),
 )
@@ -53,7 +78,7 @@ const findings = []
 for (const f of files) {
   let text
   try {
-    text = readFileSync(f, 'utf8')
+    text = scanText(f)
   } catch {
     continue
   }

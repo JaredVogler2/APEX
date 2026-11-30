@@ -57,16 +57,17 @@ export function ExerciseMuscleMap({
   return (
     <Card>
       <div role="img" aria-label={`Muscles worked by ${exercise.name}`}>
-        <div className="rounded-2xl bg-[radial-gradient(ellipse_at_top,var(--surface),var(--body-panel))] p-2">
+        <div className="rounded-2xl border border-line bg-[radial-gradient(ellipse_at_top,var(--surface),var(--body-panel))] px-1 pb-2 pt-3">
           <AnatomyAtlas
             figure={figure}
             colorFor={(region) => ({ fill: fill(REGION_INFO[region].muscles), tone: 'heat' })}
             overlays={extra}
-            className="isolate mx-auto block h-auto w-full max-w-[310px]"
+            tight
+            className="isolate mx-auto block h-auto w-full max-w-[380px]"
           />
-          <div className="mx-auto grid max-w-[310px] grid-cols-2 text-center text-xs font-semibold text-text-2">
-            <span>Front</span>
-            <span>Back</span>
+          <div className="mx-auto mt-1 grid max-w-[380px] grid-cols-2 justify-items-center text-xs font-semibold text-text-2">
+            <span className="rounded-full bg-surface px-2.5 py-0.5">Front</span>
+            <span className="rounded-full bg-surface px-2.5 py-0.5">Back</span>
           </div>
         </div>
       </div>

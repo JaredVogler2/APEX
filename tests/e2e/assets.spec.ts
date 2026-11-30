@@ -55,6 +55,30 @@ test.describe('local artwork', () => {
     await expect(page.getByRole('img', { name: 'Movement illustration for Plank' })).toBeVisible()
   })
 
+  test('the competition lifts show two loaded positions', async ({ page }) => {
+    await onboardSkipping(page)
+    for (const [id, initial, alternate] of [
+      ['back-squat', 'At depth', 'Standing setup'],
+      ['bench-press', 'Lockout', 'Chest touch'],
+      ['deadlift', 'Floor setup', 'Lockout'],
+    ] as const) {
+      await page.goto(`/exercises/${id}`)
+      const positions = page.getByRole('group', { name: 'Movement positions' })
+      const first = positions.getByRole('button', { name: initial, exact: true })
+      const second = positions.getByRole('button', { name: alternate, exact: true })
+      const artwork = page.locator(`img[data-asset-slot="exercise-${id}"]`)
+      await expect(first).toHaveAttribute('aria-pressed', 'true')
+      await expect.poll(() => artwork.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0)
+      const initialSrc = await artwork.getAttribute('src')
+      await second.click()
+      await expect(second).toHaveAttribute('aria-pressed', 'true')
+      await expect(artwork).not.toHaveAttribute('src', initialSrc!)
+      await expect(artwork).toHaveAttribute('alt', new RegExp(alternate))
+      await expect.poll(() => artwork.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0)
+    }
+    await expectNoHorizontalOverflow(page, 'lift position selector')
+  })
+
   test('movement guide works from a plan and an offline active set', async ({ page, context }) => {
     await onboardSkipping(page)
     await page.waitForFunction(() => !!navigator.serviceWorker.controller)

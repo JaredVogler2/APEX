@@ -10,6 +10,28 @@ async function loadDemo(page: Page) {
 }
 
 test.describe('planner', () => {
+  test('the time selected in Train carries into the plan and survives reload', async ({ page }) => {
+    await onboardSkipping(page)
+    await page.getByRole('button', { name: 'Start workout', exact: true }).click()
+    await page.getByRole('group', { name: 'Time available' }).getByRole('button', { name: '40 min' }).click()
+    await page.getByRole('button', { name: "Plan today's session" }).click()
+
+    const time = page.getByRole('radiogroup', { name: 'Time budget' })
+    await expect(page).toHaveURL(/\/train\/plan$/)
+    await expect(time.getByRole('radio', { name: '40 min' })).toBeChecked()
+    await expect(page.getByTestId('plan-estimate')).toContainText('of 40 min')
+    await page.reload()
+    await expect(time.getByRole('radio', { name: '40 min' })).toBeChecked()
+    await page.goBack()
+    await expect(page.getByRole('heading', { name: 'Train', level: 1 })).toBeVisible()
+    await page.goForward()
+    await expect(time.getByRole('radio', { name: '40 min' })).toBeChecked()
+
+    await page.evaluate(() => window.history.replaceState({ ...window.history.state, apexPlanBudgetMin: 999 }, ''))
+    await page.reload()
+    await expect(time.getByRole('radio', { name: '50 min' })).toBeChecked()
+  })
+
   test('new athlete: a plan without invented loads; set up and change a weekly plan (versioned)', async ({ page }) => {
     await onboardSkipping(page)
     await page.goto('/train')

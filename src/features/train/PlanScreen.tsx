@@ -24,8 +24,8 @@ import { BackButton } from '../settings/SettingsPage'
 import { ExerciseGuideSheet, ExerciseThumbnail } from '../exercises/ExerciseTechnique'
 import { screenIntents } from '../../coach/intents'
 import { AskApex } from '../coach/AskApex'
+import { WORKOUT_TIME_PRESETS } from './features'
 
-const BUDGETS = [20, 30, 50, 75] as const
 const ROLE: Record<PlannedSlot['role'], string> = { main: 'Main lift', secondary: 'Supporting', accessory: 'Accessory', resilience: 'Tendon & stability' }
 
 function load(kg: number | null, unit: MassUnit) {
@@ -54,12 +54,12 @@ export function summarize(p: readonly PlannedSetLike[], unit: MassUnit): string[
   return lines
 }
 
-export function PlanScreen() {
+export function PlanScreen({ initialBudgetMin }: { initialBudgetMin: number | undefined }) {
   const profile = useProfile()
   const { db, ctx } = useDb()
   const toast = useToast()
   const [dayKey, setDayKey] = useState<string | null>(null)
-  const [budget, setBudget] = useState<number | null>(null)
+  const [budget, setBudget] = useState<number | null>(initialBudgetMin ?? null)
   const [readiness, setReadiness] = useState<'low' | 'normal'>('normal')
   const [setup, setSetup] = useState(false)
   const [guide, setGuide] = useState<string | null>(null)
@@ -205,7 +205,7 @@ export function PlanScreen() {
 
       <SectionTitle>Time</SectionTitle>
       <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label="Time budget">
-        {BUDGETS.map((b) => (
+        {WORKOUT_TIME_PRESETS.map((b) => (
           <button key={b} type="button" role="radio" aria-checked={Math.round(budgetMin) === b} onClick={() => setBudget(b)} className={cx('num min-h-11 min-w-16 rounded-2xl border px-3 text-[15px] font-semibold', Math.round(budgetMin) === b ? 'border-[var(--accent-bright)] bg-accent-soft text-accent-ink' : 'border-line text-text-2')}>
             {b} min
           </button>
@@ -233,6 +233,9 @@ export function PlanScreen() {
             </div>
             <p className="num mt-1 text-[12px] text-text-3">
               General warm-up {Math.round(est.generalWarmup / 60)} · setup {Math.round(est.setup / 60)} · work {Math.round(est.work / 60)} · rest {Math.round(est.rest / 60)} · buffer {Math.round(est.buffer / 60)} min — a planning estimate, not a timer you must beat.
+            </p>
+            <p className="mt-1 text-[13px] text-text-2">
+              Reps in reserve (RIR) are the reps you could still do at the end of a set.
             </p>
           </div>
           <ol className="space-y-2">
@@ -325,6 +328,7 @@ export function PlanScreen() {
           setSetup(false)
           setDayKey(null)
           setBudget(null)
+          if (initialBudgetMin !== undefined) navigate({ name: 'plan' }, { replace: true })
           toast({ message: program ? 'Plan updated. The previous version is kept in history.' : 'Plan started.', tone: 'good' })
         } catch (e) {
           toast({ message: e instanceof RepoError ? e.userMessage : 'Could not save.', tone: 'bad' })

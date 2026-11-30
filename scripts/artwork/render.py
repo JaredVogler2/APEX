@@ -41,16 +41,25 @@ RECIPES = {
     carries: 'farmer-carry suitcase-carry plate-pinch',
 }
 
+PHASES = {
+    'back-squat': ('At depth', 'Standing setup', True),
+    'bench-press': ('Lockout', 'Chest touch', False),
+    'deadlift': ('Floor setup', 'Lockout', False),
+}
+
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--model', type=Path, required=True, help='Directory containing base.obj, rig.json and weights.json')
     parser.add_argument('--out', type=Path, required=True)
-    parser.add_argument('--samples', type=int, default=4)
-    parser.add_argument('--width', type=int, default=760)
-    parser.add_argument('--engine', choices=('cycles', 'eevee'), default='eevee')
+    parser.add_argument('--samples', type=int, default=16)
+    parser.add_argument('--width', type=int, default=900)
+    parser.add_argument('--engine', choices=('cycles', 'eevee'), default='cycles')
+    parser.add_argument('--denoise', action='store_true', help='Enable Cycles denoising in Blender builds with OpenImageDenoise')
     parser.add_argument('--check-reach', action='store_true', help='Report unreachable joint targets without rendering')
-    parser.add_argument('--alignment', action='store_true', help='Render the plank and push-up alignment illustrations')
+    views = parser.add_mutually_exclusive_group()
+    views.add_argument('--alignment', action='store_true', help='Render the plank and push-up alignment illustrations')
+    views.add_argument('--phase-views', action='store_true', help='Also render a second phase for the Big Three')
     parser.add_argument('ids', nargs='*', help='Render only these IDs when provided')
     options = parser.parse_args(sys.argv[sys.argv.index('--') + 1:])
     recipe = {exercise: pose for pose, ids in RECIPES.items() for exercise in ids.split()}
@@ -62,15 +71,23 @@ def main():
     options.out.mkdir(parents=True, exist_ok=True)
     if options.alignment and set(ids) - {'plank', 'push-up'}:
         parser.error('Alignment marks are defined for plank and push-up.')
-    studio = Studio(options.model, (options.width, round(options.width * 0.74)), options.samples, options.engine, alignment=options.alignment)
+    studio = Studio(options.model, (options.width, round(options.width * 0.74)), options.samples, options.engine,
+                    alignment=options.alignment, denoise=options.denoise)
     captions_file = options.out / 'captions.json'
     captions = json.loads(captions_file.read_text()) if captions_file.exists() else {}
+    phases_file = options.out / 'phases.json'
+    phases = json.loads(phases_file.read_text()) if phases_file.exists() else {}
     for exercise in ids:
         studio.clear()
         view, caption = recipe[exercise](studio, exercise)
         if options.check_reach:
             if studio.athlete.unreached:
                 print(exercise + ' ' + ', '.join(studio.athlete.unreached))
+            if options.phase_views and exercise in PHASES:
+                studio.clear()
+                recipe[exercise](studio, exercise, phase='alternate')
+                if studio.athlete.unreached:
+                    print(exercise + ' alternate ' + ', '.join(studio.athlete.unreached))
             continue
         if options.alignment:
             joints = studio.athlete.transforms
@@ -81,6 +98,18 @@ def main():
         studio.render(options.out / f'{exercise}.png', view)
         captions[exercise] = caption
         captions_file.write_text(json.dumps(captions, indent=2, sort_keys=True) + '\n')
+        if options.phase_views and exercise in PHASES:
+            studio.clear()
+            view, caption = recipe[exercise](studio, exercise, phase='alternate')
+            studio.render(options.out / f'{exercise}-alternate.png', view)
+            main, alternate, alternate_first = PHASES[exercise]
+            phases[exercise] = {
+                'main': main,
+                'alternate': alternate,
+                'alternateFirst': alternate_first,
+                'caption': caption,
+            }
+            phases_file.write_text(json.dumps(phases, indent=2, sort_keys=True) + '\n')
 
 
 if __name__ == '__main__':

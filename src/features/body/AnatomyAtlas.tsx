@@ -22,6 +22,7 @@ interface AnatomyAtlasProps {
   onSelect?: (id: BodyRegionId) => void
   weakSpot?: (id: BodyRegionId) => boolean
   thumbnail?: { region: BodyRegionId }
+  tight?: boolean
   overlays?: ReactNode
   className?: string
 }
@@ -47,6 +48,7 @@ export function AnatomyAtlas({
   onSelect,
   weakSpot,
   thumbnail,
+  tight,
   overlays,
   className,
 }: AnatomyAtlasProps) {
@@ -61,7 +63,7 @@ export function AnatomyAtlas({
 
   return (
     <svg
-      viewBox={thumbnail ? cropFor(cropped) : '0 0 640 640'}
+      viewBox={thumbnail ? cropFor(cropped) : tight ? '46 0 548 640' : '0 0 640 640'}
       className={className ?? 'isolate mx-auto block h-auto w-full max-w-[390px]'}
       aria-hidden
       data-testid={thumbnail ? 'body-thumb' : 'body-figure'}

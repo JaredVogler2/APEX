@@ -78,6 +78,7 @@ describe('session state', () => {
       540,
     )
     expect(activeElapsedSec(t0, [{ start: t0 + 60_000, end: null }], t0 + 600_000)).toBe(60)
+    expect(activeElapsedSec(t0, [{ start: t0 + 60_000, end: null }], t0 + 59_500)).toBe(60)
     expect(isPaused([{ end: null }])).toBe(true)
   })
 
