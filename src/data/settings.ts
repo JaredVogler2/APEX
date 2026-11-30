@@ -58,6 +58,7 @@ export const SETTINGS = {
   ),
   bodyFigure: def('ui.bodyFigure', z.enum(['auto', 'male', 'female']), 'auto'),
   goalFocus: def('training.goalFocus', goalFocusSchema.nullable(), null),
+  autoGoalWork: def('training.autoGoalWork', z.boolean(), true),
   /** When the athlete accepted the voice-input disclosure (null = not yet; stage 11). */
   voiceConsentAt: def('input.voiceConsentAt', z.number().int().nullable(), null),
   /** Proactive coach suggestions hidden until a time (snoozed or dismissed). */

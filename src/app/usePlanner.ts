@@ -1,12 +1,13 @@
 import { useMemo } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useDb, useProfile, useSetting } from './db-context'
+import { useDb, useProfile } from './db-context'
 import { useCatalog, useEquipment } from './useCatalog'
 import { useDashboard } from './useDashboard'
 import { useResilience } from './useResilience'
 import { listInterventions } from '../data/repositories/interventions'
 import { listBaselines, standardFor } from '../data/repositories/profile'
 import { getActiveProgram, listPrograms } from '../data/repositories/programs'
+import { getSetting } from '../data/repositories/settings'
 import { SETTINGS, type GoalFocus } from '../data/settings'
 import type {
   Baseline,
@@ -33,6 +34,7 @@ import {
 } from '../domain/planner/templates'
 import { weekReview, type WeekReview } from '../domain/planner/weekly'
 import { estimate1rm } from '../domain/strength/e1rm'
+import { goalPriorities, type GoalPriority } from '../domain/strength/goalPriorities'
 import { addDays, dayNumber } from '../domain/time/time'
 
 const LB = 0.45359237
@@ -43,6 +45,8 @@ export interface PlannerState {
   template: ProgramTemplate
   review: WeekReview | null
   goalFocus: GoalFocus | null
+  suggestedGoalWork: GoalPriority | null
+  autoGoalWork: boolean
   plan: SessionPlan
   input: PlannerInput
 }
@@ -59,7 +63,14 @@ export function usePlanner(opts: {
   const res = useResilience()
   const { exercises } = useCatalog()
   const { equipment, inventory } = useEquipment()
-  const [goalFocus] = useSetting(SETTINGS.goalFocus)
+  const goalSettings = useLiveQuery(async () => {
+    const [goalFocus, strengthBenchmarks, autoGoalWork] = await Promise.all([
+      getSetting(db, SETTINGS.goalFocus),
+      getSetting(db, SETTINGS.strengthBenchmarks),
+      getSetting(db, SETTINGS.autoGoalWork),
+    ])
+    return { goalFocus, strengthBenchmarks, autoGoalWork }
+  }, [db])
   const program = useLiveQuery(() => getActiveProgram(db), [db])
   const programs = useLiveQuery(() => listPrograms(db), [db])
   const baselines = useLiveQuery(() => listBaselines(db), [db])
@@ -88,6 +99,7 @@ export function usePlanner(opts: {
       !profile ||
       !dash ||
       !res ||
+      !goalSettings ||
       program === undefined ||
       !programs ||
       !baselines ||
@@ -108,7 +120,7 @@ export function usePlanner(opts: {
         programs,
         baselines,
         interventions,
-        goalFocus,
+        ...goalSettings,
         recent,
         programSessions,
       },
@@ -122,7 +134,7 @@ export function usePlanner(opts: {
     programs,
     baselines,
     interventions,
-    goalFocus,
+    goalSettings,
     recent,
     programSessions,
     exercises,
@@ -146,6 +158,8 @@ export interface PlannerSources {
   baselines: Baseline[]
   interventions: Intervention[]
   goalFocus?: GoalFocus | null
+  strengthBenchmarks: Record<string, number>
+  autoGoalWork: boolean
   recent: { sets: SetLog[]; sessions: SessionRecord[] }
   programSessions: SessionRecord[]
 }
@@ -167,6 +181,8 @@ export function plannerState(
     baselines,
     interventions,
     goalFocus,
+    strengthBenchmarks,
+    autoGoalWork,
     recent,
     programSessions,
   } = src
@@ -251,6 +267,9 @@ export function plannerState(
   const dayKey = opts.dayKey ?? review?.nextDay.key ?? template.days[0]!.key
   const activeGoalFocus =
     goalFocus && goalFocus.startedOn <= dash.asOf && dash.asOf < goalFocus.reviewOn ? goalFocus : null
+  const suggestedGoalWork = goalFocus
+    ? null
+    : (goalPriorities(dash, strengthBenchmarks).priorities.find((p) => p.confidence === 'supported') ?? null)
   const input: PlannerInput = {
     template,
     dayKey,
@@ -274,8 +293,15 @@ export function plannerState(
       .filter((i) => i.status === 'active')
       .map((i) => ({ liftKey: i.liftKey, kind: i.kind, exerciseId: i.exerciseId })),
     ...(activeGoalFocus ? { goalFocus: activeGoalFocus } : {}),
+    ...(autoGoalWork && suggestedGoalWork
+      ? { autoGoalWork: {
+          region: suggestedGoalWork.region,
+          exerciseId: suggestedGoalWork.exerciseId,
+          lifts: suggestedGoalWork.lifts,
+        } }
+      : {}),
     readiness: opts.readiness,
     recentHeavyLifts,
   }
-  return { program, programs, template, review, goalFocus: activeGoalFocus, plan: planSession(input), input }
+  return { program, programs, template, review, goalFocus: activeGoalFocus, suggestedGoalWork, autoGoalWork, plan: planSession(input), input }
 }

@@ -212,6 +212,77 @@ describe('planner — accepted goal focus', () => {
   })
 })
 
+describe('planner — suggested goal work', () => {
+  const autoGoalWork = { region: 'abs', exerciseId: 'plank', lifts: ['bench', 'squat'] } as const
+
+  it('fits two timed sets in a trimmed accessory slot without changing the rest of the plan', () => {
+    const input = base({ budgetMin: 25 })
+    const original = planSession(input)
+    const planned = planSession({ ...input, autoGoalWork })
+    const added = planned.slots.find((slot) => slot.exerciseId === 'plank')
+    expect(original.trimmed.some((item) => item.exerciseId === 'triceps-pushdown')).toBe(true)
+    expect(added).toMatchObject({
+      optional: true,
+      rationale: expect.stringMatching(/^Suggested goal work for Abs & obliques/),
+      prescription: [
+        expect.objectContaining({ setType: 'timed', targetDurationSec: 30, restSec: 30 }),
+        expect.objectContaining({ setType: 'timed', targetDurationSec: 30, restSec: 30 }),
+      ],
+    })
+    expect(planned.slots.filter((slot) => slot !== added)).toEqual(original.slots)
+    expect(planned.estimate.total).toBeLessThanOrEqual(planned.budgetSec)
+  })
+
+  it('checks the lifts that remain after time trimming', () => {
+    const input = base({ budgetMin: 25 })
+    const original = planSession(input)
+    expect(original).toMatchObject({ feasible: true })
+    expect(original.slots.some((slot) => slot.lift === 'squat')).toBe(false)
+    const planned = planSession({ ...input, autoGoalWork: { ...autoGoalWork, lifts: ['squat'] } })
+    expect(planned.slots).toEqual(original.slots)
+    expect(planned.notes).toContain('Suggested goal work deferred because none of the linked lifts are scheduled today.')
+  })
+
+  it('honors the chosen focus even when there is also a suggestion', () => {
+    const input = base({ budgetMin: 75, goalFocus: { region: 'triceps', exerciseId: 'triceps-pushdown' } })
+    const planned = planSession({ ...input, autoGoalWork })
+    expect(planned).toEqual(planSession(input))
+    expect(planned.slots.find((slot) => slot.exerciseId === 'triceps-pushdown')?.rationale).toMatch(/^Goal focus for Triceps/)
+  })
+
+  it('keeps a matching main or supporting exercise as regular work', () => {
+    const template = templateById('apex-3')!
+    const day = template.days[0]!
+    const input = base({
+      budgetMin: 75,
+      template: {
+        ...template,
+        days: [{
+          ...day,
+          slots: day.slots.map((slot) => slot.role === 'secondary' ? { ...slot, exerciseId: 'goblet-squat' } : slot),
+        }],
+      },
+    })
+    const original = planSession(input)
+    expect(original.slots.find((slot) => slot.exerciseId === 'goblet-squat')?.role).toBe('secondary')
+    expect(planSession({ ...input, autoGoalWork: { region: 'quads', exerciseId: 'goblet-squat', lifts: ['squat'] } })).toEqual(original)
+  })
+
+  it.each([
+    [base({ readiness: 'low' }), autoGoalWork, 'readiness is low'],
+    [base({ budgetMin: 12 }), autoGoalWork, 'there is no time'],
+    [
+      base({ inventory: { kinds: new Set([...FULL.kinds].filter((kind) => kind !== 'cable')) } }),
+      { ...autoGoalWork, exerciseId: 'pallof-press' },
+      'the equipment for the exercise is unavailable',
+    ],
+  ] as const)('preserves the original slots when a suggestion cannot fit %s', (input, suggestion, reason) => {
+    const planned = planSession({ ...input, autoGoalWork: suggestion })
+    expect(planned.slots).toEqual(planSession(input).slots)
+    expect(planned.notes.some((note) => note.startsWith(`Suggested goal work deferred because ${reason}`))).toBe(true)
+  })
+})
+
 describe('planner — progression, plateau changes and review weeks', () => {
   it('progress: linear adds the smallest jump after a smooth session; a miss holds', () => {
     const tpl = templateById('novice-3')!

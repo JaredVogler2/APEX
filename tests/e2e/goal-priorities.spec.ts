@@ -3,6 +3,11 @@ import { expectNoHorizontalOverflow, onboardSkipping } from './helpers'
 
 const DAY = 86_400_000
 
+async function pickTrainingDay(page: Page) {
+  await page.getByRole('radio', { name: 'Deadlift + bench', exact: true }).click()
+  await page.getByRole('radio', { name: '75 min' }).click()
+}
+
 /** Two independent sessions, each with one competition-standard work set per lift. */
 async function seedSharedBraceLoss(page: Page, days = [8, 4], braceLoss = true) {
   const lifts = [
@@ -119,6 +124,71 @@ test.describe('goal training priorities', () => {
     const priorities = page.getByRole('region', { name: 'Goal training priorities' })
     await expect(priorities.getByText('No clear bottleneck yet')).toBeVisible()
     await expect(priorities.getByRole('button', { name: 'Start 4-week focus' })).toHaveCount(0)
+
+    await page.goto('/train/plan')
+    await expect(page.getByRole('heading', { name: 'Plan a session' })).toBeVisible()
+    await expect(page.getByLabel('Suggested goal work', { exact: true })).toHaveCount(0)
+  })
+
+  test('supported goal work is scheduled, respects readiness and opt-out, and reaches the workout', async ({
+    page,
+  }) => {
+    await onboardSkipping(page)
+    await seedSharedBraceLoss(page)
+    await page.goto('/train/plan')
+    await pickTrainingDay(page)
+
+    const suggestion = page.getByLabel('Suggested goal work', { exact: true })
+    const include = suggestion.getByRole('checkbox', { name: 'Include suggested goal work' })
+    const scheduled = suggestion.getByText('Scheduled for today', { exact: true })
+    const slots = page.getByTestId(/^plan-slot-\d+$/)
+    const mainLifts = slots.filter({ has: page.getByText('Main lift', { exact: true }) })
+    const goalRationale = /Suggested goal work for /
+    const goalWork = slots.filter({ hasText: goalRationale })
+    await expect(suggestion.getByRole('heading', { name: 'Core bracing' })).toBeVisible()
+    await expect(suggestion.getByText('Plank', { exact: true })).toBeVisible()
+    await expect(include).toBeChecked()
+    await expect(scheduled).toBeVisible()
+    await expect(goalWork).toHaveCount(1)
+    await expect(goalWork).toContainText('Plank')
+    await expect(goalWork).toContainText(/Hold \d+ × \d+ s/)
+    await expect(mainLifts).toHaveCount(2)
+    const originalMainLifts = await mainLifts.allTextContents()
+
+    await include.click()
+    await expect(include).not.toBeChecked()
+    await expect(goalWork).toHaveCount(0)
+    await expect(scheduled).toHaveCount(0)
+    await page.reload()
+    await pickTrainingDay(page)
+    await expect(include).not.toBeChecked()
+    await expect(suggestion.getByText('Suggestions off', { exact: true })).toBeVisible()
+    await expect(goalWork).toHaveCount(0)
+    await expect(mainLifts).toHaveText(originalMainLifts)
+
+    await include.click()
+    await expect(include).toBeChecked()
+    await expect(scheduled).toBeVisible()
+    await expect(goalWork).toHaveCount(1)
+    const readiness = page.getByRole('checkbox', { name: /Feeling run down today/ })
+    await readiness.check()
+    await expect(goalWork).toHaveCount(0)
+    await expect(scheduled).toHaveCount(0)
+    await expect(suggestion.getByText('Deferred today', { exact: true })).toBeVisible()
+    await expect(suggestion).toContainText(/readiness is low/i)
+    await readiness.uncheck()
+    await expect(goalWork).toHaveCount(1)
+    await expect(mainLifts).toHaveText(originalMainLifts)
+
+    await page.getByTestId('start-plan').click()
+    await expect(page).toHaveURL(/\/session\//)
+    await page
+      .getByRole('navigation', { name: 'Exercises in this workout' })
+      .getByRole('button', { name: /^Plank\b/ })
+      .click()
+    await expect(page.getByRole('heading', { name: 'Plank', level: 1 })).toBeVisible()
+    await expect(page.getByText(goalRationale)).toBeVisible()
+    await expect(page.getByTestId('log-set')).toHaveText('Log hold')
   })
 
   test('shared brace loss starts a persistent focus without changing the main lifts', async ({
@@ -127,14 +197,13 @@ test.describe('goal training priorities', () => {
     await onboardSkipping(page)
     await seedSharedBraceLoss(page)
 
-    const pickTrainingDay = async () => {
-      await page.getByRole('radio', { name: 'Deadlift + bench', exact: true }).click()
-      await page.getByRole('radio', { name: '75 min' }).click()
-    }
     const slots = page.getByTestId(/^plan-slot-\d+$/)
     const mainLifts = slots.filter({ has: page.getByText('Main lift', { exact: true }) })
     await page.goto('/train/plan')
-    await pickTrainingDay()
+    await pickTrainingDay(page)
+    const include = page.getByRole('checkbox', { name: 'Include suggested goal work' })
+    await include.click()
+    await expect(include).not.toBeChecked()
     await expect(mainLifts).toHaveCount(2)
     const originalMainLifts = await mainLifts.allTextContents()
 
@@ -176,7 +245,7 @@ test.describe('goal training priorities', () => {
     await expect(priorities.getByRole('button', { name: 'Stop focus' })).toBeVisible()
 
     await priorities.getByRole('link', { name: 'Open training plan' }).click()
-    await pickTrainingDay()
+    await pickTrainingDay(page)
     const focused = slots.filter({ hasText: /Goal focus for/ })
     await expect(focused).toHaveCount(1)
     await expect(focused).toContainText('Plank')

@@ -1,11 +1,12 @@
 import { useState } from 'react'
-import { useDb, useProfile } from '../../app/db-context'
+import { useDb, useProfile, useSetting } from '../../app/db-context'
 import { back, Link, navigate } from '../../app/router'
 import { usePlanner } from '../../app/usePlanner'
 import { RepoError } from '../../data/errors'
 import { startProgram } from '../../data/repositories/programs'
 import { getActiveSession, startSession } from '../../data/repositories/sessions'
 import type { PlannedSet } from '../../data/records'
+import { SETTINGS } from '../../data/settings'
 import { REGION_INFO } from '../../domain/body/muscleBalance'
 import { getExercise } from '../../domain/catalog/catalog'
 import type { PlannedSlot } from '../../domain/planner/generate'
@@ -63,6 +64,8 @@ export function PlanScreen() {
   const [setup, setSetup] = useState(false)
   const [guide, setGuide] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [savingGoalWork, setSavingGoalWork] = useState(false)
+  const [, setAutoGoalWork] = useSetting(SETTINGS.autoGoalWork)
   const state = usePlanner({ dayKey, budgetMin: budget, readiness })
   const unit: MassUnit = profile?.unitSystem ?? 'lb'
   if (!state) return <div className="mx-auto max-w-3xl space-y-3 px-4 pt-10"><Skeleton className="h-32" /><Skeleton className="h-64" /></div>
@@ -71,19 +74,32 @@ export function PlanScreen() {
   const est = plan.estimate
   const pct = Math.min(1.25, est.total / plan.budgetSec)
   const activeFocus = state.goalFocus
-  const focusSlot = activeFocus && plan.slots.find((slot) => slot.exerciseId === activeFocus.exerciseId)
-  const focusScheduled = focusSlot && focusSlot.rationale.startsWith('Goal focus for ')
-  const focusDeferral = activeFocus
-    ? plan.notes.find((note) => note.startsWith('Goal focus deferred because '))
-    : undefined
-  const focusStatus = plan.blocked
-    ? 'Training paused'
-    : focusScheduled
-      ? 'Scheduled as goal focus'
-      : focusSlot
-        ? 'Scheduled as regular work'
-        : 'Focus deferred'
-  const planNotes = plan.notes.filter((note) => note !== focusDeferral)
+  const suggestion = state.suggestedGoalWork
+  const goalWork = activeFocus ?? suggestion
+  const goalWorkLabel = activeFocus ? 'Goal focus' : 'Suggested goal work'
+  const exercise = goalWork && getExercise(goalWork.exerciseId)
+  const goalSlot = plan.slots.find((slot) => slot.exerciseId === goalWork?.exerciseId)
+  const isScheduled = goalSlot?.rationale.startsWith(`${goalWorkLabel} for `)
+  const deferralPrefix = `${goalWorkLabel} deferred because `
+  const deferral = goalWork && plan.notes.find((note) => note.startsWith(deferralPrefix))
+  const deferredReason = deferral?.slice(deferralPrefix.length).replace(/^./, (first) => first.toUpperCase())
+  const planNotes = plan.notes.filter((note) => note !== deferral)
+  let goalWorkStatus = activeFocus ? 'Focus deferred' : 'Deferred today'
+  if (!activeFocus && !state.autoGoalWork) goalWorkStatus = 'Suggestions off'
+  else if (plan.blocked) goalWorkStatus = 'Training paused'
+  else if (isScheduled) goalWorkStatus = activeFocus ? 'Scheduled as goal focus' : 'Scheduled for today'
+  else if (goalSlot) goalWorkStatus = 'Scheduled as regular work'
+
+  async function changeAutomaticGoalWork(enabled: boolean) {
+    setSavingGoalWork(true)
+    try {
+      await setAutoGoalWork(enabled)
+    } catch {
+      toast({ message: 'Could not save suggested goal work. Try again.', tone: 'bad' })
+    } finally {
+      setSavingGoalWork(false)
+    }
+  }
 
   async function start() {
     setBusy(true)
@@ -119,27 +135,39 @@ export function PlanScreen() {
         <p className="text-[14px] text-text-2">Built from your logs, equipment, time and any symptoms. You can change anything in the workout.</p>
       </header>
 
-      {activeFocus ? (
-        <Card aria-label="Current goal focus" className="mt-3 space-y-2 p-3">
+      {goalWork ? (
+        <Card aria-label={activeFocus ? 'Current goal focus' : 'Suggested goal work'} className="mt-3 space-y-2 p-3">
           <div className="flex items-center gap-3">
-            <ExerciseThumbnail id={activeFocus.exerciseId} className="h-14 w-[4.5rem] rounded-xl" />
+            <ExerciseThumbnail id={goalWork.exerciseId} className="h-14 w-[4.5rem] rounded-xl" />
             <div className="min-w-0">
-              <p className="text-xs font-semibold text-text-2">4-week goal focus</p>
-              <h2 className="text-[17px] font-bold">{getExercise(activeFocus.exerciseId)?.name ?? REGION_INFO[activeFocus.region].label}</h2>
-              <p className="text-xs text-text-2">Review on {formatLocalDate(activeFocus.reviewOn)}</p>
+              <p className="text-xs font-semibold text-text-2">{activeFocus ? '4-week goal focus' : 'Suggested goal work'}</p>
+              <h2 className="text-[17px] font-bold">{suggestion?.title ?? exercise?.name ?? REGION_INFO[goalWork.region].label}</h2>
+              <p className="text-xs text-text-2">
+                {activeFocus ? `Review on ${formatLocalDate(activeFocus.reviewOn)}` : exercise?.name}
+              </p>
             </div>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-x-3 border-t border-line pt-1">
             <div role="status" className="min-w-0 py-1.5">
-              <Badge tone={plan.blocked ? 'warn' : focusScheduled ? 'good' : 'neutral'}>{focusStatus}</Badge>
-              {focusDeferral ? (
-                <p className="mt-1 text-xs text-text-2">{focusDeferral.replace(/^Goal focus deferred because (.)/, (_, first: string) => first.toUpperCase())}</p>
-              ) : null}
+              <Badge tone={plan.blocked ? 'warn' : isScheduled ? 'good' : 'neutral'}>{goalWorkStatus}</Badge>
+              {deferredReason ? <p className="mt-1 text-xs text-text-2">{deferredReason}</p> : null}
             </div>
             <Link to={{ name: 'progress' }} className="flex min-h-11 items-center text-sm font-semibold text-accent-ink">
-              View goal focus
+              {activeFocus ? 'View goal focus' : 'View goal evidence'}
             </Link>
           </div>
+          {!activeFocus ? (
+            <label className="flex min-h-11 items-center gap-3 border-t border-line text-sm">
+              <input
+                type="checkbox"
+                className="size-5"
+                checked={state.autoGoalWork}
+                disabled={savingGoalWork}
+                onChange={(event) => void changeAutomaticGoalWork(event.target.checked)}
+              />
+              Include suggested goal work
+            </label>
+          ) : null}
         </Card>
       ) : null}
       <Card className="mt-4 space-y-2">
