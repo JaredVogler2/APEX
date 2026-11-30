@@ -2,6 +2,10 @@
 
 import math
 
+import bpy
+from mathutils import Vector
+from mathutils.geometry import convex_hull_2d
+
 from studio import point, turn
 
 
@@ -50,6 +54,51 @@ def band(studio, first, last, width=0.037):
     strap.scale.x = 0.32
 
 
+def spanish_squat_band(studio, post_y, post_width, knees):
+    """Wrap one taut loop around the post and the outside of both calves."""
+    half_band = 0.022
+    height = min(knee.z for knee in knees) - 0.070
+    rear_limit = max(knee.y for knee in knees) + 0.112
+    bottom, top = height - half_band, height + half_band
+    studio.athlete.update()
+    scene = bpy.context.evaluated_depsgraph_get()
+    surface = studio.athlete.model.evaluated_get(scene).data
+    vertices = [vertex.co for vertex in surface.vertices]
+    outline = [vertex.to_2d() for vertex in vertices if bottom <= vertex.z <= top and vertex.y < rear_limit]
+    for edge in surface.edges:
+        first, last = (vertices[index] for index in edge.vertices)
+        for level in (bottom, top):
+            if min(first.z, last.z) < level < max(first.z, last.z):
+                at = first.lerp(last, (level - first.z) / (last.z - first.z))
+                if at.y < rear_limit:
+                    outline.append(at.to_2d())
+
+    half_post = post_width / 2
+    outline.extend(Vector((x, post_y + y)) for x in (-half_post, half_post) for y in (-half_post, half_post))
+    offsets = [Vector((math.cos(angle), math.sin(angle))) * 0.002
+               for angle in (index * math.tau / 12 for index in range(12))]
+    rounded = [outline[index] + offset for index in convex_hull_2d(outline) for offset in offsets]
+    loop = [rounded[index] for index in convex_hull_2d(rounded)]
+    if sum(a.cross(b) for a, b in zip(loop, loop[1:] + loop[:1])) < 0:
+        loop.reverse()
+
+    mesh = bpy.data.meshes.new('Spanish squat band')
+    stripe = [(at.x, at.y, z) for at in loop for z in (bottom, top)]
+    faces = []
+    for index in range(len(loop)):
+        near = 2 * index
+        far = 2 * ((index + 1) % len(loop))
+        faces.append((near, far, far + 1, near + 1))
+    mesh.from_pydata(stripe, [], faces)
+    band_object = bpy.data.objects.new('Continuous Spanish squat band', mesh)
+    bpy.context.collection.objects.link(band_object)
+    mesh.materials.append(studio.accent)
+    studio.props.append(band_object)
+    thickness = band_object.modifiers.new('Rubber thickness', 'SOLIDIFY')
+    thickness.thickness = 0.003
+    thickness.offset = 1
+
+
 def squats(studio, name, phase='main'):
     a = studio.athlete
     spanish = name == 'spanish-squat'
@@ -65,7 +114,7 @@ def squats(studio, name, phase='main'):
         'front-squat': (0.117, 0.439, 20),
         'goblet-squat': (0.129, 0.457, 19),
         'box-squat': (0.152, 0.495, 47),
-        'spanish-squat': (0.357, 0.500, 7),
+        'spanish-squat': (0.357, 0.590, 7),
         'wall-sit': (0.304, 0.506, -3),
     }[name]
     a.torso(point(0, hip_y, hip_z), lean, head_pitch=-min(max(lean, 0), 17))
@@ -82,18 +131,13 @@ def squats(studio, name, phase='main'):
 
     if spanish:
         post_y = -1.04
-        studio.box((0, post_y, 0.63), (0.078, 0.078, 1.26))
+        post_width = 0.078
+        studio.box((0, post_y, 0.63), (post_width, post_width, 1.26))
         studio.box((0, post_y, 0.048), (0.78, 0.48, 0.096))
-        knees = [a.transforms[f'calf_{side}'][0] for side in ('l', 'r')]
-        for sign, knee in zip((1, -1), knees):
-            outer = knee + point(sign * 0.067, 0.031, -0.005)
-            inner = knee + point(-sign * 0.057, 0.037, -0.005)
-            anchor = point(sign * 0.044, post_y, knee.z - 0.005)
-            band(studio, anchor, outer, 0.047)
-            band(studio, outer, inner, 0.041)
-            band(studio, inner, point(sign * 0.026, post_y + 0.022, knee.z - 0.005), 0.036)
         open_hands(a, -0.21, 0.85)
-        return (5.2, -2.0, 1.30), 'Sit back into the anchored band with your shins nearly vertical.'
+        knees = [a.transforms[f'calf_{side}'][0] for side in SIDES]
+        spanish_squat_band(studio, post_y, post_width, knees)
+        return (4.5, 3.2, 1.45), 'Set the anchor in front at knee height. The band runs outside your legs and across the backs of both knees.'
 
     if goblet:
         grip = a.local(0, -0.205, 0.343)
