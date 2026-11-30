@@ -17,11 +17,13 @@ import {
   systemClock,
 } from '../../domain/time/time'
 import { fromKg, type MassUnit } from '../../domain/units/mass'
+import { BrandLockup } from '../../ui/Brand'
 import { Button } from '../../ui/Button'
 import { BarChart, Ring, Sparkline } from '../../ui/charts'
 import { cx } from '../../ui/cx'
 import { Icon, type IconName } from '../../ui/Icon'
 import { Badge, Banner, Skeleton } from '../../ui/primitives'
+import { ExerciseThumbnail } from '../exercises/ExerciseTechnique'
 import { HomeResilienceCard } from '../resilience/HomeResilienceCard'
 
 const LIFT_NAME = { bench: 'Bench', squat: 'Squat', deadlift: 'Deadlift' } as const
@@ -78,11 +80,8 @@ export function Home() {
 
   return (
     <div className="mx-auto max-w-5xl px-4 pb-28">
-      <header className="safe-top flex items-start justify-between pt-4 lg:hidden">
-        <div>
-          <span className="wordmark block text-[28px] leading-none text-text">APEX</span>
-          <span aria-hidden className="mt-1.5 block h-[3px] w-9 rounded-full bg-accent-bright" />
-        </div>
+      <header className="flex items-center justify-between pt-[calc(env(safe-area-inset-top)+0.75rem)] lg:hidden">
+        <BrandLockup size="sm" signature={false} />
         <Link
           to={{ name: 'settings' }}
           aria-label="Settings"
@@ -96,7 +95,7 @@ export function Home() {
         <div className="min-w-0">
           <h1 className="text-[30px] font-bold leading-tight lg:text-[34px]">Today's training</h1>
           <p className="mt-0.5 text-[15px] text-text-2">
-            {formatLocalDate(today, { withYear: true })} · Strength · Progression · Resilience
+            {formatLocalDate(today, { withYear: true })}
           </p>
         </div>
         <Link
@@ -314,62 +313,61 @@ function PrimaryGoalCard({
   const pct = best !== null ? best / benchGoal.targetKg : 0
   const estPct = estimate !== null ? Math.min(1, estimate / benchGoal.targetKg) : null
   return (
-    <section className="card p-4" aria-labelledby="pg-h">
-      <div className="flex items-center gap-3">
-        <span className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-accent-soft text-accent-ink">
-          <Icon name="dumbbell" size={24} />
-        </span>
+    <section className="card overflow-hidden" aria-labelledby="pg-h">
+      <div className="flex items-center gap-2.5 border-b border-line bg-surface-2/60 px-3.5 py-3 sm:gap-3 sm:px-4">
+        <ExerciseThumbnail id="bench-press" />
         <div className="min-w-0 flex-1">
           <h2 id="pg-h" className="text-[20px] font-bold leading-tight">
             Bench press
           </h2>
-          <p className="text-[14px] text-text-2">Primary lift · tracked independently</p>
         </div>
         <Badge tone="accent">
           {fmt(benchGoal.targetKg, unit)} {unit} goal
         </Badge>
       </div>
-      <div className="mt-4 flex items-end justify-between gap-3">
-        <span className="text-[14px] text-text-2">Best confirmed single</span>
-        <span className="num text-[24px] font-bold leading-none">
-          {best !== null ? `${fmt(best, unit)} ${unit}` : '—'}
-          {best !== null ? (
-            <span className="ml-1.5 text-[14px] font-semibold text-accent-ink">
-              {Math.round(pct * 100)}%
-            </span>
-          ) : null}
-        </span>
-      </div>
-      <div
-        className="relative mt-2 h-3 w-full overflow-hidden rounded-full bg-surface-3"
-        role="progressbar"
-        aria-label="Confirmed bench progress toward goal"
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={Math.round(Math.min(1, pct) * 100)}
-      >
+      <div className="p-4">
+        <div className="flex items-end justify-between gap-3">
+          <span className="text-[14px] text-text-2">Best confirmed single</span>
+          <span className="num text-[24px] font-bold leading-none">
+            {best !== null ? `${fmt(best, unit)} ${unit}` : '—'}
+            {best !== null ? (
+              <span className="ml-1.5 text-[14px] font-semibold text-accent-ink">
+                {Math.round(pct * 100)}%
+              </span>
+            ) : null}
+          </span>
+        </div>
         <div
-          className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-accent to-accent-bright"
-          style={{ width: `${Math.min(1, pct) * 100}%` }}
-        />
-        {estPct !== null ? (
+          className="relative mt-2 h-3 w-full overflow-hidden rounded-full bg-surface-3"
+          role="progressbar"
+          aria-label="Confirmed bench progress toward goal"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(Math.min(1, pct) * 100)}
+        >
           <div
-            className="absolute inset-y-0 w-[3px] rounded-full bg-text-2"
-            style={{ left: `calc(${estPct * 100}% - 1.5px)` }}
-            title="Estimated max"
+            className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-accent to-accent-bright"
+            style={{ width: `${Math.min(1, pct) * 100}%` }}
           />
-        ) : null}
+          {estPct !== null ? (
+            <div
+              className="absolute inset-y-0 w-[3px] rounded-full bg-text-2"
+              style={{ left: `calc(${estPct * 100}% - 1.5px)` }}
+              title="Estimated max"
+            />
+          ) : null}
+        </div>
+        <p className="mt-2 text-[13px] text-text-2">
+          {estimate !== null ? (
+            <>
+              Estimated max {fmt(estimate, unit)} {unit}{' '}
+              <span className="text-text-3">(marker; an estimate, not a lift)</span>
+            </>
+          ) : (
+            'Log bench sets to see an estimated max.'
+          )}
+        </p>
       </div>
-      <p className="mt-2 text-[13px] text-text-2">
-        {estimate !== null ? (
-          <>
-            Estimated max {fmt(estimate, unit)} {unit}{' '}
-            <span className="text-text-3">(marker; an estimate, not a lift)</span>
-          </>
-        ) : (
-          'Log bench sets to see an estimated max.'
-        )}
-      </p>
     </section>
   )
 }

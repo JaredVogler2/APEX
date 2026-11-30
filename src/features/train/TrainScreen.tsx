@@ -18,12 +18,13 @@ import { getExercise } from '../../domain/catalog/catalog'
 import { defaultPrescription } from '../../domain/session/drafts'
 import { activeElapsedSec } from '../../domain/session/state'
 import { formatDuration, formatLocalDate } from '../../domain/time/time'
-import { Button } from '../../ui/Button'
+import { Button, IconButton } from '../../ui/Button'
 import { Icon, type IconName } from '../../ui/Icon'
 import { Card, Chip, ListRow, List, PageHeader, SectionTitle } from '../../ui/primitives'
 import { useToast } from '../../ui/Toast'
 import { screenIntents } from '../../coach/intents'
 import { AskApex } from '../coach/AskApex'
+import { exerciseArtwork } from '../exercises/ExerciseTechnique'
 import { AVAILABLE_TRAIN_FEATURES } from './features'
 
 export function TrainScreen() {
@@ -69,7 +70,7 @@ export function TrainScreen() {
   const last = recent?.[0]
 
   return (
-    <div className="mx-auto max-w-xl px-4 pb-10">
+    <div className="mx-auto max-w-xl px-4 pb-10 pt-3">
       <PageHeader
         title="Train"
         actions={<AskApex intents={screenIntents('train', { minutes })} />}
@@ -99,17 +100,24 @@ export function TrainScreen() {
       ) : (
         <>
           <Card>
-            <p className="text-[14px] font-semibold">Time available</p>
-            <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="Time available">
+            <div className="flex items-center gap-3">
+              <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-accent-soft text-accent-ink">
+                <Icon name="timer" size={22} />
+              </span>
+              <div>
+                <p className="text-[17px] font-semibold">Time available</p>
+                <p className="text-[13px] text-text-2">
+                  Includes warm-up, setup, rest and transitions.
+                </p>
+              </div>
+            </div>
+            <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Time available">
               {[20, 30, 40, 50, 60, 75].map((m) => (
                 <Chip key={m} selected={minutes === m} onClick={() => setBudget(m)}>
                   {m} min
                 </Chip>
               ))}
             </div>
-            <p className="mt-2 text-[13px] text-text-2">
-              Includes warm-up, setup, rest and transitions.
-            </p>
             {AVAILABLE_TRAIN_FEATURES.planner ? (
               <div className="mt-4">
                 <Button
@@ -164,23 +172,46 @@ export function TrainScreen() {
                 ['back-squat', 'Squat'],
                 ['deadlift', 'Deadlift'],
               ] as const
-            ).map(([id, label]) => (
-              <Button
-                key={id}
-                variant="secondary"
-                size="lg"
-                onClick={() =>
-                  void start(id, {
-                    kind: 'freeform',
-                    title: `${label} session`,
-                    slots: quickLift(id),
-                  })
-                }
-                loading={busy === id}
-              >
-                {label}
-              </Button>
-            ))}
+            ).map(([id, label]) => {
+              const artwork = exerciseArtwork(id)
+              const starting = busy === id
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  disabled={starting}
+                  aria-busy={starting || undefined}
+                  className="card flex min-w-0 flex-col overflow-hidden text-text active:scale-[0.985] disabled:opacity-45"
+                  onClick={() =>
+                    void start(id, {
+                      kind: 'freeform',
+                      title: `${label} session`,
+                      slots: quickLift(id),
+                    })
+                  }
+                >
+                  <span className="flex min-h-11 w-full items-center justify-center gap-1 border-b border-line px-1 text-[14px] font-semibold">
+                    {starting ? (
+                      <span aria-hidden>
+                        <Spinner />
+                      </span>
+                    ) : null}
+                    {label}
+                  </span>
+                  {artwork ? (
+                    <img
+                      src={artwork}
+                      alt=""
+                      width={760}
+                      height={562}
+                      loading="lazy"
+                      decoding="async"
+                      className="aspect-[4/3] w-full bg-surface-2 object-contain"
+                    />
+                  ) : null}
+                </button>
+              )
+            })}
           </div>
 
           {templates && templates.length ? (
@@ -188,30 +219,23 @@ export function TrainScreen() {
               <SectionTitle>Saved templates</SectionTitle>
               <List>
                 {templates.map((t) => (
-                  <ListRow
-                    key={t.id}
-                    icon="clipboardList"
-                    title={t.name}
-                    subtitle={t.slots
-                      .map((s) => getExercise(s.exerciseId)?.name ?? '?')
-                      .join(' · ')}
-                    onClick={() =>
-                      void start(t.id, { kind: 'template', title: t.name, slots: t.slots })
-                    }
-                    trailing={
-                      <button
-                        type="button"
-                        aria-label={`Delete template ${t.name}`}
-                        className="flex size-10 items-center justify-center rounded-full text-text-3 hover:bg-surface-2"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          void deleteTemplate(ctx(), t.id)
-                        }}
-                      >
-                        <Icon name="trash" size={18} />
-                      </button>
-                    }
-                  />
+                  <div key={t.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center pr-2">
+                    <ListRow
+                      icon="clipboardList"
+                      title={t.name}
+                      subtitle={t.slots
+                        .map((s) => getExercise(s.exerciseId)?.name ?? '?')
+                        .join(' · ')}
+                      onClick={() =>
+                        void start(t.id, { kind: 'template', title: t.name, slots: t.slots })
+                      }
+                    />
+                    <IconButton
+                      icon="trash"
+                      label={`Delete template ${t.name}`}
+                      onClick={() => void deleteTemplate(ctx(), t.id)}
+                    />
+                  </div>
                 ))}
               </List>
             </>

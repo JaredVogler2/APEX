@@ -7,9 +7,11 @@ import { ctxFor } from '../../data/repo'
 import { RepoError } from '../../data/errors'
 import { formatMass } from '../../domain/units/mass'
 import { Button } from '../../ui/Button'
+import { Icon } from '../../ui/Icon'
 import { Badge, Card } from '../../ui/primitives'
 import { ConfirmSheet } from '../../ui/Sheet'
 import { useToast } from '../../ui/Toast'
+import { ExerciseThumbnail } from '../exercises/ExerciseTechnique'
 
 const TITLE: Record<Proposal['kind'], string> = {
   'program-change': 'Proposed plan change',
@@ -63,11 +65,14 @@ function Body({ p }: { p: Proposal }) {
             {p.title} · about {Math.round(p.estimateSec / 60)} of {p.minutes} min (warm-ups and
             rests included)
           </p>
-          <ul className="space-y-1">
-            {p.slots.map((s) => (
-              <li key={s.exerciseId} className="flex justify-between gap-2">
-                <span className="font-medium">{s.exerciseName}</span>
-                <span className="num text-right text-text-2">{s.summary}</span>
+          <ul className="divide-y divide-line rounded-2xl border border-line bg-surface-2/60 px-3">
+            {p.slots.map((s, index) => (
+              <li key={`${s.exerciseId}:${index}`} className="flex items-center gap-3 py-2">
+                <ExerciseThumbnail id={s.exerciseId} />
+                <div className="min-w-0">
+                  <p className="font-semibold">{s.exerciseName}</p>
+                  <p className="num text-text-2">{s.summary}</p>
+                </div>
               </li>
             ))}
           </ul>
@@ -83,15 +88,18 @@ function Body({ p }: { p: Proposal }) {
       )
     case 'set-log':
       return (
-        <p className="text-[15px]">
-          <span className="font-semibold">{p.exerciseName}</span>{' '}
-          <span className="num">
-            {p.loadKg !== null
-              ? `${formatMass(p.loadKg, p.entered?.unit ?? 'lb', { entered: p.entered })} × `
-              : ''}
-            {p.reps} reps{p.rir !== null ? ` @ RIR ${p.rir}` : ''}
-          </span>
-        </p>
+        <div className="flex items-center gap-3 rounded-2xl border border-line bg-surface-2/60 p-2.5 text-[15px]">
+          <ExerciseThumbnail id={p.exerciseId} />
+          <div className="min-w-0">
+            <p className="font-semibold">{p.exerciseName}</p>
+            <p className="num text-text-2">
+              {p.loadKg !== null
+                ? `${formatMass(p.loadKg, p.entered?.unit ?? 'lb', { entered: p.entered })} × `
+                : ''}
+              {p.reps} reps{p.rir !== null ? ` @ RIR ${p.rir}` : ''}
+            </p>
+          </div>
+        </div>
       )
     case 'intervention':
       return (
@@ -182,9 +190,14 @@ export function ProposalCard({
         ? () => navigate({ name: 'session', id: p.sessionId })
         : () => navigate({ name: 'plan' })
   return (
-    <Card className="space-y-3 border border-info/40" data-testid="proposal-card">
-      <div className="flex items-center justify-between gap-2">
-        <p className="font-semibold">{TITLE[p.kind]}</p>
+    <Card className="space-y-4 border border-info/40" data-testid="proposal-card">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
+        <h3 className="flex items-center gap-2 text-[16px] font-semibold">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-info-soft text-info">
+            <Icon name="clipboardList" size={18} />
+          </span>
+          {TITLE[p.kind]}
+        </h3>
         <Badge tone={status.tone}>{status.text}</Badge>
       </div>
       <Body p={p} />
@@ -195,18 +208,26 @@ export function ProposalCard({
           <Button
             variant="primary"
             size="sm"
+            className="min-h-11! flex-1"
             icon="check"
             disabled={busy}
             onClick={() => setConfirm(true)}
           >
             Accept
           </Button>
-          <Button size="sm" variant="secondary" disabled={busy} onClick={edit}>
+          <Button
+            size="sm"
+            variant="secondary"
+            className="min-h-11! flex-1"
+            disabled={busy}
+            onClick={edit}
+          >
             Edit myself
           </Button>
           <Button
             size="sm"
             variant="ghost"
+            className="min-h-11!"
             disabled={busy}
             onClick={() => void save(rejectProposal(p, Date.now()), `Proposal declined: ${p.kind}`)}
           >

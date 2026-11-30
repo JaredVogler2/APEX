@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Link } from '../../app/router'
 import captions from '../../assets/exercises/captions.json'
 import { EQUIPMENT_LABEL, MODE_LABEL } from '../../domain/catalog/labels'
@@ -33,7 +34,10 @@ export function ExerciseThumbnail({ id, className }: { id: string; className?: s
 }
 
 export function ExerciseTechnique({ exercise }: { exercise: CatalogExercise }) {
+  const [alignmentFor, setAlignmentFor] = useState<string | null>(null)
   const src = exerciseArtwork(exercise.id)
+  const alignment = exerciseArtwork(`${exercise.id}-alignment`)
+  const showingAlignment = !!alignment && alignmentFor === exercise.id
   const caption = (captions as Record<string, string | undefined>)[exercise.id]
   const resilience = exercise.resilience
   return (
@@ -41,17 +45,33 @@ export function ExerciseTechnique({ exercise }: { exercise: CatalogExercise }) {
       {src ? (
         <figure className="overflow-hidden rounded-2xl bg-surface-2">
           <img
-            src={src}
-            alt={`Movement illustration for ${exercise.name}`}
+            src={showingAlignment ? alignment : src}
+            alt={
+              showingAlignment
+                ? `${exercise.name} with a line connecting the shoulders, hips, and ankles`
+                : `Movement illustration for ${exercise.name}`
+            }
             width={760}
             height={562}
             decoding="async"
             data-asset-slot={`exercise-${exercise.id}`}
             className="block h-auto w-full"
           />
-          {caption ? (
+          {showingAlignment || caption || alignment ? (
             <figcaption className="px-3.5 py-2.5 text-sm font-medium text-text">
-              {caption}
+              {showingAlignment
+                ? 'Use the line to see how the shoulders, hips, and ankles align in this position.'
+                : caption}
+              {alignment ? (
+                <button
+                  type="button"
+                  aria-pressed={showingAlignment}
+                  onClick={() => setAlignmentFor(showingAlignment ? null : exercise.id)}
+                  className="mt-1 flex min-h-11 items-center gap-2 rounded-lg text-sm font-semibold text-accent-ink"
+                >
+                  <Icon name="activity" size={16} /> Body alignment
+                </button>
+              ) : null}
             </figcaption>
           ) : null}
         </figure>

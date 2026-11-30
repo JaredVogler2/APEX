@@ -14,6 +14,8 @@ import { cx } from '../../ui/cx'
 import { Icon } from '../../ui/Icon'
 import { Badge } from '../../ui/primitives'
 import { useToast } from '../../ui/Toast'
+import { ExerciseThumbnail } from '../exercises/ExerciseTechnique'
+import { GoalEvidenceMap } from './GoalEvidenceMap'
 
 const LIFT_NAME = { bench: 'Bench press', squat: 'Squat', deadlift: 'Deadlift' } as const
 const FOCUS_DAYS = 28
@@ -149,32 +151,31 @@ export function GoalTrainingPriorities({
     const exercise = getExercise(priority.exerciseId)
     return (
       <div className="space-y-3">
+        {compact ? null : <h3 className="text-lg font-semibold">{priority.title}</h3>}
         <div>
-          {compact ? null : <h3 className="text-lg font-semibold">{priority.title}</h3>}
-          <p className="mt-0.5 text-sm text-text-2">
-            {priority.lifts.map((lift) => LIFT_NAME[lift]).join(' · ')}
-          </p>
-          <p className="text-sm text-text-2">{priority.goals.join(' · ')}</p>
-        </div>
-        <div>
-          <Badge tone={priority.confidence === 'supported' ? 'accent' : 'neutral'}>
-            {priority.confidence === 'supported' ? 'Multiple signs' : 'Possible contributor'}
-          </Badge>
-          <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-text-2">
-            {priority.evidence.map((evidence) => (
-              <li key={evidence}>{evidence}</li>
-            ))}
-          </ul>
+          <GoalEvidenceMap priority={priority} />
           <p className="mt-2 text-sm text-text-2">
             {isBracingFocus(priority)
               ? `${BRACE_ROLE} ${BRACE_CONTEXT}`
               : 'Fatigue and recent programming can also affect these strength benchmarks.'}
           </p>
         </div>
-        <div className="space-y-1 rounded-xl bg-surface-2 p-3 text-sm">
-          <p className="font-semibold">
-            {exercise ? `Focus exercise · ${exercise.name}` : 'Four-week training focus'}
-          </p>
+        <div className="space-y-2 rounded-xl bg-surface-2 p-3 text-sm">
+          {exercise ? (
+            <Link
+              to={{ name: 'exercise', id: exercise.id }}
+              className="flex min-h-11 items-center gap-2.5 font-semibold"
+            >
+              <ExerciseThumbnail id={exercise.id} />
+              <span className="flex-1">
+                <span className="block text-xs text-text-2">Suggested focus</span>
+                {exercise.name}
+              </span>
+              <Icon name="chevronRight" size={16} className="text-text-2" />
+            </Link>
+          ) : (
+            <p className="font-semibold">Four-week training focus</p>
+          )}
           <p className="text-text-2">
             The planner can trade one optional accessory for this focus when it fits your session.
           </p>
@@ -255,11 +256,7 @@ export function GoalTrainingPriorities({
               <summary className="cursor-pointer py-2 font-semibold text-text">
                 Why this is a priority
               </summary>
-              <ul className="list-disc space-y-1 pl-5">
-                {currentEvidence.evidence.map((evidence) => (
-                  <li key={evidence}>{evidence}</li>
-                ))}
-              </ul>
+              <GoalEvidenceMap priority={currentEvidence} />
             </details>
           ) : null}
           <Button variant="ghost" loading={saving} onClick={() => void updateFocus(null)}>
@@ -297,6 +294,23 @@ export function GoalTrainingPriorities({
           {priorityDetails(priority, true)}
         </details>
       ))}
+      {!region && pendingGoals.length > 0 ? (
+        <details className="border-t border-line text-sm text-text-2">
+          <summary className="min-h-11 cursor-pointer py-3 font-semibold text-text">
+            How APEX ranks weak spots
+          </summary>
+          <p className="pb-2">
+            APEX looks at the lifts in your unfinished goals. It checks for repeated brace-loss
+            reports and comparisons between goal lifts and supporting movements. Each movement is
+            measured against its own prior best or saved target.
+          </p>
+          <p className="pb-2">
+            Priorities with multiple signs come first, followed by the number of linked lifts and
+            distinct observations or exercises. Each priority is a hypothesis you can test with a
+            four-week focus.
+          </p>
+        </details>
+      ) : null}
     </section>
   )
 }

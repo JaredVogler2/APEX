@@ -42,6 +42,17 @@ test.describe('local artwork', () => {
     await expect(page.getByTestId('body-figure')).toHaveAttribute('data-figure', 'female')
     await page.goto('/exercises/back-squat')
     await expect(page.getByTestId('body-figure')).toHaveAttribute('data-figure', 'female')
+
+    await page.goto('/exercises/plank')
+    const alignment = page.getByRole('button', { name: 'Body alignment' })
+    await alignment.click()
+    await expect(alignment).toHaveAttribute('aria-pressed', 'true')
+    const figure = page.getByRole('img', { name: /Plank with a line connecting/ })
+    await expect
+      .poll(() => figure.evaluate((img: HTMLImageElement) => img.naturalWidth))
+      .toBeGreaterThan(0)
+    await alignment.click()
+    await expect(page.getByRole('img', { name: 'Movement illustration for Plank' })).toBeVisible()
   })
 
   test('movement guide works from a plan and an offline active set', async ({ page, context }) => {

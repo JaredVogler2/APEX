@@ -6,19 +6,33 @@ import { dayNumber } from '../time/time'
 import { compareBenchmark, strengthImbalances, type StrengthImbalance } from './benchmarks'
 import type { LiftGroup } from './goals'
 
+export interface GoalPrioritySignal {
+  lift: LiftGroup
+  summary: string
+  kind: 'brace-report' | 'benchmark'
+  supportExerciseId?: string
+}
+
+export interface GoalPriorityLink {
+  id: string
+  title: string
+  lifts: LiftGroup[]
+}
+
 export interface GoalPriority {
   region: BodyRegionId
   lifts: LiftGroup[]
   goals: string[]
+  goalLinks: GoalPriorityLink[]
   title: string
   evidence: string[]
+  signals: GoalPrioritySignal[]
   exerciseId: string
   success: string
   confidence: 'candidate' | 'supported'
 }
 
-type PendingGoal = Dashboard['goals'][number]
-type UnlinkedPriority = Omit<GoalPriority, 'goals'>
+type UnlinkedPriority = Omit<GoalPriority, 'goals' | 'goalLinks' | 'evidence'>
 
 interface RankedPriority {
   priority: UnlinkedPriority
@@ -82,16 +96,22 @@ export function goalPriorities(
   )
   return {
     pendingGoals: goalTitles(pending),
-    priorities: ranked.map(({ priority }) => ({
-      ...priority,
-      goals: goalTitles(
-        pending.filter((goal) => goal.lines.some((line) => priority.lifts.includes(line.lift))),
-      ),
-    })),
+    priorities: ranked.map(({ priority }) => {
+      const goalLinks = pending.flatMap((goal) => {
+        const lifts = priority.lifts.filter((lift) => goal.lines.some((line) => line.lift === lift))
+        return lifts.length ? [{ id: goal.goalId, title: goal.title, lifts }] : []
+      })
+      return {
+        ...priority,
+        evidence: priority.signals.map((signal) => signal.summary),
+        goals: goalTitles(goalLinks),
+        goalLinks,
+      }
+    }),
   }
 }
 
-function goalTitles(goals: readonly PendingGoal[]): string[] {
+function goalTitles(goals: readonly { title: string }[]): string[] {
   return [...new Set(goals.map((goal) => goal.title))]
 }
 
@@ -114,10 +134,11 @@ function bracingPriority(dash: Dashboard, eligible: ReadonlySet<LiftGroup>): Ran
       region: 'abs',
       lifts,
       title: 'Core bracing',
-      evidence: lifts.map(
-        (lift) =>
-          `${LIFT_LABEL[lift]} had reported brace loss in ${sessions[lift].size} sessions over the last 28 days.`,
-      ),
+      signals: lifts.map((lift) => ({
+        lift,
+        kind: 'brace-report',
+        summary: `${LIFT_LABEL[lift]} had reported brace loss in ${sessions[lift].size} sessions over the last 28 days.`,
+      })),
       exerciseId: 'plank',
       success:
         'Over four weeks, look for fewer reported losses of brace and steadier sets at similar loads and reps.',
@@ -177,19 +198,19 @@ function strengthPriorities(
     for (const signal of signals) {
       if (!byLift.has(signal.lift)) byLift.set(signal.lift, signal)
     }
-    const evidence = [...byLift.values()]
-    const highest = evidence[0]!.gap
+    const comparisons = [...byLift.values()]
+    const highest = comparisons[0]!.gap
     const sourceId = highest.support.row.exerciseId
-    const sources = new Set(evidence.map((entry) => entry.gap.support.row.exerciseId))
+    const sources = new Set(comparisons.map((entry) => entry.gap.support.row.exerciseId))
     if (sources.size === 1) {
       const other = signals.find((entry) => entry.gap.support.row.exerciseId !== sourceId)
       if (other) {
-        evidence.push(other)
+        comparisons.push(other)
         sources.add(other.gap.support.row.exerciseId)
       }
     }
     const retestIds = new Set(
-      evidence.flatMap(({ gap }) => [gap.support.row.exerciseId, gap.lift.row.exerciseId]),
+      comparisons.flatMap(({ gap }) => [gap.support.row.exerciseId, gap.lift.row.exerciseId]),
     )
     const retest = exerciseList.format([...retestIds].map((id) => getExercise(id)!.name))
     return {
@@ -197,7 +218,12 @@ function strengthPriorities(
         region,
         lifts: [...byLift.keys()],
         title: `${REGION_INFO[region].label} strength`,
-        evidence: evidence.map(({ gap }) => benchmarkReason(gap)),
+        signals: comparisons.map(({ lift, gap }) => ({
+          lift,
+          kind: 'benchmark',
+          supportExerciseId: gap.support.row.exerciseId,
+          summary: benchmarkReason(gap),
+        })),
         exerciseId: TRIAL_ACCESSORY[region]!,
         success: `After four weeks, repeat ${retest} with the same setups and rep counts. Look for gains in the supporting and goal lifts.`,
         confidence: byLift.size > 1 && sources.size > 1 ? 'supported' : 'candidate',

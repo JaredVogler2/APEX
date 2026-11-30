@@ -4,19 +4,21 @@ import { AnswerSchema, type CoachAnswer } from '../../coach/answer'
 import type { EvidenceRecord } from '../../coach/evidence'
 import { parseProposals } from '../../coach/proposals'
 import type { CoachMessage } from '../../data/records'
-import { Badge, Card } from '../../ui/primitives'
-import { Chip } from '../../ui/primitives'
+import { Button } from '../../ui/Button'
+import { cx } from '../../ui/cx'
+import { Icon, type IconName } from '../../ui/Icon'
+import { Badge, Card, Chip } from '../../ui/primitives'
 import { EvidenceSheet } from './EvidenceSheet'
 import { ProposalCard } from './ProposalCard'
 
 const POINT: Record<
   CoachAnswer['points'][number]['type'],
-  { label: string; tone: 'info' | 'accent' | 'warn' | 'good' }
+  { label: string; tone: 'info' | 'accent' | 'warn' | 'good'; icon: IconName }
 > = {
-  observation: { label: 'Observation', tone: 'info' },
-  hypothesis: { label: 'Hypothesis', tone: 'accent' },
-  uncertainty: { label: 'Uncertain', tone: 'warn' },
-  recommendation: { label: 'Recommendation', tone: 'good' },
+  observation: { label: 'Observation', tone: 'info', icon: 'chartLine' },
+  hypothesis: { label: 'Hypothesis', tone: 'accent', icon: 'sparkles' },
+  uncertainty: { label: 'Uncertain', tone: 'warn', icon: 'triangleExclamationPoint' },
+  recommendation: { label: 'Recommendation', tone: 'good', icon: 'listChecks' },
 }
 
 const KIND: Partial<Record<CoachAnswer['kind'], { label: string; tone: 'bad' | 'warn' }>> = {
@@ -41,12 +43,34 @@ export function AnswerCard({
   const byId = new Map(records.map((r) => [r.id, r]))
   const proposals = parseProposals(message.proposals)
   const kind = KIND[a.kind]
+  const generated = message.answerSource === 'ai'
   return (
     <div className="space-y-3" data-testid="coach-answer">
-      <Card className="space-y-3">
+      <Card className="space-y-4 border border-line">
         {kind ? <Badge tone={kind.tone}>{kind.label}</Badge> : null}
-        <p className="text-[18px] font-semibold leading-snug" data-testid="answer-headline">
+        <h2
+          className="text-[21px] font-bold leading-tight tracking-tight"
+          data-testid="answer-headline"
+        >
           {a.headline}
+        </h2>
+        <p
+          className="flex items-start gap-2 text-[13px] leading-snug text-text-2"
+          data-testid="answer-source"
+        >
+          <Icon
+            name={generated ? 'sparkles' : 'smartphoneNfc'}
+            size={16}
+            className="shrink-0 text-accent-ink"
+          />
+          <span className="min-w-0 wrap-anywhere">
+            {generated
+              ? `AI-generated${message.model ? ` · ${message.model}` : ''}${message.costUsd !== null ? ` · ≈${formatUsd(message.costUsd)}` : ''} · check it against the evidence`
+              : 'On-device summary · no AI used'}
+            {message.unverified
+              ? ` · ${message.unverified} unverifiable citation${message.unverified === 1 ? '' : 's'} removed`
+              : ''}
+          </span>
         </p>
         {a.summary ? (
           <p className="whitespace-pre-line text-[15px] text-text-2">{a.summary}</p>
@@ -57,19 +81,34 @@ export function AnswerCard({
               const recs = p.evidence
                 .map((id) => byId.get(id))
                 .filter((r): r is EvidenceRecord => !!r)
+              const point = POINT[p.type]
               return (
-                <li key={i} className="space-y-1">
-                  <Badge tone={POINT[p.type].tone}>{POINT[p.type].label}</Badge>
-                  <p className="whitespace-pre-line text-[15px]">{p.text}</p>
+                <li
+                  key={i}
+                  className={cx(
+                    'rounded-2xl border border-line p-3',
+                    p.type === 'recommendation' ? 'bg-good-soft/45' : 'bg-surface-2/60',
+                  )}
+                >
+                  <Badge tone={point.tone}>
+                    <Icon name={point.icon} size={14} />
+                    {point.label}
+                  </Badge>
+                  <p className="mt-2 whitespace-pre-line text-[15px]">{p.text}</p>
                   {recs.length ? (
-                    <button
-                      type="button"
-                      className="min-h-9 text-left text-[13px] font-semibold text-accent-ink underline-offset-2 hover:underline"
+                    <Button
+                      size="sm"
+                      variant="quiet"
+                      className="mt-2 grid! min-h-11! w-full grid-cols-[auto_minmax(0,1fr)_auto] border border-line bg-surface px-2.5 py-1.5 text-left text-[13px] leading-snug"
                       onClick={() => setEvidence(recs)}
                       data-testid="evidence-chip"
                     >
-                      {recs.length} record{recs.length === 1 ? '' : 's'} · {recs[0]!.label}
-                    </button>
+                      <Icon name="database" size={16} />
+                      <span className="min-w-0 wrap-anywhere">
+                        {recs.length} source{recs.length === 1 ? '' : 's'} · {recs[0]!.label}
+                      </span>
+                      <Icon name="chevronRight" size={15} />
+                    </Button>
                   ) : null}
                 </li>
               )
@@ -86,14 +125,6 @@ export function AnswerCard({
             </ul>
           </div>
         ) : null}
-        <p className="text-[12px] text-text-3" data-testid="answer-source">
-          {message.answerSource === 'ai'
-            ? `AI-generated${message.model ? ` · ${message.model}` : ''}${message.costUsd !== null ? ` · ≈${formatUsd(message.costUsd)}` : ''} · check it against the evidence`
-            : 'On-device summary · no AI used'}
-          {message.unverified
-            ? ` · ${message.unverified} unverifiable citation${message.unverified === 1 ? '' : 's'} removed`
-            : ''}
-        </p>
       </Card>
       {proposals.map((_, i) => (
         <ProposalCard

@@ -71,6 +71,19 @@ export function PlanScreen() {
   const est = plan.estimate
   const pct = Math.min(1.25, est.total / plan.budgetSec)
   const activeFocus = state.goalFocus
+  const focusSlot = activeFocus && plan.slots.find((slot) => slot.exerciseId === activeFocus.exerciseId)
+  const focusScheduled = focusSlot && focusSlot.rationale.startsWith('Goal focus for ')
+  const focusDeferral = activeFocus
+    ? plan.notes.find((note) => note.startsWith('Goal focus deferred because '))
+    : undefined
+  const focusStatus = plan.blocked
+    ? 'Training paused'
+    : focusScheduled
+      ? 'Scheduled as goal focus'
+      : focusSlot
+        ? 'Scheduled as regular work'
+        : 'Focus deferred'
+  const planNotes = plan.notes.filter((note) => note !== focusDeferral)
 
   async function start() {
     setBusy(true)
@@ -107,14 +120,26 @@ export function PlanScreen() {
       </header>
 
       {activeFocus ? (
-        <Card className="mt-3 flex flex-wrap items-center justify-between gap-x-3 p-3">
-          <div>
-            <p className="text-sm font-semibold">Goal focus · {getExercise(activeFocus.exerciseId)?.name ?? REGION_INFO[activeFocus.region].label}</p>
-            <p className="text-sm text-text-2">Review on {formatLocalDate(activeFocus.reviewOn)}</p>
+        <Card aria-label="Current goal focus" className="mt-3 space-y-2 p-3">
+          <div className="flex items-center gap-3">
+            <ExerciseThumbnail id={activeFocus.exerciseId} className="h-14 w-[4.5rem] rounded-xl" />
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-text-2">4-week goal focus</p>
+              <h2 className="text-[17px] font-bold">{getExercise(activeFocus.exerciseId)?.name ?? REGION_INFO[activeFocus.region].label}</h2>
+              <p className="text-xs text-text-2">Review on {formatLocalDate(activeFocus.reviewOn)}</p>
+            </div>
           </div>
-          <Link to={{ name: 'progress' }} className="flex min-h-11 items-center text-sm font-semibold text-accent-ink">
-            View goal focus
-          </Link>
+          <div className="flex flex-wrap items-center justify-between gap-x-3 border-t border-line pt-1">
+            <div role="status" className="min-w-0 py-1.5">
+              <Badge tone={plan.blocked ? 'warn' : focusScheduled ? 'good' : 'neutral'}>{focusStatus}</Badge>
+              {focusDeferral ? (
+                <p className="mt-1 text-xs text-text-2">{focusDeferral.replace(/^Goal focus deferred because (.)/, (_, first: string) => first.toUpperCase())}</p>
+              ) : null}
+            </div>
+            <Link to={{ name: 'progress' }} className="flex min-h-11 items-center text-sm font-semibold text-accent-ink">
+              View goal focus
+            </Link>
+          </div>
         </Card>
       ) : null}
       <Card className="mt-4 space-y-2">
@@ -225,7 +250,7 @@ export function PlanScreen() {
               </ul>
             </div>
           ) : null}
-          {plan.notes.length ? <ul className="list-disc space-y-0.5 pl-5 text-[13px] text-text-2">{plan.notes.map((n) => <li key={n}>{n}</li>)}</ul> : null}
+          {planNotes.length ? <ul className="list-disc space-y-0.5 pl-5 text-[13px] text-text-2">{planNotes.map((n) => <li key={n}>{n}</li>)}</ul> : null}
         </Card>
       ) : null}
 

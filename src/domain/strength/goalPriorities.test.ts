@@ -138,6 +138,23 @@ describe('goal training priorities', () => {
       'Bench press had reported brace loss in 2 sessions over the last 28 days.',
       'Squat had reported brace loss in 2 sessions over the last 28 days.',
     ])
+    const [core, triceps] = result.priorities
+    expect(core!.signals).toEqual([
+      { lift: 'bench', kind: 'brace-report', summary: core!.evidence[0] },
+      { lift: 'squat', kind: 'brace-report', summary: core!.evidence[1] },
+    ])
+    expect(core!.goalLinks).toEqual([
+      { id: 'total', title: total, lifts: ['bench', 'squat'] },
+      { id: 'bench', title: bench, lifts: ['bench'] },
+    ])
+    expect(triceps!.signals).toEqual([
+      {
+        lift: 'bench',
+        kind: 'benchmark',
+        supportExerciseId: 'triceps-pushdown',
+        summary: triceps!.evidence[0],
+      },
+    ])
   })
 
   it('scopes a hypothesis to unfinished goals reached by the lift', () => {
@@ -149,6 +166,14 @@ describe('goal training priorities', () => {
       goals: dash.goals.map((goal) => ({ ...goal, achieved: goal.kind === 'total' })),
     }
     expect(goalPriorities(totalAchieved, {})).toEqual({ pendingGoals: [bench], priorities: [] })
+    const benchReports = [brace('bench', 3), brace('bench', 7), ...dash.braceObservations]
+    expect(
+      goalPriorities({ ...totalAchieved, braceObservations: benchReports }, {}).priorities[0],
+    ).toMatchObject({
+      lifts: ['bench'],
+      goals: [bench],
+      goalLinks: [{ id: 'bench', title: bench, lifts: ['bench'] }],
+    })
   })
 
   it('uses exact goal standards and machine-specific targets for a curated support gap', () => {
@@ -186,6 +211,9 @@ describe('goal training priorities', () => {
     ]
     const [priority] = goalPriorities(dashboard({ benchmarks }), {}).priorities
     expect(priority).toMatchObject({ region: 'quads', exerciseId: 'goblet-squat', goals: [total] })
+    expect(priority?.signals).toMatchObject([
+      { lift: 'squat', kind: 'benchmark', supportExerciseId: 'front-squat' },
+    ])
     expect(priority?.success).toContain('Front squat and Back squat')
   })
 
