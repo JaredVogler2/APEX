@@ -4,6 +4,7 @@ import { useDb, useProfile, useSetting } from '../../app/db-context'
 import { Link, navigate } from '../../app/router'
 import { useDashboard } from '../../app/useDashboard'
 import { useNow } from '../../app/useNow'
+import { useTrainingFocusPrompt } from '../../app/useTrainingFocus'
 import { getActiveSession } from '../../data/repositories/sessions'
 import { SETTINGS } from '../../data/settings'
 import type { Dashboard, LiftSummary } from '../../domain/analytics/dashboard'
@@ -30,6 +31,9 @@ const LIFT_NAME = { bench: 'Bench', squat: 'Squat', deadlift: 'Deadlift' } as co
 
 // Suggestions load just after Home renders so the first paint stays light.
 const ForYou = lazy(() => import('../coach/ForYou').then((m) => ({ default: m.ForYou })))
+const TodayFocusCard = lazy(() =>
+  import('./TodayFocusCard').then((module) => ({ default: module.TodayFocusCard })),
+)
 
 function fmt(kg: number | null | undefined, unit: MassUnit, digits = 0): string {
   if (kg === null || kg === undefined) return '—'
@@ -70,6 +74,7 @@ export function Home() {
   const [lastExportAt] = useSetting(SETTINGS.lastExportAt)
   const unit: MassUnit = profile?.unitSystem ?? 'lb'
   const today = localDateOf(now, systemClock.timeZone())
+  const focus = useTrainingFocusPrompt(today)
   const exportOverdue = !lastExportAt || now - lastExportAt > 14 * 86_400_000
 
   const benchGoal = dash?.goals.find(
@@ -125,6 +130,12 @@ export function Home() {
             {formatDuration(activeElapsedSec(active.startedAt, active.pauses, now))}
           </span>
         </Link>
+      ) : null}
+
+      {focus ? (
+        <Suspense fallback={null}>
+          <TodayFocusCard focus={focus} asOf={today} />
+        </Suspense>
       ) : null}
 
       <div className="mt-4">

@@ -90,6 +90,7 @@ function makeSlot(
       supersetGroup: d.supersetGroup ?? null,
       addedMidSession,
       ...(d.rationale ? { rationale: d.rationale } : {}),
+      ...(d.focusId && d.focusTrial ? { focusId: d.focusId, focusTrial: d.focusTrial } : {}),
     },
     'planned exercise',
   )
@@ -140,10 +141,25 @@ export async function startSession(ctx: RepoCtx, input: StartSessionInput): Prom
     },
     'session',
   )
-  return tx(ctx, [db.sessions, db.slots], async () => {
+  return tx(ctx, [db.sessions, db.slots, db.trainingFocuses], async () => {
     const active = await getActiveSession(db)
     if (active)
       throw new RepoError('state', 'A workout is already in progress. Finish or end it first.')
+    // A plan preview may outlive its focus. The workout can still start without stale attribution.
+    for (const slot of slots) {
+      if (!slot.focusId) continue
+      const focus = await db.trainingFocuses.get(slot.focusId)
+      if (
+        focus?.status !== 'active' ||
+        focus.trialNumber !== slot.focusTrial ||
+        focus.exerciseId !== slot.exerciseId ||
+        session.localDate < focus.startedOn ||
+        session.localDate >= focus.reviewOn
+      ) {
+        delete slot.focusId
+        delete slot.focusTrial
+      }
+    }
     await db.sessions.add(session)
     if (slots.length) await db.slots.bulkAdd(slots)
     await writeAudit(ctx, {
@@ -338,7 +354,16 @@ export async function substituteSlot(
       ctx,
       s.id,
       orig.order + 1,
-      { exerciseId, equipmentId, role: orig.role, prescription, supersetGroup: orig.supersetGroup },
+      {
+        exerciseId,
+        equipmentId,
+        role: orig.role,
+        prescription,
+        supersetGroup: orig.supersetGroup,
+        ...(orig.exerciseId === exerciseId
+          ? { focusId: orig.focusId, focusTrial: orig.focusTrial }
+          : {}),
+      },
       true,
     )
     next.substitutedFrom = orig.id
@@ -392,6 +417,8 @@ export interface LogSetInput {
   verification?: SetLog['verification']
   stickingPoint?: SetLog['stickingPoint']
   braceLoss?: boolean
+  braceAssessment?: SetLog['braceAssessment']
+  phaseAssessment?: SetLog['phaseAssessment']
   techniqueNote?: string | null
   painScore?: number | null
   painRegion?: SetLog['painRegion']
@@ -486,7 +513,10 @@ export async function logSet(
         standard: input.standard ?? null,
         verification: input.verification ?? 'none',
         stickingPoint: input.stickingPoint ?? null,
-        ...(input.braceLoss !== undefined ? { braceLoss: input.braceLoss } : {}),
+        ...(input.braceAssessment !== undefined
+          ? { braceAssessment: input.braceAssessment, braceLoss: input.braceAssessment === 'lost' }
+          : input.braceLoss !== undefined ? { braceLoss: input.braceLoss } : {}),
+        ...(input.phaseAssessment !== undefined ? { phaseAssessment: input.phaseAssessment } : {}),
         techniqueNote: input.techniqueNote ?? null,
         painScore: input.painScore ?? null,
         painRegion: input.painRegion ?? null,
@@ -542,6 +572,8 @@ export type SetPatch = Partial<
     | 'verification'
     | 'stickingPoint'
     | 'braceLoss'
+    | 'braceAssessment'
+    | 'phaseAssessment'
     | 'techniqueNote'
     | 'painScore'
     | 'painRegion'
@@ -576,6 +608,7 @@ export async function updateSet(
       {
         ...cur,
         ...rest,
+        ...(rest.braceAssessment !== undefined ? { braceLoss: rest.braceAssessment === 'lost' } : {}),
         ...(entered !== undefined && !unloaded
           ? { entered, loadKg: entered ? enteredToKg(entered) : 0 }
           : {}),

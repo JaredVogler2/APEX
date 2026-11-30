@@ -6,7 +6,7 @@
  */
 import { capabilitiesFor } from '../ai/capabilities'
 import { defaultDeps, runAi, type AiDeps, type AiRunResult } from '../ai/client'
-import type { ContextFragment } from '../ai/consent'
+import type { ContextFragment, DataCategory } from '../ai/consent'
 import { AiError, asAiError } from '../ai/errors'
 import { modelForTier } from '../ai/routing'
 import type { AiMessage, ContentPart } from '../ai/types'
@@ -52,6 +52,9 @@ export const TOOL_LABEL: Record<ToolName, string> = {
   get_exercise_info: 'Reading exercise cues',
   get_substitutes: 'Finding safe alternatives',
   get_experiments: 'Reading your experiments',
+  get_training_focus: 'Checking your training focus',
+  get_workout_energy: 'Estimating workout energy',
+  get_fueling_plan: 'Reading your fueling targets',
   propose_program_change: 'Preparing a plan proposal',
   propose_workout: 'Preparing a workout proposal',
   propose_set_log: 'Preparing a set to log',
@@ -67,6 +70,7 @@ export interface CoachTurn {
   question: string
   answer: CoachAnswer
   at: number
+  sharedCategories?: readonly DataCategory[]
 }
 
 export interface CoachRequest {
@@ -157,7 +161,13 @@ export async function runCoach(
 
   const registry = new EvidenceRegistry()
   const proposals = new ProposalStore()
-  const context = contextFragments(def, params, req.env, req.history ?? [], registry)
+  const history = (req.history ?? []).filter((turn) =>
+    turn.sharedCategories?.every((c) => req.env.consent[c]) ?? true,
+  )
+  const context = contextFragments(def, params, req.env, history, registry)
+  const sharedCategories = new Set<DataCategory>(context.map((f) => f.category))
+  for (const turn of history)
+    for (const category of turn.sharedCategories ?? []) sharedCategories.add(category)
   const messages: AiMessage[] = [
     {
       role: 'user',
@@ -244,6 +254,7 @@ export async function runCoach(
       return {
         ...finalizeAnswer(answer, registry, proposals),
         source: 'ai',
+        sharedCategories: [...sharedCategories],
         model,
         costUsd: cost,
         calls,
@@ -294,13 +305,15 @@ export async function runCoach(
         })
       const r = await runTool(c.name, c.input, allowed, req.env, { proposals })
       if (r.ok && r.result) {
+        const category = toolCategory(c.name as ToolName)
+        sharedCategories.add(category)
         registry.add(...r.result.evidence)
         results.push({
           type: 'tool-result',
           callId: c.id,
           name: c.name,
           fragment: {
-            category: toolCategory(c.name as ToolName),
+            category,
             title: r.result.title,
             body: JSON.stringify(r.result.data),
           },
@@ -333,6 +346,7 @@ export async function runCoach(
       proposals,
     ),
     source: 'ai',
+    sharedCategories: [...sharedCategories],
     model,
     costUsd: cost,
     calls,

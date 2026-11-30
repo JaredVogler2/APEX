@@ -4,6 +4,7 @@
  * See docs/DATA_DICTIONARY.md for semantics.
  */
 import { z } from 'zod'
+import { BODY_REGIONS } from '../domain/body/muscleBalance'
 import { REGION_IDS, TISSUE_IDS } from '../domain/body/regions'
 import { MOVEMENT_PATTERNS, MUSCLE_IDS } from '../domain/catalog/types'
 import { ID_RE } from '../domain/ids/ids'
@@ -277,11 +278,14 @@ export const SlotSchema = z.object({
   supersetGroup: z.string().max(8).nullable(),
   addedMidSession: z.boolean(),
   rationale: ShortText.optional(),
+  focusId: IdSchema.optional(),
+  focusTrial: z.number().int().positive().optional(),
 })
 export type Slot = z.infer<typeof SlotSchema>
 
 export const VerificationSchema = z.enum(['none', 'self-confirmed', 'witnessed', 'video'])
 export type Verification = z.infer<typeof VerificationSchema>
+const stickingPointSchema = z.enum(['bottom', 'off-chest', 'midrange', 'lockout', 'floor', 'knee', 'grip', 'other'])
 
 export const SetLogSchema = z
   .object({
@@ -314,10 +318,13 @@ export const SetLogSchema = z
     romNote: ShortText.nullable(),
     standard: SetStandardSchema.nullable(),
     verification: VerificationSchema,
-    stickingPoint: z
-      .enum(['bottom', 'off-chest', 'midrange', 'lockout', 'floor', 'knee', 'grip', 'other'])
-      .nullable(),
+    stickingPoint: stickingPointSchema.nullable(),
     braceLoss: z.boolean().optional(),
+    braceAssessment: z.enum(['held', 'lost']).nullable().optional(),
+    phaseAssessment: z.object({
+      phase: stickingPointSchema.or(z.literal('general')),
+      outcome: z.enum(['controlled', 'limited']),
+    }).nullable().optional(),
     techniqueNote: ShortText.nullable(),
     painScore: z.number().int().min(0).max(10).nullable(),
     painRegion: z.enum(REGION_IDS).nullable(),
@@ -563,6 +570,8 @@ export const SlotDraftSchema = z.object({
   prescription: z.array(PlannedSetSchema).max(40),
   supersetGroup: z.string().max(8).nullable(),
   rationale: ShortText.optional(),
+  focusId: IdSchema.optional(),
+  focusTrial: z.number().int().positive().optional(),
 })
 export type SlotDraft = z.infer<typeof SlotDraftSchema>
 
@@ -647,6 +656,7 @@ export const CoachMessageSchema = z.object({
   intent: z.object({ id: z.string().max(40), params: z.record(z.string(), z.unknown()) }).nullable(),
   answer: z.unknown().nullable(),
   answerSource: z.enum(['ai', 'local']).nullable(),
+  sharedCategories: z.array(z.string().max(20)).max(10).optional(),
   model: z.string().max(130).nullable(),
   costUsd: z.number().min(0).max(1000).nullable(),
   evidence: z.array(CoachEvidenceSchema).max(120),
@@ -717,6 +727,132 @@ export const ExperimentSchema = z.object({
   decidedAt: EpochSchema.nullable(),
 })
 export type Experiment = z.infer<typeof ExperimentSchema>
+
+const FocusEvidenceSchema = z.object({
+  kind: z.enum(['benchmark', 'brace-report', 'mechanism']),
+  summary: LongText.min(1),
+  lift: LiftGroupSchema.optional(),
+  supportExerciseId: IdSchema.optional(),
+  sessionIds: z.array(IdSchema).max(100).optional(),
+  setIds: z.array(IdSchema).max(100).optional(),
+})
+
+const FocusPathSchema = z.object({
+  lift: LiftGroupSchema,
+  goalIds: z.array(IdSchema).max(30),
+  capacity: ShortText.min(1),
+  function: ShortText.min(1),
+  phase: ShortText.min(1),
+  links: z.array(z.object({
+    from: ShortText.min(1),
+    to: ShortText.min(1),
+    rank: z.enum(['measured', 'observed', 'curated', 'missing']),
+    evidenceIds: z.array(z.string().max(160)).max(100),
+    explanation: LongText.min(1),
+  })).max(12),
+  alternatives: z.array(ShortText).max(12),
+  nextTest: LongText.min(1),
+})
+export type TrainingFocusPath = z.infer<typeof FocusPathSchema>
+
+const focusMetricKind = z.enum(['capacity', 'movement', 'lift'])
+const focusMetricTracking = z.enum(['load', 'duration', 'brace', 'e1rm', 'phase'])
+const FocusMetricSchema = z.object({
+  id: z.string().min(1).max(320),
+  label: ShortText.min(1),
+  kind: focusMetricKind,
+  tracking: focusMetricTracking,
+  exerciseId: IdSchema,
+  key: z.string().min(1).max(300).optional(),
+  lift: LiftGroupSchema.optional(),
+  reps: z.number().int().min(1).max(200).optional(),
+  side: SideSchema.optional(),
+  phase: stickingPointSchema.or(z.literal('general')).optional(),
+  e1rmMethod: z.enum(['epley', 'brzycki', 'mean']).optional(),
+  maxReps: z.number().int().min(2).max(12).optional(),
+  target: z.number().min(0).max(10_000).optional(),
+  minimumChange: z.number().positive().max(10_000).optional(),
+  observations: z.array(z.object({
+    value: z.number().min(0).max(10_000),
+    sessionId: IdSchema,
+    setId: IdSchema.optional(),
+    localDate: LocalDateSchema,
+    loadKg: MassKgSchema.optional(),
+    rir: z.number().min(0).max(10).optional(),
+  })).max(60).optional(),
+})
+export type TrainingFocusMetric = z.infer<typeof FocusMetricSchema>
+
+const FocusMeasurementSchema = z.object({
+  id: z.string().min(1).max(320),
+  label: ShortText.min(1),
+  kind: focusMetricKind,
+  tracking: focusMetricTracking,
+  baseline: z.number().min(0).max(10_000).nullable(),
+  followup: z.number().min(0).max(10_000).nullable(),
+  baselineCount: z.number().int().min(0),
+  followupCount: z.number().int().min(0),
+  verdict: z.enum(['improved', 'worse', 'steady', 'insufficient', 'inconclusive']),
+  evidenceIds: z.array(z.string().max(160)).max(120).optional(),
+})
+export type TrainingFocusMeasurement = z.infer<typeof FocusMeasurementSchema>
+
+const FocusReviewSchema = z.object({
+  trialNumber: z.number().int().positive(),
+  reviewedOn: LocalDateSchema,
+  action: z.enum(['continue', 'reassess', 'extend', 'maintenance', 'close', 'stop', 'adjust']),
+  verdict: z.enum(['resolved', 'transfer-unclear', 'improving', 'insufficient', 'reassess', 'restricted', 'stopped']),
+  summary: LongText.min(1),
+  measurements: z.array(FocusMeasurementSchema).max(30).optional(),
+  cautions: z.array(LongText).max(30).optional(),
+  dose: z.object({
+    completedSets: z.number().int().min(0),
+    plannedSets: z.number().int().min(0),
+    completedSessions: z.number().int().min(0),
+  }).optional(),
+  nextReviewOn: LocalDateSchema.optional(),
+  followupCheckedOn: LocalDateSchema.optional(),
+})
+export type TrainingFocusReview = z.infer<typeof FocusReviewSchema>
+
+const focusTrialFields = {
+  title: ShortText.min(1),
+  region: z.enum(BODY_REGIONS),
+  exerciseId: IdSchema,
+  lifts: z.array(LiftGroupSchema).min(1).max(3).optional(),
+  reviewNote: z.string().min(1).max(500).optional(),
+  confidence: z.enum(['candidate', 'supported']).optional(),
+  goalIds: z.array(IdSchema).max(30),
+  goalTitles: z.array(ShortText).max(30),
+  evidence: z.array(FocusEvidenceSchema).max(30),
+  paths: z.array(FocusPathSchema).max(18),
+  baseline: z.array(FocusMetricSchema).max(30),
+  dose: z.object({
+    setsPerSession: z.number().int().min(1).max(4),
+    sessionsPerWeek: z.number().int().min(1).max(7),
+  }),
+  trialNumber: z.number().int().positive(),
+  startedOn: LocalDateSchema,
+  reviewOn: LocalDateSchema,
+  pauses: z.array(z.object({
+    startedOn: LocalDateSchema,
+    endedOn: LocalDateSchema.nullable(),
+  }).refine((p) => p.endedOn === null || p.endedOn >= p.startedOn)).max(100),
+}
+
+/** The current trial and all prior evidence, decisions and pauses for one accepted focus. */
+export const TrainingFocusSchema = z.object({
+  ...meta,
+  ...focusTrialFields,
+  status: z.enum(['active', 'paused', 'closed']),
+  endedOn: LocalDateSchema.nullable(),
+  previousTrials: z.array(z.object({
+    ...focusTrialFields,
+    endedOn: LocalDateSchema,
+  })).max(100),
+  reviews: z.array(FocusReviewSchema).max(200),
+}).refine((f) => f.reviewOn > f.startedOn)
+export type TrainingFocus = z.infer<typeof TrainingFocusSchema>
 
 export const TemplateSchema = z.object({
   ...meta,

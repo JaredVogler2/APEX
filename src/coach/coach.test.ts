@@ -21,6 +21,7 @@ import {
 } from '../data/repositories/coach'
 import { getActiveProgram, listPrograms, startProgram } from '../data/repositories/programs'
 import { startSession } from '../data/repositories/sessions'
+import { startTrainingFocus } from '../data/repositories/trainingFocus'
 import { ctxFor } from '../data/repo'
 import { testDb } from '../test/fixtures'
 import { LIMITS, runCoach } from './agent'
@@ -129,6 +130,71 @@ describe('coach tools', () => {
       expect(refs.length, name).toBeGreaterThan(0)
       for (const ref of refs) expect(ids.has(ref), `${name} ref ${ref}`).toBe(true)
     }
+  })
+
+  it('only reads the bounded fueling summary with its own consent', async () => {
+    const ctx = { proposals: new ProposalStore() }
+    const fueling = {
+      summary: {
+        mode: 'gain' as const,
+        dailyKcal: 2700,
+        proteinG: 145,
+        currentKg: 82,
+        targetKg: 86,
+        targetPaceKgPerWeek: 0.2,
+        reached: false,
+        maintenanceKcal: 2500,
+        balanceKcal: 200,
+        suggestedProteinG: 135,
+      },
+      review: null,
+    }
+    expect((await runTool('get_fueling_plan', {}, TOOL_NAMES, { ...env, fueling }, ctx)).ok).toBe(false)
+    const shared = { ...env, fueling, consent: { ...env.consent, nutrition: true } }
+    const result = await runTool('get_fueling_plan', {}, TOOL_NAMES, shared, ctx)
+    expect(result.result?.data).toMatchObject({
+      ref: 'fueling:current',
+      dailyCaloriesKcal: 2700,
+      dailyProteinGrams: 145,
+    })
+    expect(result.result?.evidence[0]?.link?.route).toBe('body')
+    const local = await localAnswer({ id: 'review-fueling', params: {} }, { ...env, fueling })
+    expect(local.answer.headline).toContain('145 g protein')
+    expect(local.sharedCategories).toContain('nutrition')
+  })
+
+  it('omits a previous fueling answer when nutrition is withheld', async () => {
+    const guarded = aiDeps(() => answer())
+    await guarded.ready()
+    await runCoach({
+      env,
+      call: { id: 'ask', params: {} },
+      question: 'How is my bench going?',
+      history: [{
+        at: NOW - 3000,
+        question: 'What was my private target?',
+        answer: JSON.parse(answer({ summary: 'Private fueling target 2677 kcal.' })) as CoachAnswer,
+        sharedCategories: ['nutrition'],
+      }],
+    }, guarded.deps)
+    expect(guarded.mock.calls.flatMap((request) => request.messages.map(messageText)).join(' '))
+      .not.toContain('2677')
+  })
+
+  it('keeps an accepted focus assignment when a Coach workout becomes a session', async () => {
+    const { db } = await demoEnv()
+    const ctx = ctxFor(db, 'user', clock)
+    const focus = await startTrainingFocus(ctx, { title: 'Core bracing', region: 'abs', exerciseId: 'plank' })
+    const active = await buildCoachEnv(db, { now: NOW, tz: 'UTC', consent: TRAINING, demo: true })
+    const plan = planSession({ ...active.planner!.input, budgetMin: 90 })
+    expect(plan.slots.find((slot) => slot.focusId)?.focusId).toBe(focus.id)
+    const proposal = buildWorkout(active, plan, { minutes: 90, reason: 'Plan focus work' })
+    const result = await applyProposal(ctx, proposal)
+    expect(result.proposal.status).toBe('accepted')
+    expect(await db.slots.where('focusId').equals(focus.id).first()).toMatchObject({
+      sessionId: result.sessionId,
+      focusTrial: 1,
+    })
   })
 
   it('validates input and refuses tools outside the allowlist or without consent', async () => {

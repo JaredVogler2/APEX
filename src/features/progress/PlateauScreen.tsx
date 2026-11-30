@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { useDb, useProfile } from '../../app/db-context'
 import { fromKg } from '../../domain/units/mass'
-import { back, navigate } from '../../app/router'
+import { back, Link, navigate } from '../../app/router'
 import { usePlateau } from '../../app/usePlateau'
+import { useActiveTrainingFocus } from '../../app/useTrainingFocus'
 import { RepoError } from '../../data/errors'
 import { abandonIntervention, acceptIntervention, completeIntervention, planDeload, rejectIntervention } from '../../data/repositories/interventions'
 import type { Intervention } from '../../data/records'
@@ -33,6 +34,7 @@ const FATIGUE = ['No extra fatigue', 'Some extra fatigue', 'More fatigue']
 /** Plateau check: observed status per lift, why, possible causes, and one reversible change. */
 export function PlateauScreen() {
   const state = usePlateau()
+  const focus = useActiveTrainingFocus()
   const { ctx } = useDb()
   const toast = useToast()
   if (!state) return <div className="mx-auto max-w-3xl space-y-3 px-4 pt-10"><Skeleton className="h-40" /><Skeleton className="h-40" /></div>
@@ -44,6 +46,18 @@ export function PlateauScreen() {
         <h1 className="text-[28px] font-bold leading-tight">Plateau check</h1>
         <p className="text-[14px] text-text-2">What your comparable sessions show first, possible causes second. Nothing changes unless you accept it.</p>
       </header>
+      {focus?.lifts?.length ? (
+        <Card className="mt-4 space-y-1">
+          <p className="font-semibold">Training focus · {focus.title}</p>
+          <p className="text-sm text-text-2">
+            This focus already tracks {focus.lifts.map((lift) => NAME[lift]).join(', ')}.
+            Review the current trial before adding another change to these lifts.
+          </p>
+          <Link to={{ name: 'progress' }} className="inline-flex min-h-11 items-center text-sm font-semibold text-accent-ink">
+            Review training focus
+          </Link>
+        </Card>
+      ) : null}
       <div className="mt-4">
         {deload ? (
           <Banner tone="info" title={`Deload until ${formatLocalDate(deload.reviewOn ?? deload.startedOn)}`} action={<Button size="sm" variant="secondary" onClick={() => void abandonIntervention(ctx(), deload.id)}>End deload</Button>}>

@@ -8,7 +8,8 @@ import { listInterventions } from '../data/repositories/interventions'
 import { listBaselines, standardFor } from '../data/repositories/profile'
 import { getActiveProgram, listPrograms } from '../data/repositories/programs'
 import { getSetting } from '../data/repositories/settings'
-import { SETTINGS, type GoalFocus } from '../data/settings'
+import { listTrainingFocuses } from '../data/repositories/trainingFocus'
+import { SETTINGS } from '../data/settings'
 import type {
   Baseline,
   Equipment,
@@ -17,6 +18,8 @@ import type {
   Program,
   SessionRecord,
   SetLog,
+  Slot,
+  TrainingFocus,
 } from '../data/records'
 import type { Dashboard } from '../domain/analytics/dashboard'
 import type { CatalogExercise } from '../domain/catalog/types'
@@ -34,8 +37,9 @@ import {
 } from '../domain/planner/templates'
 import { weekReview, type WeekReview } from '../domain/planner/weekly'
 import { estimate1rm } from '../domain/strength/e1rm'
-import { goalPriorities, type GoalPriority } from '../domain/strength/goalPriorities'
-import { addDays, dayNumber } from '../domain/time/time'
+import { trainingFocusDose } from '../domain/strength/focusReview'
+import { goalPriorities, weaknessEvidenceIsFresh, type GoalPriority } from '../domain/strength/goalPriorities'
+import { addDays, dayNumber, isoWeekKey, type LocalDate } from '../domain/time/time'
 
 const LB = 0.45359237
 
@@ -44,7 +48,9 @@ export interface PlannerState {
   programs: Program[]
   template: ProgramTemplate
   review: WeekReview | null
-  goalFocus: GoalFocus | null
+  goalFocus: TrainingFocus | null
+  maintenanceFocus: TrainingFocus | null
+  goalCandidates: GoalPriority[]
   suggestedGoalWork: GoalPriority | null
   autoGoalWork: boolean
   plan: SessionPlan
@@ -64,12 +70,17 @@ export function usePlanner(opts: {
   const { exercises } = useCatalog()
   const { equipment, inventory } = useEquipment()
   const goalSettings = useLiveQuery(async () => {
-    const [goalFocus, strengthBenchmarks, autoGoalWork] = await Promise.all([
-      getSetting(db, SETTINGS.goalFocus),
+    const [focuses, strengthBenchmarks, autoGoalWork] = await Promise.all([
+      listTrainingFocuses(db),
       getSetting(db, SETTINGS.strengthBenchmarks),
       getSetting(db, SETTINGS.autoGoalWork),
     ])
-    return { goalFocus, strengthBenchmarks, autoGoalWork }
+    return {
+      goalFocus: focuses.find((focus) => focus.status !== 'closed'),
+      closedGoalFocuses: focuses.filter((focus) => focus.status === 'closed'),
+      strengthBenchmarks,
+      autoGoalWork,
+    }
   }, [db])
   const program = useLiveQuery(() => getActiveProgram(db), [db])
   const programs = useLiveQuery(() => listPrograms(db), [db])
@@ -79,15 +90,18 @@ export function usePlanner(opts: {
   const recent = useLiveQuery(async () => {
     if (!asOf) return null
     const since = addDays(asOf, -84)
-    const [sets, sessions] = await Promise.all([
+    const focusId = goalSettings?.goalFocus?.id
+    const [sets, sessions, focusSlots] = await Promise.all([
       db.sets.where('localDate').aboveOrEqual(since).toArray(),
       db.sessions.where('localDate').aboveOrEqual(since).toArray(),
+      focusId ? db.slots.where('focusId').equals(focusId).toArray() : [],
     ])
     return {
       sets: sets.filter((s) => s.deletedAt === null),
       sessions: sessions.filter((s) => s.deletedAt === null) as SessionRecord[],
+      focusSlots,
     }
-  }, [db, asOf])
+  }, [db, asOf, goalSettings?.goalFocus?.id])
   const programSessions = useLiveQuery(
     async () =>
       program ? (await db.sessions.toArray()).filter((s) => s.programId === program.id) : [],
@@ -157,11 +171,23 @@ export interface PlannerSources {
   programs: Program[]
   baselines: Baseline[]
   interventions: Intervention[]
-  goalFocus?: GoalFocus | null
+  goalFocus?: TrainingFocus | null
+  closedGoalFocuses?: TrainingFocus[]
   strengthBenchmarks: Record<string, number>
   autoGoalWork: boolean
-  recent: { sets: SetLog[]; sessions: SessionRecord[] }
+  recent: { sets: SetLog[]; sessions: SessionRecord[]; focusSlots?: Slot[] }
   programSessions: SessionRecord[]
+}
+
+function focusSessionsThisWeek(recent: PlannerSources['recent'], focus: TrainingFocus, date: LocalDate) {
+  const week = isoWeekKey(date)
+  return trainingFocusDose({
+    focus,
+    asOf: date,
+    sessions: recent.sessions.filter((session) => isoWeekKey(session.localDate) === week),
+    slots: recent.focusSlots ?? [],
+    sets: recent.sets,
+  }).completedSessions
 }
 
 /** Pure: the planner input and today's plan from local data (shared by the hook and the coach). */
@@ -181,6 +207,7 @@ export function plannerState(
     baselines,
     interventions,
     goalFocus,
+    closedGoalFocuses,
     strengthBenchmarks,
     autoGoalWork,
     recent,
@@ -266,10 +293,31 @@ export function plannerState(
     .map((l) => l.lift)
   const dayKey = opts.dayKey ?? review?.nextDay.key ?? template.days[0]!.key
   const activeGoalFocus =
-    goalFocus && goalFocus.startedOn <= dash.asOf && dash.asOf < goalFocus.reviewOn ? goalFocus : null
+    goalFocus?.status === 'active' &&
+    goalFocus.startedOn <= dash.asOf &&
+    dash.asOf < goalFocus.reviewOn
+      ? goalFocus
+      : null
+  const goalCandidates = goalPriorities(dash, strengthBenchmarks).priorities.filter((priority) => {
+    const closed = closedGoalFocuses?.find((focus) =>
+      focus.region === priority.region && focus.exerciseId === priority.exerciseId,
+    )
+    return !closed?.endedOn || weaknessEvidenceIsFresh(priority, closed.endedOn, dash)
+  })
   const suggestedGoalWork = goalFocus
     ? null
-    : (goalPriorities(dash, strengthBenchmarks).priorities.find((p) => p.confidence === 'supported') ?? null)
+    : (goalCandidates.find((priority) => priority.confidence === 'supported') ?? null)
+  const maintenanceFocus = goalFocus || (autoGoalWork && suggestedGoalWork)
+    ? null
+    : closedGoalFocuses?.find((focus) => {
+        const review = focus.reviews.at(-1)
+        return review?.action === 'maintenance' && !!review.nextReviewOn && dash.asOf < review.nextReviewOn
+      }) ?? null
+  const maintenanceThisWeek = maintenanceFocus && recent.sets.some((set) =>
+    completed.has(set.sessionId) && set.completed && set.setType !== 'warmup' &&
+    set.exerciseId === maintenanceFocus.exerciseId &&
+    set.localDate <= dash.asOf && isoWeekKey(set.localDate) === isoWeekKey(dash.asOf),
+  )
   const input: PlannerInput = {
     template,
     dayKey,
@@ -292,8 +340,26 @@ export function plannerState(
     interventions: interventions
       .filter((i) => i.status === 'active')
       .map((i) => ({ liftKey: i.liftKey, kind: i.kind, exerciseId: i.exerciseId })),
-    ...(activeGoalFocus ? { goalFocus: activeGoalFocus } : {}),
-    ...(autoGoalWork && suggestedGoalWork
+    ...(activeGoalFocus ? {
+      goalFocus: {
+        region: activeGoalFocus.region,
+        exerciseId: activeGoalFocus.exerciseId,
+        focusId: activeGoalFocus.id,
+        focusTrial: activeGoalFocus.trialNumber,
+        setsPerSession: activeGoalFocus.dose.setsPerSession,
+        weeklyDoseReached:
+          focusSessionsThisWeek(recent, activeGoalFocus, dash.asOf) >= activeGoalFocus.dose.sessionsPerWeek,
+      },
+    } : {}),
+    ...(maintenanceFocus
+      ? { autoGoalWork: {
+          region: maintenanceFocus.region,
+          exerciseId: maintenanceFocus.exerciseId,
+          lifts: maintenanceFocus.lifts ?? [],
+          maintenance: true,
+          weeklyDoseReached: maintenanceThisWeek === true,
+        } }
+      : autoGoalWork && suggestedGoalWork
       ? { autoGoalWork: {
           region: suggestedGoalWork.region,
           exerciseId: suggestedGoalWork.exerciseId,
@@ -303,5 +369,5 @@ export function plannerState(
     readiness: opts.readiness,
     recentHeavyLifts,
   }
-  return { program, programs, template, review, goalFocus: activeGoalFocus, suggestedGoalWork, autoGoalWork, plan: planSession(input), input }
+  return { program, programs, template, review, goalFocus: goalFocus ?? null, maintenanceFocus, goalCandidates, suggestedGoalWork, autoGoalWork, plan: planSession(input), input }
 }

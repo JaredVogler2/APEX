@@ -3,20 +3,20 @@
  * answer shape without any model or network. Used when AI is off, offline, locked, over budget
  * or failed — the coach always has something truthful to show.
  */
-import type { Consent } from '../ai/consent'
+import type { Consent, DataCategory } from '../ai/consent'
 import type { CoachAnswer, FinalAnswer } from './answer'
 import { finalizeAnswer } from './answer'
 import type { CoachEnv } from './env'
 import { EvidenceRegistry } from './evidence'
 import { resolveIntent, type IntentCall } from './intents'
 import { buildIntervention, buildWorkout, ProposalError, ProposalStore } from './proposals'
-import { runTool, TOOL_NAMES, type ToolName } from './tools'
+import { runTool, toolCategory, TOOL_NAMES, type ToolName } from './tools'
 import { planSession } from '../domain/planner/generate'
 
 type Point = CoachAnswer['points'][number]
 
 // Nothing leaves the device here, so every category is readable locally.
-const ALL: Consent = { training: true, recovery: true, profile: true, notes: true, media: false }
+const ALL: Consent = { training: true, recovery: true, profile: true, nutrition: true, notes: true, media: false }
 
 interface Row {
   [k: string]: unknown
@@ -34,9 +34,11 @@ export async function localAnswer(call: IntentCall, env: CoachEnv): Promise<Loca
   const local: CoachEnv = { ...env, consent: ALL }
   const registry = new EvidenceRegistry()
   const proposals = new ProposalStore()
+  const sharedCategories = new Set<DataCategory>()
   const read = async (name: ToolName, input: Row = {}): Promise<Row | null> => {
     const r = await runTool(name, input, TOOL_NAMES, local, { proposals })
     if (!r.ok || !r.result) return null
+    sharedCategories.add(toolCategory(name))
     registry.add(...r.result.evidence)
     return r.result.data as Row
   }
@@ -55,6 +57,7 @@ export async function localAnswer(call: IntentCall, env: CoachEnv): Promise<Loca
       proposals,
     ),
     source: 'local',
+    sharedCategories: [...sharedCategories],
   })
   const resolved = resolveIntent(call)
   if (!resolved)
@@ -62,6 +65,67 @@ export async function localAnswer(call: IntentCall, env: CoachEnv): Promise<Loca
   const p = resolved.params
 
   switch (call.id) {
+    case 'review-focus': {
+      const data = await read('get_training_focus')
+      if (!data?.active) {
+        const candidate = (data?.candidates as Row[] | undefined)?.[0]
+        if (candidate) return answer({
+          headline: `${candidate.title as string} is the highest-ranked training focus to review.`,
+          summary: `The evidence currently labels it ${candidate.confidence === 'supported' ? 'as having multiple signs' : 'as a possible contributor'}.`,
+          points: [{ type: 'recommendation', text: candidate.nextTest as string ?? 'Open Progress to check the evidence.', evidence: [candidate.ref as string] }],
+        })
+        return answer({
+          kind: 'insufficient-data',
+          headline: 'Start a training focus in Progress to track the work and its effect.',
+        })
+      }
+      const evidence = [data.ref as string]
+      const dose = data.loggedDose as Row | null
+      const review = data.review as Row | null
+      return answer({
+        headline: `Your training focus is ${data.title as string}.`,
+        summary: review
+          ? review.summary as string
+          : data.decisionDue
+            ? 'Your focus is due for review. Open Progress to see the latest evidence.'
+            : `Your next review is on ${data.reviewOn as string}.`,
+        points: [
+          ...(dose ? [{
+            type: 'observation' as const,
+            text: `${dose.completedSets as number} of ${dose.plannedSets as number} assigned sets logged across ${dose.completedSessions as number} workouts.`,
+            evidence,
+          }] : []),
+          {
+            type: 'recommendation',
+            text: data.status === 'paused' || data.decisionDue
+              ? 'Open your focus in Progress to decide what to do next.'
+              : `Follow the scheduled ${data.exercise as string} work and record the same checks for the next review.`,
+            evidence,
+          },
+        ],
+      })
+    }
+    case 'review-fueling': {
+      const data = await read('get_fueling_plan')
+      if (!data?.active)
+        return answer({
+          kind: 'insufficient-data',
+          headline: 'Set a weight goal in Body → Fueling to establish daily targets.',
+        })
+      const evidence = [data.ref as string]
+      const adjustment = data.suggestedAdjustmentKcal as number | null
+      return answer({
+        headline: `Your daily targets are ${(data.dailyCaloriesKcal as number).toLocaleString('en-US')} kcal and ${data.dailyProteinGrams as number} g protein.`,
+        summary: 'Your calorie target includes usual training. The protein target applies on training and rest days.',
+        points: [{
+          type: 'recommendation',
+          text: adjustment !== null
+            ? `Review the proposed ${adjustment > 0 ? '+' : ''}${adjustment} kcal/day adjustment in Body → Fueling.`
+            : 'Open Body → Fueling to see your weight trend and the current review.',
+          evidence,
+        }],
+      })
+    }
     case 'why-plateau': {
       const lift = p.lift as 'bench' | 'squat' | 'deadlift'
       const data = await read('detect_plateaus', { lift })
@@ -339,6 +403,23 @@ export async function localAnswer(call: IntentCall, env: CoachEnv): Promise<Loca
         }))
       for (const w of (data.warnings as string[]).slice(0, 2))
         points.push({ type: 'uncertainty', text: w, evidence: [ref] })
+      const goalWork = data.goalWork as Row | null
+      if (goalWork) {
+        const focus = await read('get_training_focus')
+        if (focus?.active) points.push({
+          type: 'observation',
+          text: goalWork.status === 'scheduled'
+            ? `${focus.exercise as string} is scheduled for your ${focus.title as string} focus.`
+            : `Your focus is deferred because ${goalWork.reason as string}`,
+          evidence: [ref, focus.ref as string],
+        })
+      }
+      const energy = await read('get_workout_energy', { minutes })
+      if (energy?.available) points.push({
+        type: 'observation',
+        text: `Estimated workout energy is ${energy.activeKcal as string} active kcal.`,
+        evidence: [energy.ref as string],
+      })
       const program = await read('get_program')
       const week = program?.thisWeek as Row | null | undefined
       if (week)
@@ -349,7 +430,7 @@ export async function localAnswer(call: IntentCall, env: CoachEnv): Promise<Loca
         })
       return answer({
         headline: `${data.title as string}: built from your recent sets, plan week and any symptoms.`,
-        points,
+        points: points.slice(0, 8),
       })
     }
     case 'explain-load':

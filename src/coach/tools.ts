@@ -12,6 +12,7 @@ import { REGION_LABEL } from '../domain/body/regions'
 import { analysisFor } from '../app/labAnalysis'
 import { muscleBalance, REGION_INFO } from '../domain/body/muscleBalance'
 import { substitutes, supportersOf } from '../domain/catalog/graph'
+import { energyBodyMassOn, estimatePlanEnergy, formatEnergyRange } from '../domain/energy/workout'
 import { planSession, type SessionPlan } from '../domain/planner/generate'
 import { TEMPLATES, templateById } from '../domain/planner/templates'
 import { STATUS_LABEL } from '../domain/plateau/engine'
@@ -146,6 +147,7 @@ function summarizePlan(env: CoachEnv, plan: SessionPlan) {
     estimatedMinutes: Math.round(plan.estimate.total / 60),
     feasible: plan.feasible,
     blockedBySafety: plan.blocked,
+    goalWork: plan.goalWork ?? null,
     exercises: plan.slots.map((s) => ({
       exercise: exName(env, s.exerciseId),
       exerciseId: s.exerciseId,
@@ -775,6 +777,177 @@ export const TOOLS = {
             link: { route: 'plan' },
           },
         ],
+      }
+    },
+  }),
+
+  get_training_focus: def({
+    name: 'get_training_focus',
+    description: 'Reads the accepted training focus, scheduled work completed, review date, and evidence for capacity, movement, and lift transfer.',
+    category: 'training',
+    input: z.object({}),
+    async run(_input, env) {
+      const state = env.trainingFocus
+      if (!state) {
+        const candidates = (env.planner?.goalCandidates ?? []).slice(0, 2).map((priority) => ({
+          ref: `focus:candidate:${priority.region}`,
+          title: priority.title,
+          confidence: priority.confidence,
+          goals: priority.goals,
+          lifts: priority.lifts,
+          exercise: exName(env, priority.exerciseId),
+          evidenceSummary: priority.evidence,
+          nextTest: priority.paths[0]?.nextTest ?? null,
+        }))
+        return {
+          title: 'Training focus',
+          data: { active: false, candidates },
+          evidence: candidates.map((candidate) => ({
+            id: candidate.ref,
+            kind: 'focus' as const,
+            label: candidate.title,
+            link: { route: 'progress' as const },
+          })),
+        }
+      }
+      const { focus, dose, review } = state
+      const ref = `focus:${focus.id}`
+      const reviewShared = review && review.verdict !== 'restricted' && !review.cautions.length
+        ? review
+        : null
+      const sessionIds = [...new Set([
+        ...(reviewShared?.metrics.flatMap((metric) => metric.evidenceIds) ?? []),
+        ...focus.paths.flatMap((path) => path.links.flatMap((link) => link.evidenceIds)),
+      ])].slice(0, 8)
+      const sessions = await Promise.all(sessionIds.map((id) => env.data.session(id)))
+      const evidence: EvidenceRecord[] = [{
+        id: ref,
+        kind: 'focus',
+        label: focus.title,
+        link: { route: 'progress' },
+      }]
+      for (const session of sessions)
+        if (session?.deletedAt === null) evidence.push({
+          id: `session:${session.id}`,
+          kind: 'session',
+          label: session.title,
+          link: { route: 'session-review', id: session.id },
+        })
+      const metrics = reviewShared?.metrics.map((metric) => ({
+        label: metric.label,
+        kind: metric.kind,
+        unit: metric.tracking === 'duration' ? 'seconds'
+          : metric.tracking === 'brace' || metric.tracking === 'phase' ? 'fraction controlled'
+          : env.unit,
+        baseline: metric.tracking === 'e1rm' || metric.tracking === 'load'
+          ? kg(env, metric.baseline, 1)
+          : metric.baseline,
+        followup: metric.tracking === 'e1rm' || metric.tracking === 'load'
+          ? kg(env, metric.followup, 1)
+          : metric.followup,
+        baselineSessions: metric.baselineCount,
+        followupSessions: metric.followupCount,
+        verdict: metric.verdict,
+        refs: metric.evidenceIds.map((id) => `session:${id}`)
+          .filter((id) => evidence.some((entry) => entry.id === id)),
+      }))
+      const paths = focus.paths.slice(0, 3).map((path) => ({
+        lift: path.lift,
+        capacity: path.capacity,
+        function: path.function,
+        phase: path.phase,
+        nextTest: path.nextTest,
+        links: path.links.slice(0, 4).map((link) => ({
+          from: link.from,
+          to: link.to,
+          evidenceLevel: link.rank,
+          explanation: link.explanation,
+          refs: link.evidenceIds.map((id) => `session:${id}`)
+            .filter((id) => evidence.some((entry) => entry.id === id)),
+        })),
+      }))
+      return {
+        title: 'Training focus',
+        data: {
+          ref,
+          active: true,
+          status: focus.status,
+          title: focus.title,
+          exercise: exName(env, focus.exerciseId),
+          goals: focus.goalTitles,
+          lifts: focus.lifts,
+          paths,
+          plannedDose: focus.dose,
+          loggedDose: dose,
+          reviewOn: focus.reviewOn,
+          decisionDue: env.asOf >= focus.reviewOn,
+          review: reviewShared ? { verdict: reviewShared.verdict, summary: reviewShared.summary, metrics } : null,
+        },
+        evidence,
+      }
+    },
+  }),
+
+  get_workout_energy: def({
+    name: 'get_workout_energy',
+    description: 'Reads the rounded active calorie estimate for the on-device workout plan. Uses a recent body weight and the exact planned session.',
+    category: 'profile',
+    input: z.object({ minutes: z.number().int().min(15).max(180).optional() }),
+    run({ minutes }, env) {
+      const plan = env.consent.training && env.planner
+        ? minutes ? plannerPlan(env, minutes, {}) : env.planner.plan
+        : null
+      const weight = energyBodyMassOn(env.dashboard.body.points, env.asOf)
+      const energy = plan && weight && !weight.stale ? estimatePlanEnergy(plan, weight.kg) : null
+      if (!plan || !energy || energy.unestimatedBlocks)
+        return { title: 'Workout energy', data: { available: false }, evidence: [] }
+      const ref = `energy:${plan.dayKey}:${Math.round(plan.budgetSec / 60)}`
+      return {
+        title: 'Workout energy',
+        data: {
+          ref,
+          available: true,
+          activeKcal: formatEnergyRange(energy.range),
+          plannedMinutes: Math.round(plan.estimate.total / 60),
+          method: 'Approximate range above resting energy from the planned session.',
+        },
+        evidence: [{ id: ref, kind: 'estimate', label: `${formatEnergyRange(energy.range)} active kcal`, link: { route: 'plan' } }],
+      }
+    },
+  }),
+
+  get_fueling_plan: def({
+    name: 'get_fueling_plan',
+    description: 'Reads athlete-approved daily calorie and protein targets, weight goal, and the local review recommendation. It cannot adjust anything.',
+    category: 'nutrition',
+    input: z.object({}),
+    run(_input, env) {
+      const summary = env.fueling?.summary
+      if (!summary) return { title: 'Fueling plan', data: { active: false }, evidence: [] }
+      const review = env.fueling?.review
+      const ref = 'fueling:current'
+      return {
+        title: 'Fueling plan',
+        data: {
+          ref,
+          active: true,
+          mode: summary.mode,
+          currentWeight: kg(env, summary.currentKg, 1),
+          targetWeight: kg(env, summary.targetKg, 1),
+          dailyCaloriesKcal: summary.dailyKcal,
+          dailyProteinGrams: summary.proteinG,
+          dailyBalanceKcal: summary.balanceKcal,
+          reviewStatus: review?.status ?? null,
+          suggestedAdjustmentKcal: review?.deltaKcal ?? null,
+          suggestedProteinGrams: summary.suggestedProteinG,
+          method: 'Daily targets include usual training. The athlete approves changes in Body → Fueling.',
+        },
+        evidence: [{
+          id: ref,
+          kind: 'fueling',
+          label: `${summary.dailyKcal.toLocaleString('en-US')} kcal · ${summary.proteinG} g protein per day`,
+          link: { route: 'body' },
+        }],
       }
     },
   }),

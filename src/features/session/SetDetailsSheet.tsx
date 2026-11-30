@@ -14,6 +14,8 @@ import { Stepper } from '../../ui/Stepper'
 import { useToast } from '../../ui/Toast'
 
 type Sticking = NonNullable<SetLog['stickingPoint']>
+type PhaseAssessment = NonNullable<SetLog['phaseAssessment']>
+type BraceAssessment = 'unobserved' | 'held' | 'lost'
 const STICKING: Record<string, { value: Sticking; label: string }[]> = {
   bench: [
     { value: 'off-chest', label: 'Off the chest' },
@@ -62,8 +64,9 @@ export function SetDetailsSheet({
   const [rpe, setRpe] = useState<number | null>(null)
   const [reps, setReps] = useState<number | null>(null)
   const [load, setLoad] = useState<number | null>(null)
-  const [sticking, setSticking] = useState<Sticking | null>(null)
-  const [braceLoss, setBraceLoss] = useState(false)
+  const [phase, setPhase] = useState<PhaseAssessment['phase'] | null>(null)
+  const [phaseOutcome, setPhaseOutcome] = useState<PhaseAssessment['outcome']>('limited')
+  const [brace, setBrace] = useState<BraceAssessment>('unobserved')
   const [technique, setTechnique] = useState('')
   const [angle, setAngle] = useState<number | null>(null)
   const [rom, setRom] = useState('')
@@ -81,8 +84,9 @@ export function SetDetailsSheet({
     setRpe(set.rpe)
     setReps(set.reps)
     setLoad(set.entered?.value ?? null)
-    setSticking(set.stickingPoint)
-    setBraceLoss(set.braceLoss === true)
+    setPhase(set.phaseAssessment?.phase ?? set.stickingPoint)
+    setPhaseOutcome(set.phaseAssessment?.outcome ?? 'limited')
+    setBrace(set.braceAssessment ?? (set.braceLoss === true ? 'lost' : 'unobserved'))
     setTechnique(set.techniqueNote ?? '')
     setAngle(set.isometricAngle)
     setRom(set.romNote ?? '')
@@ -96,7 +100,7 @@ export function SetDetailsSheet({
 
   if (!set) return null
   const ex = getExercise(set.exerciseId)
-  const sticks = STICKING[ex?.liftGroup ?? 'other']!
+  const phases = [...STICKING[ex?.liftGroup ?? 'other']!, { value: 'general' as const, label: 'Overall lift' }]
   const single = set.reps === 1 && set.completed && !!ex?.liftGroup && set.setType !== 'warmup'
   const canReportBraceLoss =
     ex?.category === 'competition' && set.setType !== 'warmup' && set.setType !== 'timed'
@@ -106,7 +110,7 @@ export function SetDetailsSheet({
     const patch: SetPatch = {
       rir: effort === 'rir' ? rir : null,
       rpe: effort === 'rpe' ? rpe : null,
-      stickingPoint: sticking,
+      stickingPoint: phase && phase !== 'general' && phaseOutcome === 'limited' ? phase : null,
       techniqueNote: technique.trim() || null,
       isometricAngle: angle,
       romNote: rom.trim() || null,
@@ -115,7 +119,12 @@ export function SetDetailsSheet({
       note: note.trim() || null,
       ...(single ? { verification: verified ? 'self-confirmed' : 'none' } : {}),
     }
-    if (canReportBraceLoss && braceLoss !== (set.braceLoss === true)) patch.braceLoss = braceLoss
+    if (canReportBraceLoss) {
+      patch.braceAssessment = brace === 'unobserved' ? null : brace
+      patch.braceLoss = brace === 'lost'
+    }
+    if (set.setType !== 'timed' && set.setType !== 'warmup')
+      patch.phaseAssessment = phase ? { phase, outcome: phaseOutcome } : null
     if (set.setType !== 'timed' && reps !== null && reps !== set.reps) {
       patch.reps = reps
       patch.completed = reps > 0
@@ -286,18 +295,18 @@ export function SetDetailsSheet({
         {set.setType !== 'timed' && set.setType !== 'warmup' ? (
           <fieldset>
             <legend className="mb-2 text-[14px] font-semibold">
-              Where did it slow down? (optional)
+              Lift phase to assess (optional)
             </legend>
             <div className="flex flex-wrap gap-1.5">
-              {sticks.map((s) => (
+              {phases.map((s) => (
                 <button
                   key={s.value}
                   type="button"
-                  aria-pressed={sticking === s.value}
-                  onClick={() => setSticking(sticking === s.value ? null : s.value)}
+                  aria-pressed={phase === s.value}
+                  onClick={() => setPhase(phase === s.value ? null : s.value)}
                   className={cx(
                     'min-h-10 rounded-full border px-3 text-[14px] font-semibold',
-                    sticking === s.value
+                    phase === s.value
                       ? 'border-text bg-text text-bg'
                       : 'border-line text-text-2',
                   )}
@@ -306,21 +315,35 @@ export function SetDetailsSheet({
                 </button>
               ))}
             </div>
-            <p className="mt-1.5 text-[12px] text-text-3">
-              An observation for trends — it doesn't prove which muscle is limiting.
-            </p>
+            {phase ? (
+              <div className="mt-2">
+                <Segmented
+                  label="Phase result"
+                  value={phaseOutcome}
+                  onChange={setPhaseOutcome}
+                  options={[
+                    { value: 'limited', label: 'Limited' },
+                    { value: 'controlled', label: 'Controlled' },
+                  ]}
+                />
+              </div>
+            ) : null}
           </fieldset>
         ) : null}
         {canReportBraceLoss ? (
-          <label className="flex min-h-11 items-center gap-3 rounded-2xl border border-line px-3">
-            <input
-              type="checkbox"
-              className="size-5"
-              checked={braceLoss}
-              onChange={(e) => setBraceLoss(e.target.checked)}
+          <fieldset className="space-y-1.5">
+            <legend className="text-[14px] font-semibold">Brace (optional)</legend>
+            <Segmented
+              label="Brace assessment"
+              value={brace}
+              onChange={setBrace}
+              options={[
+                { value: 'unobserved', label: 'Unobserved' },
+                { value: 'held', label: 'Held' },
+                { value: 'lost', label: 'Lost my brace' },
+              ]}
             />
-            <span className="text-[14px] font-semibold">Lost my brace</span>
-          </label>
+          </fieldset>
         ) : null}
         <Field label="Technique note (optional)" htmlFor="sd-tech">
           <TextInput

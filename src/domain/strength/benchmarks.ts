@@ -13,6 +13,10 @@ export interface BenchmarkEvidence {
   reps: number
   recentKg: number
   previousKg: number | null
+  /** The comparable work sets and sessions behind each window's best. */
+  recentSource?: { setId: string; sessionId: string }
+  previousSource?: { setId: string; sessionId: string }
+  recentSessions?: { sessionId: string; localDate: LocalDate }[]
 }
 
 /** Best completed loads at exactly the same rep count, for each setup and side. */
@@ -39,7 +43,19 @@ export function benchmarkEvidence(
       previousKg: null,
     }
     const period = age < 28 ? 'recentKg' : 'previousKg'
-    entry[period] = Math.max(entry[period] ?? 0, set.loadKg!)
+    if (period === 'recentKg') {
+      const sessions = (entry.recentSessions ??= [])
+      if (!sessions.some(({ sessionId }) => sessionId === set.sessionId))
+        sessions.push({ sessionId: set.sessionId, localDate: set.localDate })
+    }
+    const source = period === 'recentKg' ? 'recentSource' : 'previousSource'
+    if (
+      set.loadKg! > (entry[period] ?? 0) ||
+      (set.loadKg === entry[period] && set.id.localeCompare(entry[source]?.setId ?? set.id) < 0)
+    ) {
+      entry[period] = set.loadKg
+      entry[source] = { setId: set.id, sessionId: set.sessionId }
+    }
     loads.set(id, entry)
   }
   return [...loads.values()].filter((e): e is BenchmarkEvidence => e.recentKg !== null)
@@ -84,6 +100,8 @@ export interface StrengthImbalance {
   basis: 'targets' | 'history'
   relationship: string
   curated: boolean
+  /** Both movements trail their own prior bests. The larger gap may share a recovery cause. */
+  bothDeclining: boolean
 }
 
 /** Prioritize direct catalog links. Shared-muscle matches indicate a possible weak area only. */
@@ -121,9 +139,9 @@ export function strengthImbalances(rows: readonly BenchmarkComparison[]): {
       compared++
       const gap = liftResult.ratio - supportResult.ratio
       if (gap + 1e-9 < 0.1) continue
-      // A target comparison needs an unmet target. In a historical comparison both lifts
-      // can improve at different rates, so a lag can appear while the supporting lift improves.
-      if (targets ? supportResult.ratio >= 1 : liftResult.ratio < 1) continue
+      const bothDeclining = !targets && liftResult.ratio < 1 && supportResult.ratio < 1
+      // Require an established support relationship to interpret unequal declines in two lifts.
+      if (targets ? supportResult.ratio >= 1 : bothDeclining && edge?.type !== 'supports') continue
       gaps.push({
         lift: liftResult,
         support: supportResult,
@@ -133,6 +151,7 @@ export function strengthImbalances(rows: readonly BenchmarkComparison[]): {
         relationship:
           edge?.note ?? 'These exercises share muscles. This is a possible weak area to assess.',
         curated: !!edge,
+        bothDeclining,
       })
     }
   }

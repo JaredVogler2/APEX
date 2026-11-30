@@ -22,10 +22,11 @@ import { BackButton } from '../settings/SettingsPage'
 import { CompositionPanel } from '../body/CompositionPanel'
 import { FfmiCalculator } from '../body/FfmiCalculator'
 import { BodyImport } from '../body/BodyImport'
+import { FuelingPanel } from '../body/FuelingPanel'
 import { useFlag } from '../../app/useFlag'
 
-type BodyTab = 'weight' | 'composition' | 'ffmi'
-const TABS: readonly BodyTab[] = ['weight', 'composition', 'ffmi']
+type BodyTab = 'weight' | 'composition' | 'ffmi' | 'fueling'
+const TABS: readonly BodyTab[] = ['weight', 'composition', 'ffmi', 'fueling']
 
 export function BodyScreen() {
   const profile = useProfile()
@@ -37,41 +38,46 @@ export function BodyScreen() {
   })
   const lastWeight = useLiveQuery(async () => (await listBodyMass(db)).at(-1) ?? null, [db])
   const lastComp = useLiveQuery(async () => (await db.bodyComps.orderBy('measuredAt').toArray()).filter((c) => c.deletedAt === null).at(-1) ?? null, [db])
+
+  function openTab(next: BodyTab) {
+    setTab(next)
+    try {
+      const url = new URL(window.location.href)
+      if (next === 'weight') url.searchParams.delete('tab')
+      else url.searchParams.set('tab', next)
+      window.history.replaceState(window.history.state, '', url)
+    } catch {
+      /* non-essential */
+    }
+  }
+
   return (
     <div className="mx-auto max-w-3xl px-4 pb-12">
       <header className="safe-top pt-4">
         <BackButton label="Progress" onClick={() => back({ name: 'progress' })} />
         <h1 className="text-[28px] font-bold leading-tight">Body</h1>
-        <p className="text-[14px] text-text-2">Weight trend, body composition and FFMI. Everything stays on this device.</p>
+        <p className="text-[14px] text-text-2">Weight, body composition, and fueling goals. Everything stays on this device.</p>
       </header>
       <div className="mt-4">
         <Segmented
           label="Body section"
           value={tab}
-          onChange={(t) => {
-            setTab(t)
-            try {
-              const url = new URL(window.location.href)
-              if (t === 'weight') url.searchParams.delete('tab')
-              else url.searchParams.set('tab', t)
-              window.history.replaceState(window.history.state, '', url)
-            } catch {
-              /* non-essential */
-            }
-          }}
+          onChange={openTab}
           options={[
             { value: 'weight', label: 'Weight' },
             { value: 'composition', label: 'Composition' },
             { value: 'ffmi', label: 'Calculator' },
+            { value: 'fueling', label: 'Fueling' },
           ]}
         />
       </div>
       <div className="mt-4">
         {tab === 'weight' ? <WeightPanel /> : null}
-        {tab === 'composition' && profile ? <CompositionPanel profile={profile} unit={unit} onOpenCalculator={() => setTab('ffmi')} /> : null}
+        {tab === 'composition' && profile ? <CompositionPanel profile={profile} unit={unit} onOpenCalculator={() => openTab('ffmi')} /> : null}
         {tab === 'ffmi' && profile && lastWeight !== undefined && lastComp !== undefined ? (
           <FfmiCalculator unit={unit} heightCm={profile.heightCm} latestWeightKg={lastWeight?.valueKg ?? null} latestBodyFat={lastComp?.bodyFatPct ?? null} sex={profile.dotsCategory} />
         ) : null}
+        {tab === 'fueling' ? <FuelingPanel onOpenWeight={() => openTab('weight')} /> : null}
       </div>
     </div>
   )

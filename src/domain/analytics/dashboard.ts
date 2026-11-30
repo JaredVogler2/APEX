@@ -30,6 +30,7 @@ import {
 } from '../strength/goals'
 import { benchmarkEvidence, type BenchmarkEvidence } from '../strength/benchmarks'
 import type { E1rmMethod } from '../strength/e1rm'
+import type { FocusPhase } from '../strength/focusReview'
 
 export interface RawSet {
   id: string
@@ -53,6 +54,8 @@ export interface RawSet {
   /** Where a hard rep slowed or failed, if the athlete noted it (stage 03 set details). */
   stickingPoint?: string | null
   braceLoss?: boolean
+  braceAssessment?: 'held' | 'lost' | null
+  phaseAssessment?: { phase: FocusPhase; outcome: 'controlled' | 'limited' } | null
 }
 
 export interface RawSession {
@@ -101,6 +104,12 @@ export interface BraceObservation {
   localDate: LocalDate
 }
 
+export interface PhaseObservation extends BraceObservation {
+  key: string
+  phase: FocusPhase
+  outcome: 'controlled' | 'limited'
+}
+
 export interface Dashboard {
   asOf: LocalDate
   goals: (GoalStatus & { title: string })[]
@@ -120,6 +129,8 @@ export interface Dashboard {
   sticking: Record<LiftGroup, Record<string, number>>
   /** Athlete-reported brace loss over the last 84 days, counted once per lift per completed workout. */
   braceObservations: BraceObservation[]
+  /** Explicit technique observations, deduplicated by setup, phase and workout. */
+  phaseObservations?: PhaseObservation[]
 }
 
 export function toAnalyticsSet(s: RawSet): AnalyticsSet | null {
@@ -361,6 +372,7 @@ export function computeDashboard(input: DashboardInput): Dashboard {
     computedFromSets: sets.length,
     sticking: stickingCounts(input.sets, completedIds, asOf),
     braceObservations: braceObservations(input.sets, done, input.standards, asOf),
+    phaseObservations: phaseObservations(input.sets, doneIds, input.standards, asOf),
   }
 }
 
@@ -382,7 +394,9 @@ function braceObservations(
   )
   const observations = new Map<string, BraceObservation>()
   for (const set of sets) {
-    if (!set.braceLoss || set.deletedAt !== null || set.setType === 'warmup' || set.setType === 'timed')
+    const lost = set.braceAssessment === 'lost' ||
+      (set.braceAssessment === undefined && set.braceLoss === true)
+    if (!lost || set.deletedAt !== null || set.setType === 'warmup' || set.setType === 'timed')
       continue
     const session = sessions.get(set.sessionId)
     if (!session || !inWindow(set.localDate)) continue
@@ -393,6 +407,45 @@ function braceObservations(
       sessionId: session.id,
       localDate: session.localDate,
     })
+  }
+  return [...observations.values()]
+}
+
+function phaseObservations(
+  sets: readonly RawSet[],
+  completedIds: ReadonlySet<string>,
+  standards: AthleteStandards,
+  asOf: LocalDate,
+): PhaseObservation[] {
+  const end = dayNumber(asOf)
+  const observations = new Map<string, PhaseObservation>()
+  for (const set of sets) {
+    if (
+      !set.phaseAssessment ||
+      !set.completed ||
+      set.deletedAt !== null ||
+      set.setType === 'warmup' ||
+      set.setType === 'timed' ||
+      (set.reps ?? 0) <= 0 ||
+      !completedIds.has(set.sessionId)
+    ) continue
+    const age = end - dayNumber(set.localDate)
+    if (age < 0 || age >= 84) continue
+    const exercise = getExercise(set.exerciseId)
+    const lift = exercise?.liftGroup
+    if (!lift || !meetsStandard(lift, set.exerciseId, set.standard, standards)) continue
+    const key = comparableKey(exercise, set)
+    const { phase, outcome } = set.phaseAssessment
+    const id = JSON.stringify([key, phase, set.sessionId])
+    if (!observations.has(id) || outcome === 'limited')
+      observations.set(id, {
+        lift,
+        key,
+        phase,
+        outcome,
+        sessionId: set.sessionId,
+        localDate: set.localDate,
+      })
   }
   return [...observations.values()]
 }

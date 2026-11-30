@@ -51,6 +51,7 @@ export type NewMessage = Pick<
   | 'intent'
   | 'answer'
   | 'answerSource'
+  | 'sharedCategories'
   | 'model'
   | 'costUsd'
   | 'evidence'

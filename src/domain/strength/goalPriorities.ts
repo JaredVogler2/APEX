@@ -2,8 +2,16 @@ import type { Dashboard } from '../analytics/dashboard'
 import { BODY_REGIONS, REGION_INFO, type BodyRegionId } from '../body/muscleBalance'
 import { getExercise } from '../catalog/catalog'
 import { CURATED_EDGES } from '../catalog/graph'
-import { dayNumber } from '../time/time'
-import { compareBenchmark, strengthImbalances, type StrengthImbalance } from './benchmarks'
+import type { CatalogEdge } from '../catalog/types'
+import { dayNumber, type LocalDate } from '../time/time'
+import {
+  compareBenchmark,
+  representativeBenchmark,
+  strengthImbalances,
+  type StrengthImbalance,
+} from './benchmarks'
+import type { FocusMetricSpec } from './focusReview'
+import { attachGoals, bracingPath, LIFT_NAMES, strengthPath, type WeaknessPath } from './goalPaths'
 import type { LiftGroup } from './goals'
 
 export interface GoalPrioritySignal {
@@ -30,6 +38,8 @@ export interface GoalPriority {
   exerciseId: string
   success: string
   confidence: 'candidate' | 'supported'
+  paths: WeaknessPath[]
+  measurements: FocusMetricSpec[]
 }
 
 type UnlinkedPriority = Omit<GoalPriority, 'goals' | 'goalLinks' | 'evidence'>
@@ -38,12 +48,6 @@ interface RankedPriority {
   priority: UnlinkedPriority
   sources: number
   gap: number
-}
-
-const LIFT_LABEL: Record<LiftGroup, string> = {
-  bench: 'Bench press',
-  squat: 'Squat',
-  deadlift: 'Deadlift',
 }
 
 const exerciseList = new Intl.ListFormat('en')
@@ -59,6 +63,12 @@ const SUPPORT_EMPHASIS: Readonly<Record<string, BodyRegionId>> = {
   'good-morning': 'lower-back',
   'romanian-deadlift': 'hamstrings',
   'back-extension': 'lower-back',
+  'incline-bench': 'chest',
+  'db-bench': 'chest',
+  'overhead-press': 'front-delts',
+  'hack-squat': 'quads',
+  'leg-press': 'quads',
+  'bulgarian-split-squat': 'quads',
 }
 
 const TRIAL_ACCESSORY: Partial<Record<BodyRegionId, string>> = {
@@ -69,6 +79,16 @@ const TRIAL_ACCESSORY: Partial<Record<BodyRegionId, string>> = {
   hamstrings: 'leg-curl',
   glutes: 'hip-thrust',
   forearms: 'farmer-carry',
+  chest: 'cable-fly',
+  'front-delts': 'db-shoulder-press',
+}
+
+function distinctMeasurements(paths: readonly { measurements: FocusMetricSpec[] }[]) {
+  const metrics = new Map<string, FocusMetricSpec>()
+  for (const path of paths)
+    for (const metric of path.measurements)
+      if (!metrics.has(metric.id)) metrics.set(metric.id, metric)
+  return [...metrics.values()]
 }
 
 /** Rank hypotheses for unfinished goals using repeated observations or like-for-like lift evidence. */
@@ -82,15 +102,26 @@ export function goalPriorities(
   const pending = dash.goals.filter((goal) => !goal.achieved && goal.kind !== 'bodyweight')
   const eligible = new Set(pending.flatMap((goal) => goal.lines.map((line) => line.lift)))
   const ranked = strengthPriorities(dash, targets, eligible)
-  const core = bracingPriority(dash, eligible)
+  const core = bracingPriority(dash, targets, eligible)
   if (core) ranked.push(core)
 
+  const importance = new Map<LiftGroup, number>()
+  for (const goal of pending) {
+    const deficit =
+      goal.remainingKg === null ? 0 : Math.max(0, Math.min(1, goal.remainingKg / goal.targetKg))
+    for (const { lift } of goal.lines) {
+      const weight = 1 + deficit / Math.max(1, goal.lines.length)
+      importance.set(lift, Math.max(importance.get(lift) ?? 0, weight))
+    }
+  }
+  const impact = ({ priority }: RankedPriority) =>
+    priority.lifts.reduce((sum, lift) => sum + (importance.get(lift) ?? 0), 0)
   ranked.sort(
     (a, b) =>
       Number(b.priority.confidence === 'supported') -
         Number(a.priority.confidence === 'supported') ||
-      b.priority.lifts.length - a.priority.lifts.length ||
       b.sources - a.sources ||
+      impact(b) - impact(a) ||
       b.gap - a.gap ||
       a.priority.region.localeCompare(b.priority.region),
   )
@@ -106,6 +137,7 @@ export function goalPriorities(
         evidence: priority.signals.map((signal) => signal.summary),
         goals: goalTitles(goalLinks),
         goalLinks,
+        paths: priority.paths.map((path) => attachGoals(path, goalLinks)),
       }
     }),
   }
@@ -115,7 +147,11 @@ function goalTitles(goals: readonly { title: string }[]): string[] {
   return [...new Set(goals.map((goal) => goal.title))]
 }
 
-function bracingPriority(dash: Dashboard, eligible: ReadonlySet<LiftGroup>): RankedPriority | null {
+function bracingPriority(
+  dash: Dashboard,
+  targets: Record<string, number>,
+  eligible: ReadonlySet<LiftGroup>,
+): RankedPriority | null {
   const end = dayNumber(dash.asOf)
   const sessions: Record<LiftGroup, Set<string>> = {
     bench: new Set(),
@@ -128,6 +164,8 @@ function bracingPriority(dash: Dashboard, eligible: ReadonlySet<LiftGroup>): Ran
   }
   const lifts = [...eligible].filter((lift) => sessions[lift].size >= 2)
   if (!lifts.length) return null
+  const contrast = rowContrast(dash, targets)
+  const paths = lifts.map((lift) => bracingPath(dash, lift, [...sessions[lift]], contrast))
 
   return {
     priority: {
@@ -137,21 +175,47 @@ function bracingPriority(dash: Dashboard, eligible: ReadonlySet<LiftGroup>): Ran
       signals: lifts.map((lift) => ({
         lift,
         kind: 'brace-report',
-        summary: `${LIFT_LABEL[lift]} had reported brace loss in ${sessions[lift].size} sessions over the last 28 days.`,
+        summary: `${LIFT_NAMES[lift]} had reported brace loss in ${sessions[lift].size} sessions over the last 28 days.`,
       })),
       exerciseId: 'plank',
       success:
         'Over four weeks, look for fewer reported losses of brace and steadier sets at similar loads and reps.',
       confidence: lifts.length > 1 ? 'supported' : 'candidate',
+      paths: paths.map(({ path }) => path),
+      measurements: distinctMeasurements(paths),
     },
     sources: new Set(lifts.flatMap((lift) => [...sessions[lift]])).size,
     gap: 0,
   }
 }
 
+/** A supported row holding its own baseline is a useful contrast for a trunk-support hypothesis. */
+function rowContrast(dash: Dashboard, targets: Record<string, number>) {
+  const row = (id: string) =>
+    representativeBenchmark(
+      dash.benchmarks
+        .filter((item) => item.exerciseId === id)
+        .map((item) => compareBenchmark(item, targets)),
+    )
+  const unsupported = row('barbell-row')
+  const supported = row('chest-supported-row')
+  if (
+    !unsupported ||
+    !supported ||
+    unsupported.ratio === null ||
+    supported.ratio === null ||
+    (unsupported.personalTarget === undefined) !== (supported.personalTarget === undefined) ||
+    unsupported.ratio > 0.9 ||
+    supported.ratio < 1
+  )
+    return undefined
+  return { unsupported, supported }
+}
+
 interface SupportSignal {
   lift: LiftGroup
   gap: StrengthImbalance
+  edge: CatalogEdge
 }
 
 function strengthPriorities(
@@ -181,7 +245,13 @@ function strengthPriorities(
   const byRegion = new Map<BodyRegionId, SupportSignal[]>()
   for (const gap of strengthImbalances(rows).gaps) {
     const lift = canonical.get(gap.lift.row.key)
-    if (!lift || !gap.curated) continue
+    const edge = CURATED_EDGES.find(
+      (item) =>
+        item.type === 'supports' &&
+        item.from === gap.support.row.exerciseId &&
+        item.to === gap.lift.row.exerciseId,
+    )
+    if (!lift || !edge) continue
     const region =
       SUPPORT_EMPHASIS[gap.support.row.exerciseId] ??
       BODY_REGIONS.find((region) =>
@@ -189,7 +259,7 @@ function strengthPriorities(
       )
     if (!region || !TRIAL_ACCESSORY[region]) continue
     const signals = byRegion.get(region) ?? []
-    signals.push({ lift, gap })
+    signals.push({ lift, gap, edge })
     byRegion.set(region, signals)
   }
 
@@ -213,6 +283,11 @@ function strengthPriorities(
       comparisons.flatMap(({ gap }) => [gap.support.row.exerciseId, gap.lift.row.exerciseId]),
     )
     const retest = exerciseList.format([...retestIds].map((id) => getExercise(id)!.name))
+    const paths = comparisons.map(({ lift, gap, edge }) =>
+      strengthPath(lift, region, gap, edge, dash),
+    )
+    const supported =
+      byLift.size > 1 && sources.size > 1 && comparisons.every(({ gap }) => !gap.bothDeclining)
     return {
       priority: {
         region,
@@ -226,12 +301,49 @@ function strengthPriorities(
         })),
         exerciseId: TRIAL_ACCESSORY[region]!,
         success: `After four weeks, repeat ${retest} with the same setups and rep counts. Look for gains in the supporting and goal lifts.`,
-        confidence: byLift.size > 1 && sources.size > 1 ? 'supported' : 'candidate',
+        confidence: supported ? 'supported' : 'candidate',
+        paths: paths.map(({ path }) => path),
+        measurements: distinctMeasurements(paths),
       },
       sources: sources.size,
       gap: highest.gap,
     }
   })
+}
+
+/** Closed focuses should recur only after fresh repeated sessions support the same finding. */
+export function weaknessEvidenceIsFresh(
+  priority: GoalPriority,
+  afterDate: LocalDate,
+  dash: Dashboard,
+): boolean {
+  if (priority.signals.some((signal) => signal.kind === 'brace-report')) {
+    const repeated = priority.lifts.filter(
+      (lift) =>
+        new Set(
+          dash.braceObservations
+            .filter(
+              (item) =>
+                item.lift === lift &&
+                item.localDate > afterDate &&
+                item.localDate <= dash.asOf &&
+                dayNumber(dash.asOf) - dayNumber(item.localDate) < 28,
+            )
+            .map((item) => item.sessionId),
+        ).size >= 2,
+    )
+    return repeated.length >= (priority.confidence === 'supported' ? 2 : 1)
+  }
+  const sessions = new Set<string>()
+  for (const metric of priority.measurements) {
+    if (metric.kind !== 'capacity') continue
+    const row = dash.benchmarks.find(
+      (item) => item.key === metric.key && item.reps === metric.reps && item.side === metric.side,
+    )
+    for (const item of row?.recentSessions ?? [])
+      if (item.localDate > afterDate && item.localDate <= dash.asOf) sessions.add(item.sessionId)
+  }
+  return sessions.size >= 2
 }
 
 function benchmarkReason(gap: StrengthImbalance): string {

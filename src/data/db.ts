@@ -32,7 +32,9 @@ import type {
   CoachMessage,
   CoachMemory,
   Experiment,
+  TrainingFocus,
 } from './records'
+import { LEGACY_FOCUS_KEY, migrateLegacyTrainingFocus } from './trainingFocusMigration'
 
 export type DbMode = 'real' | 'demo'
 export const DB_NAMES: Record<DbMode, string> = { real: 'apex', demo: 'apex-demo' }
@@ -81,7 +83,14 @@ export const SCHEMA_V7 = {
   experiments: 'id, status, liftKey, startedOn, updatedAt',
 } as const
 
-export const CURRENT_SCHEMA_VERSION = 7
+/** v8 persists training focus history and indexes planned exercise assignments. */
+export const SCHEMA_V8 = {
+  ...SCHEMA_V7,
+  slots: 'id, sessionId, [sessionId+order], focusId',
+  trainingFocuses: 'id, status, startedOn, updatedAt',
+} as const
+
+export const CURRENT_SCHEMA_VERSION = 8
 
 /** v2 → v3 data change, shared by the IndexedDB upgrade and file import. */
 export function upgradeProfileV3<T extends Record<string, unknown>>(p: T): T & { heightCm: number | null } {
@@ -112,6 +121,7 @@ export class ApexDB extends Dexie {
   coachMessages!: EntityTable<CoachMessage, 'id'>
   coachMemories!: EntityTable<CoachMemory, 'id'>
   experiments!: EntityTable<Experiment, 'id'>
+  trainingFocuses!: EntityTable<TrainingFocus, 'id'>
 
   readonly mode: DbMode
 
@@ -134,6 +144,15 @@ export class ApexDB extends Dexie {
     this.version(5).stores(SCHEMA_V5)
     this.version(6).stores(SCHEMA_V6)
     this.version(7).stores(SCHEMA_V7)
+    this.version(8).stores(SCHEMA_V8).upgrade(async (transaction) => {
+      const settings = transaction.table('settings')
+      const focus = migrateLegacyTrainingFocus(
+        await settings.get(LEGACY_FOCUS_KEY),
+        mode === 'demo' ? 'demo' : 'system',
+      )
+      if (focus) await transaction.table('trainingFocuses').put(focus)
+      await settings.delete(LEGACY_FOCUS_KEY)
+    })
   }
 }
 
@@ -162,6 +181,7 @@ export const DATA_TABLES = [
   'coachMessages',
   'coachMemories',
   'experiments',
+  'trainingFocuses',
 ] as const
 export type DataTable = (typeof DATA_TABLES)[number]
 

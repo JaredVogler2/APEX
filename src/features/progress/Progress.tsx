@@ -13,6 +13,7 @@ import { addDays, isoWeekKey } from '../../domain/time/time'
 import { BarChart, Sparkline } from '../../ui/charts'
 import { Icon } from '../../ui/Icon'
 import { usePlateau } from '../../app/usePlateau'
+import { useActiveTrainingFocus } from '../../app/useTrainingFocus'
 import { STATUS_LABEL, type PlateauStatus } from '../../domain/plateau/engine'
 import { Badge, Card, EmptyState, PageHeader, SectionTitle, Skeleton } from '../../ui/primitives'
 import { screenIntents } from '../../coach/intents'
@@ -28,6 +29,7 @@ export function Progress() {
   const profile = useProfile()
   const dash = useDashboard()
   const plateau = usePlateau()
+  const focus = useActiveTrainingFocus()
   const [lab] = useFlag('lab')
   const unit: MassUnit = profile?.unitSystem ?? 'lb'
   return (
@@ -38,6 +40,7 @@ export function Progress() {
         actions={
           <AskApex
             intents={screenIntents('progress', {
+              hasFocus: !!focus,
               stalled: plateau?.reports
                 .filter((r) => r.analysis.status === 'plateau' || r.analysis.status === 'regression')
                 .map((r) => r.lift),

@@ -22,10 +22,12 @@ export type EvidenceKind =
   | 'comparison'
   | 'memory'
   | 'experiment'
+  | 'focus'
+  | 'fueling'
 
 export interface EvidenceLink {
   route:
-    'lift' | 'session-review' | 'plateau' | 'resilience' | 'plan' | 'exercise' | 'progress' | 'lab'
+    'lift' | 'session-review' | 'plateau' | 'resilience' | 'plan' | 'exercise' | 'progress' | 'lab' | 'body'
   id?: string
 }
 
