@@ -18,6 +18,11 @@ origin or on `*.vercel.app`.
 | **Model on this computer**     | OpenAI-compatible Chat Completions (`/chat/completions`, `/models`) | Usually none                                                                                                                        | `http://localhost:…` (Ollama, LM Studio, llama.cpp) | Supported when the deployer allowlists the loopback origin |
 | **OpenAI-compatible gateway**  | OpenAI-compatible Chat Completions                                  | Gateway token                                                                                                                       | Your gateway → any provider                         | Supported                                                  |
 
+For a direct connection, paste your Personal, Service account, or legacy API key from the Claude
+Console. If you created it without selecting a workspace, open **Connection → Workspace settings
+(optional)** and save a workspace ID from the [Claude Console](https://platform.claude.com/settings/workspaces).
+APEX sends the ID only to Anthropic. Then choose **Test connection**.
+
 ### Not supported (by design)
 
 - **OpenAI (or any provider) secret keys in the browser.** OpenAI's key-safety guidance says

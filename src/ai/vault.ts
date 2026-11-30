@@ -83,8 +83,8 @@ export function credentialProblem(raw: string, mode: ConnectionMode): string | n
   if (mode === 'direct') {
     if (s.startsWith('sk-ant-admin'))
       return 'Admin keys must never be used in a browser. Create a regular API key instead.'
-    if (!s.startsWith('sk-ant-api'))
-      return 'Enter an Anthropic API key (it starts with “sk-ant-api”).'
+    if (!/^sk-ant-(?:api[0-9]*|usr|svc)-[A-Za-z0-9_-]+$/.test(s))
+      return 'Enter a Personal, Service account, or legacy API key from the Claude Console.'
     return null
   }
   if (/^sk-ant-/.test(s) || /^sk-(proj-|svcacct-|admin-)?[A-Za-z0-9_-]{20,}$/.test(s))

@@ -5,12 +5,14 @@ import { expectNoHorizontalOverflow, onboardSkipping } from './helpers'
 
 // Built at runtime: no key-shaped literal exists in the repository (secret scan).
 const KEY = ['sk', 'ant', 'api03', `${'E2E'.repeat(14)}Zz9`].join('-')
+const PERSONAL_KEY = ['sk', 'ant', 'usr', `${'PersonalTest'.repeat(4)}Zz9`].join('-')
+const WORKSPACE_ID = 'wrkspc_01ApexTestWorkspaceId'
 const API = 'https://api.anthropic.com'
 const CORS = {
   'access-control-allow-origin': '*',
   'access-control-allow-methods': 'GET, POST, OPTIONS',
   'access-control-allow-headers':
-    'authorization, content-type, accept, anthropic-version, anthropic-beta, anthropic-dangerous-direct-browser-access',
+    'authorization, content-type, accept, anthropic-version, anthropic-beta, anthropic-dangerous-direct-browser-access, anthropic-workspace-id',
 }
 
 function sse(event: string, data: unknown): string {
@@ -119,8 +121,8 @@ async function enableDirect(page: Page) {
   )
 }
 
-async function enterKey(page: Page, opts: { passphrase?: string } = {}) {
-  await page.getByLabel('Anthropic API key').fill(KEY)
+async function enterKey(page: Page, opts: { key?: string; passphrase?: string } = {}) {
+  await page.getByLabel('Anthropic API key').fill(opts.key ?? KEY)
   if (opts.passphrase) {
     await page.getByRole('radio', { name: 'Save encrypted' }).click()
     await page.getByLabel('Passphrase', { exact: true }).fill(opts.passphrase)
@@ -196,7 +198,7 @@ test.describe('AI transport', () => {
     await expectNoHorizontalOverflow(page, '/settings/ai')
   })
 
-  test('direct mode: explicit risk acknowledgement; the test request goes only to Anthropic with only the key and no training data', async ({
+  test('direct mode: a personal key and workspace go only to Anthropic after explicit acknowledgement', async ({
     page,
     context,
   }) => {
@@ -206,7 +208,16 @@ test.describe('AI transport', () => {
     page.on('console', (m) => consoleText.push(m.text()))
     await loadDemo(page)
     await enableDirect(page)
-    await enterKey(page)
+    await page.getByText('Workspace settings (optional)', { exact: true }).click()
+    const workspace = page.getByLabel('Anthropic workspace ID (optional)', { exact: true })
+    const saveWorkspace = page.getByRole('button', { name: 'Save workspace', exact: true })
+    await workspace.fill(PERSONAL_KEY)
+    await expect(saveWorkspace).toBeDisabled()
+    await workspace.fill(WORKSPACE_ID)
+    await expect(saveWorkspace).toBeEnabled()
+    await saveWorkspace.click()
+    await expect(saveWorkspace).toBeDisabled()
+    await enterKey(page, { key: PERSONAL_KEY })
     await expect(page.getByTestId('vault-status')).toContainText('In memory only')
     await page.getByRole('button', { name: 'Test connection' }).click()
     await expect(page.getByTestId('ai-test-result')).toContainText('Connected · claude-opus-5-5')
@@ -215,7 +226,8 @@ test.describe('AI transport', () => {
     expect(posts).toHaveLength(1)
     const req = posts[0]!
     expect(req.url).toBe(`${API}/v1/messages`)
-    expect(req.headers['authorization']).toBe(`Bearer ${KEY}`)
+    expect(req.headers['authorization']).toBe(`Bearer ${PERSONAL_KEY}`)
+    expect(req.headers['anthropic-workspace-id']).toBe(WORKSPACE_ID)
     expect(req.headers['anthropic-dangerous-direct-browser-access']).toBe('true')
     expect(Object.keys(req.headers).filter((h) => h.startsWith('x-stainless'))).toEqual([])
     const body = JSON.parse(req.body ?? '{}') as {
@@ -232,17 +244,21 @@ test.describe('AI transport', () => {
     expect(toHost.length).toBeGreaterThan(0)
     for (const r of toHost) {
       expect(r.method).toBe('GET')
-      expect(JSON.stringify(r)).not.toContain(KEY)
+      expect(JSON.stringify(r)).not.toContain(PERSONAL_KEY)
+      expect(r.headers['anthropic-workspace-id']).toBeUndefined()
       expect(r.headers['authorization']).toBeUndefined()
     }
     // Only two origins were contacted: the static host and the provider.
     expect([...new Set(all.map((r) => new URL(r.url).origin))].sort()).toEqual([API, origin].sort())
-    expect(consoleText.join('\n')).not.toContain(KEY)
+    expect(consoleText.join('\n')).not.toContain(PERSONAL_KEY)
 
     // Memory-only: gone after a reload.
     await page.reload()
     await expect(page.getByTestId('ai-status')).toContainText('Needs a credential')
     await expect(page.getByTestId('vault-status')).toContainText('No credential')
+    await expect(page.getByLabel('Anthropic workspace ID (optional)', { exact: true })).toHaveValue(
+      WORKSPACE_ID,
+    )
   })
 
   test('encrypted vault: survives reload locked, unlocks only with the passphrase; the key is never stored or exported in plaintext', async ({
@@ -311,7 +327,7 @@ test.describe('AI transport', () => {
   })
 
   test('a malformed provider stream is reported, not trusted', async ({ page, context }) => {
-    await interceptAnthropic(context, async (route) => {
+    const seen = await interceptAnthropic(context, async (route) => {
       await route.fulfill({
         status: 200,
         headers: { ...CORS, 'content-type': 'text/event-stream' },
@@ -326,6 +342,9 @@ test.describe('AI transport', () => {
       page.getByRole('alert').filter({ hasText: /expected format|went wrong/ }),
     ).toBeVisible({ timeout: 15_000 })
     await expect(page.getByTestId('ai-test-result')).toHaveCount(0)
+    const request = seen.find((r) => r.method === 'POST')
+    expect(request?.headers['authorization']).toBe(`Bearer ${KEY}`)
+    expect(request?.headers['anthropic-workspace-id']).toBeUndefined()
   })
 
   test('a gateway this deployment does not allow is refused with redeploy instructions; nothing is sent', async ({

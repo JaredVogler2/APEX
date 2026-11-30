@@ -7,13 +7,15 @@ import { createAnthropicAdapter, REFUSAL_FALLBACK_BETA } from './anthropic'
 const KEY = ['sk', 'ant', 'api03', 'UNITTEST'.repeat(5)].join('-')
 const TOKEN = 'apex_client_' + 'g'.repeat(24)
 const API = 'https://api.anthropic.com'
+const WORKSPACE = 'wrkspc_' + 'A'.repeat(24)
 
-function direct(fetchImpl: typeof fetch, secret = () => KEY) {
+function direct(fetchImpl: typeof fetch, secret = () => KEY, workspaceId?: string) {
   return createAnthropicAdapter({
     mode: 'direct',
     baseUrl: API,
     origin: API,
     secret,
+    workspaceId,
     fallbacks: true,
     fetchImpl,
   })
@@ -57,6 +59,7 @@ describe('Anthropic adapter (official SDK through the APEX boundary)', () => {
     const c = f.calls[0]!
     expect(c.url).toBe(`${API}/v1/messages`)
     expect(c.headers.get('authorization')).toBe(`Bearer ${KEY}`)
+    expect(c.headers.get('anthropic-workspace-id')).toBeNull()
     expect(c.headers.get('anthropic-dangerous-direct-browser-access')).toBe('true')
     expect(c.headers.get('anthropic-version')).toBeTruthy()
     expect(c.headers.get('anthropic-beta')).toContain(REFUSAL_FALLBACK_BETA)
@@ -88,12 +91,14 @@ describe('Anthropic adapter (official SDK through the APEX boundary)', () => {
       baseUrl: 'https://ai.example.org/apex',
       origin: 'https://ai.example.org',
       secret: () => TOKEN,
+      workspaceId: WORKSPACE,
       fallbacks: false,
       fetchImpl: f.fn,
     })
     await a.send(basic)
     expect(f.calls[0]!.url).toBe('https://ai.example.org/apex/v1/messages')
     expect(f.calls[0]!.headers.get('authorization')).toBe(`Bearer ${TOKEN}`)
+    expect(f.calls[0]!.headers.get('anthropic-workspace-id')).toBeNull()
     expect(f.calls[0]!.body).not.toHaveProperty('fallbacks')
   })
 
@@ -138,6 +143,39 @@ describe('Anthropic adapter (official SDK through the APEX boundary)', () => {
     expect(e.detail).toContain('[redacted]')
   })
 
+  it.each([
+    [
+      400,
+      'invalid_request_error',
+      'This API key is not scoped to a workspace, so this request must include the anthropic-workspace-id header with the ID of the workspace to use.',
+    ],
+    [400, 'invalid_request_error', 'anthropic-workspace-id header must be a valid workspace ID.'],
+    [404, 'not_found_error', `Workspace \`${WORKSPACE}\` not found.`],
+  ] as const)(
+    'guides users to Workspace settings for a %s workspace error',
+    async (status, type, message) => {
+      const f = fakeFetch(() => jsonResponse(status, { type: 'error', error: { type, message } }))
+      const e = await failure(direct(f.fn).send(basic))
+      expect(e).toMatchObject({ kind: 'workspace', status, detail: message })
+      expect(e.hint).toContain('Connection → Workspace settings')
+    },
+  )
+
+  it('explains when an Anthropic organization blocks direct browser access', async () => {
+    const f = fakeFetch(() =>
+      jsonResponse(401, {
+        type: 'error',
+        error: {
+          type: 'authentication_error',
+          message: 'CORS requests are not allowed for this Organization',
+        },
+      }),
+    )
+    const e = await failure(direct(f.fn).send(basic))
+    expect(e.kind).toBe('auth')
+    expect(e.hint).toContain('Your Anthropic organization blocks direct browser access.')
+  })
+
   it('429 that waiting will not fix is a spend cap (no retry)', async () => {
     const f = fakeFetch(() =>
       jsonResponse(
@@ -179,6 +217,7 @@ describe('Anthropic adapter (official SDK through the APEX boundary)', () => {
       baseUrl: 'https://evil.example',
       origin: API,
       secret: () => KEY,
+      workspaceId: WORKSPACE,
       fallbacks: false,
       fetchImpl: f.fn,
     })
@@ -229,33 +268,41 @@ describe('Anthropic adapter (official SDK through the APEX boundary)', () => {
     expect(['malformed', 'network', 'truncated']).toContain(e.kind)
   })
 
-  it('lists models via the provider’s models endpoint', async () => {
-    const f = fakeFetch(() =>
-      jsonResponse(200, {
-        data: [
-          {
-            type: 'model',
-            id: 'claude-opus-5-5',
-            display_name: 'Claude Opus 5.5',
-            created_at: '2026-10-01T00:00:00Z',
-            max_tokens: 128000,
-            max_input_tokens: 1000000,
-            capabilities: null,
-          },
-        ],
-        has_more: false,
-        first_id: 'claude-opus-5-5',
-        last_id: 'claude-opus-5-5',
-      }),
+  it('routes messages and model listing to the configured Anthropic workspace', async () => {
+    const f = fakeFetch((url) =>
+      url.startsWith(`${API}/v1/messages`)
+        ? streamResponse(anthropicEvents('ok'))
+        : jsonResponse(200, {
+            data: [
+              {
+                type: 'model',
+                id: 'claude-opus-5-5',
+                display_name: 'Claude Opus 5.5',
+                created_at: '2026-10-01T00:00:00Z',
+                max_tokens: 128000,
+                max_input_tokens: 1000000,
+                capabilities: null,
+              },
+            ],
+            has_more: false,
+            first_id: 'claude-opus-5-5',
+            last_id: 'claude-opus-5-5',
+          }),
     )
-    const models = await direct(f.fn).listModels()
+    const adapter = direct(f.fn, () => KEY, WORKSPACE)
+    await adapter.send(basic)
+    const models = await adapter.listModels()
     expect(models[0]).toMatchObject({
       id: 'claude-opus-5-5',
       name: 'Claude Opus 5.5',
       maxOutputTokens: 128000,
     })
-    expect(f.calls[0]!.url.startsWith(`${API}/v1/models`)).toBe(true)
-    expect(f.calls[0]!.headers.get('authorization')).toBe(`Bearer ${KEY}`)
+    expect(new URL(f.calls[0]!.url).pathname).toBe('/v1/messages')
+    expect(new URL(f.calls[1]!.url).pathname).toBe('/v1/models')
+    for (const call of f.calls) {
+      expect(call.headers.get('authorization')).toBe(`Bearer ${KEY}`)
+      expect(call.headers.get('anthropic-workspace-id')).toBe(WORKSPACE)
+    }
   })
 
   it('SSE comments and keep-alives are tolerated', async () => {

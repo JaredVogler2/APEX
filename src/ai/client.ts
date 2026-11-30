@@ -43,6 +43,7 @@ export interface AdapterConfig {
   origin: string
   secret: () => string | null
   fallbacks: boolean
+  workspaceId?: string | null
 }
 
 export interface AiDeps {
@@ -67,6 +68,7 @@ export async function createAdapterFor(c: AdapterConfig): Promise<ProviderAdapte
       origin: c.origin,
       secret: () => c.secret() ?? '',
       fallbacks: c.fallbacks,
+      workspaceId: c.workspaceId,
     })
   }
   if (c.mode === 'direct')
@@ -169,6 +171,7 @@ function adapterConfig(config: AiConfig, target: Target, v: CredentialVault): Ad
     secret: () =>
       config.mode === 'loopback' && v.getState().state === 'empty' ? null : v.reveal(target.origin),
     fallbacks: config.provider === 'anthropic' && config.fallbacks,
+    workspaceId: config.mode === 'direct' ? config.anthropicWorkspaceId : null,
   }
 }
 
@@ -236,6 +239,7 @@ export async function runAi<T>(
     config.provider,
     config.mode,
     target.baseUrl,
+    ac.workspaceId,
     model,
     req.purpose,
     system,

@@ -14,6 +14,11 @@ import { DEFAULT_ANTHROPIC_MODEL, RECOMMENDED_TIER_MODELS } from './routing'
 
 export { AI_DB_NAME }
 
+export const AnthropicWorkspaceIdSchema = z
+  .string()
+  .max(128)
+  .regex(/^wrkspc_[A-Za-z0-9]+$/)
+
 export const AiConfigSchema = z.object({
   enabled: z.boolean(),
   provider: z.enum(['anthropic', 'openai-compatible']),
@@ -54,6 +59,8 @@ export const AiConfigSchema = z.object({
     .nullable(),
   /** When the athlete acknowledged the browser-direct risks (required for direct mode). */
   directAcknowledgedAt: z.number().int().nullable(),
+  /** Direct Anthropic workspace selection for keys created without a workspace. */
+  anthropicWorkspaceId: AnthropicWorkspaceIdSchema.nullable().default(null),
   /** Idle minutes before the credential is locked (or forgotten if memory-only). 0 = until closed. */
   autoLockMinutes: z.number().int().min(0).max(1440),
   /** Destination and data categories the athlete confirmed for coach requests (shown again on change). */
@@ -90,6 +97,7 @@ export const DEFAULT_AI_CONFIG: AiConfig = {
   limits: { perCallUsd: 0.5, perSessionUsd: 2, perMonthUsd: 10, maxOutputTokens: 8000 },
   customPrice: null,
   directAcknowledgedAt: null,
+  anthropicWorkspaceId: null,
   autoLockMinutes: 30,
   lastTest: null,
 }

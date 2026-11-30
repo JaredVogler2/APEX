@@ -228,13 +228,14 @@ function CredentialForm({
         error={problem ?? undefined}
         hint={
           config.mode === 'direct'
-            ? 'Starts with “sk-ant-api”. Admin keys are refused.'
+            ? 'Paste a Personal, Service account, or legacy API key from the Claude Console.'
             : 'An opaque token issued by your gateway — never a provider API key.'
         }
       >
         <TextInput
           id={secretId}
           type="password"
+          aria-invalid={problem ? true : undefined}
           autoComplete="off"
           autoCapitalize="none"
           spellCheck={false}

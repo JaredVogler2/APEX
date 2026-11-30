@@ -16,6 +16,7 @@ export type AiErrorKind =
   | 'timeout'
   | 'aborted'
   | 'auth'
+  | 'workspace'
   | 'permission'
   | 'not-found'
   | 'rate-limit'
@@ -90,6 +91,11 @@ const COPY: Record<AiErrorKind, Copy> = {
   auth: {
     title: 'The credential was rejected.',
     hint: 'Check or replace the key or token. A revoked key stops working immediately.',
+    retryable: false,
+  },
+  workspace: {
+    title: 'Anthropic couldn’t use the workspace.',
+    hint: 'Enter your Workspace ID under Connection → Workspace settings, or use a key scoped to one workspace.',
     retryable: false,
   },
   permission: {

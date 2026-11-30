@@ -6,12 +6,15 @@
  * - no cookies, no referrer, no HTTP cache; SDK platform-fingerprint headers are removed.
  */
 import { AiError, scrub } from './errors'
+import { ANTHROPIC_API_ORIGIN } from './origins'
 
 export interface BoundaryOptions {
   /** The only origin requests may reach, e.g. "https://api.anthropic.com". */
   origin: string
   /** Credential getter; return null when the endpoint needs no credential (local model). */
   secret: () => string | null
+  /** Workspace routing for direct Anthropic requests. */
+  workspaceId?: string | null
   fetchImpl?: typeof fetch
 }
 
@@ -19,6 +22,7 @@ const STRIPPED = (name: string) =>
   name.startsWith('x-stainless-') ||
   name === 'user-agent' ||
   name === 'x-api-key' ||
+  name === 'anthropic-workspace-id' ||
   name === 'cookie'
 
 function urlOf(input: RequestInfo | URL): string {
@@ -45,6 +49,8 @@ export function boundaryFetch(o: BoundaryOptions): typeof fetch {
     const secret = o.secret()
     if (secret) headers.set('authorization', `Bearer ${secret}`)
     else headers.delete('authorization')
+    if (secret && o.workspaceId && url.origin === ANTHROPIC_API_ORIGIN)
+      headers.set('anthropic-workspace-id', o.workspaceId)
     try {
       return await base(url.href, {
         ...init,

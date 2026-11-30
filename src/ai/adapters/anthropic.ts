@@ -87,12 +87,17 @@ export interface AnthropicAdapterOptions {
   /** The single origin requests may reach. */
   origin: string
   secret: () => string
+  workspaceId?: string | null
   fallbacks: boolean
   fetchImpl?: typeof fetch
   timeoutMs?: number
 }
 
-export function toAiError(e: unknown, secret: string | null): AiError {
+export function toAiError(
+  e: unknown,
+  secret: string | null,
+  mode?: AnthropicAdapterOptions['mode'],
+): AiError {
   if (e instanceof AiError) return e
   if (e instanceof APIUserAbortError) return new AiError('aborted')
   if (e instanceof APIConnectionTimeoutError) return new AiError('timeout')
@@ -103,6 +108,24 @@ export function toAiError(e: unknown, secret: string | null): AiError {
   }
   if (e instanceof APIError) {
     const opts = { detail: e.apiMessage, status: e.status ?? null, secrets: [secret] }
+    const message = typeof e.apiMessage === 'string' ? e.apiMessage : ''
+    if (mode === 'direct') {
+      if (e instanceof BadRequestError && /\banthropic-workspace-id\b/i.test(message))
+        return new AiError('workspace', opts)
+      if (e instanceof NotFoundError && /^Workspace .+ not found\.?$/i.test(message))
+        return new AiError('workspace', {
+          ...opts,
+          hint: 'Check the ID under Connection → Workspace settings and confirm your key has access to that workspace.',
+        })
+      if (
+        e instanceof AuthenticationError &&
+        /CORS requests are not allowed for this Organization/i.test(message)
+      )
+        return new AiError('auth', {
+          ...opts,
+          hint: 'Your Anthropic organization blocks direct browser access. Choose Your gateway in Settings → AI coach.',
+        })
+    }
     if (e instanceof AuthenticationError) return new AiError('auth', opts)
     if (e instanceof PermissionDeniedError) return new AiError('permission', opts)
     if (e instanceof NotFoundError) return new AiError('not-found', opts)
@@ -136,7 +159,12 @@ export function createAnthropicAdapter(o: AnthropicAdapterOptions): ProviderAdap
     dangerouslyAllowBrowser: true,
     maxRetries: 1,
     timeout: o.timeoutMs ?? 120_000,
-    fetch: boundaryFetch({ origin: o.origin, secret: o.secret, fetchImpl: o.fetchImpl }),
+    fetch: boundaryFetch({
+      origin: o.origin,
+      secret: o.secret,
+      workspaceId: o.mode === 'direct' ? o.workspaceId : null,
+      fetchImpl: o.fetchImpl,
+    }),
     openTelemetry: false,
     logLevel: 'off',
   })
@@ -208,7 +236,7 @@ export function createAnthropicAdapter(o: AnthropicAdapterOptions): ProviderAdap
           raw: msg.content,
         }
       } catch (e) {
-        throw toAiError(e, secret)
+        throw toAiError(e, secret, o.mode)
       }
     },
 
@@ -227,7 +255,7 @@ export function createAnthropicAdapter(o: AnthropicAdapterOptions): ProviderAdap
             : null,
         }))
       } catch (e) {
-        throw toAiError(e, secret)
+        throw toAiError(e, secret, o.mode)
       }
     },
   }

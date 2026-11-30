@@ -5,6 +5,8 @@ import { CredentialVault, credentialProblem, memoryVaultStorage } from './vault'
 
 // Built at runtime so no key-shaped literal exists in the repository.
 const SECRET = ['sk', 'ant', 'api03', 'TESTONLY'.repeat(5)].join('-')
+const personalKey = ['sk', 'ant', 'usr', 'TESTONLY'.repeat(5)].join('-')
+const serviceKey = ['sk', 'ant', 'svc', 'TESTONLY'.repeat(5)].join('-')
 const ORIGIN = 'https://api.anthropic.com'
 const FAST = 100_000 // minimum allowed PBKDF2 iterations, to keep tests quick
 
@@ -136,16 +138,23 @@ describe('credential checks', () => {
     ['short', 'direct', /too short/],
     [`${SECRET} x`, 'direct', /spaces/],
     ['sk-ant-admin01-' + 'x'.repeat(30), 'direct', /Admin keys/],
-    ['abcdefghijklmnop', 'direct', /Anthropic API key/],
+    ['abcdefghijklmnop', 'direct', /API key from the Claude Console/],
+    ['sk-ant-usr-', 'direct', /API key from the Claude Console/],
+    [['sk', 'ant', 'oat01', 'x'.repeat(32)].join('-'), 'direct', /API key from the Claude Console/],
     [SECRET, 'gateway', /provider API key/],
+    [personalKey, 'gateway', /provider API key/],
+    [serviceKey, 'loopback', /provider API key/],
     ['sk-proj-' + 'y'.repeat(40), 'gateway', /provider API key/],
     ['tok_é' + 'z'.repeat(20), 'gateway', /ASCII/],
   ] as const)('%#: rejects', (secret, mode, re) => {
     expect(credentialProblem(secret, mode)).toMatch(re)
   })
 
-  it('accepts an API key for direct mode and an opaque token for a gateway', () => {
-    expect(credentialProblem(SECRET, 'direct')).toBeNull()
+  it.each([SECRET, personalKey, serviceKey])('accepts direct key format %#', (key) => {
+    expect(credentialProblem(`  ${key}\n`, 'direct')).toBeNull()
+  })
+
+  it('accepts an opaque token for a gateway', () => {
     expect(credentialProblem('apex_client_' + 'q'.repeat(24), 'gateway')).toBeNull()
   })
 })
