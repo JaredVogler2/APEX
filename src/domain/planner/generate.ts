@@ -46,9 +46,22 @@ export interface PlannerInput {
   interventions: readonly { liftKey: string; kind: string; exerciseId: string | null }[]
   readiness: 'low' | 'normal'
   /** Athlete-selected focus for the current block. */
-  goalFocus?: { region: BodyRegionId; exerciseId: string }
+  goalFocus?: {
+    region: BodyRegionId
+    exerciseId: string
+    focusId?: string
+    focusTrial?: number
+    setsPerSession?: number
+    weeklyDoseReached?: boolean
+  }
   /** Evidence-based optional work, only for days with a linked lift and no selected focus. */
-  autoGoalWork?: { region: BodyRegionId; exerciseId: string; lifts: readonly LiftKey[] }
+  autoGoalWork?: {
+    region: BodyRegionId
+    exerciseId: string
+    lifts: readonly LiftKey[]
+    maintenance?: boolean
+    weeklyDoseReached?: boolean
+  }
   /** Competition lifts trained hard in the last 48 hours (fatigue across days). */
   recentHeavyLifts?: readonly LiftKey[]
   timeModel?: Partial<TimeModelOptions>
@@ -64,7 +77,13 @@ export interface PlannedSlot {
   lift?: LiftKey
   scheme?: SchemeKey
   substitutedFor?: string
+  focusId?: string
+  focusTrial?: number
 }
+
+type GoalWorkState =
+  | { status: 'scheduled' }
+  | { status: 'deferred'; reason: string; note: string }
 
 export interface SessionPlan {
   dayKey: string
@@ -79,6 +98,7 @@ export interface SessionPlan {
   notes: string[]
   feasible: boolean
   blocked: boolean
+  goalWork?: GoalWorkState
 }
 
 const exName = (pool: readonly CatalogExercise[], id: string) => pool.find((e) => e.id === id)?.name ?? id
@@ -264,14 +284,21 @@ function applyGoalFocus(input: PlannerInput, plan: SessionPlan, originalAccessor
   const focus = input.goalFocus ?? automatic
   if (!focus) return plan
   const region = REGION_INFO[focus.region]
-  const label = automatic ? 'Suggested goal work' : 'Goal focus'
+  const maintenance = automatic?.maintenance === true
+  const label = automatic ? (maintenance ? 'Focus maintenance' : 'Suggested goal work') : 'Goal focus'
   const exerciseLabel = automatic ? 'the exercise' : 'the selected exercise'
-  const defer = (reason: string): SessionPlan => ({
-    ...plan,
-    notes: [...plan.notes, `${label} deferred because ${reason}`],
-  })
+  const defer = (reason: string): SessionPlan => {
+    const note = `${label} deferred because ${reason}`
+    return {
+      ...plan,
+      notes: [...plan.notes, note],
+      goalWork: { status: 'deferred', reason, note },
+    }
+  }
   if (input.readiness === 'low') return defer('readiness is low today.')
   if (!plan.feasible) return defer('there is no time for optional work today.')
+  if (input.goalFocus?.weeklyDoseReached || automatic?.weeklyDoseReached)
+    return defer('the scheduled focus work for this week is complete.')
   if (
     automatic && !plan.slots.some((slot) =>
       (slot.role === 'main' || slot.role === 'secondary') && slot.lift && automatic.lifts.includes(slot.lift),
@@ -307,7 +334,10 @@ function applyGoalFocus(input: PlannerInput, plan: SessionPlan, originalAccessor
 
   // Retain a compatible prescription when the movement is already scheduled. New focus work
   // trades for existing accessory sets and is kept submaximal, using catalog rests and tracking.
-  const sets = Math.min(plan.phase === 'review' ? 1 : 2, sourceSlot.prescription.filter((set) => set.side !== 'left').length)
+  const sets = Math.min(
+    plan.phase === 'review' || maintenance ? 1 : input.goalFocus?.setsPerSession ?? 2,
+    sourceSlot.prescription.filter((set) => set.side !== 'left').length,
+  )
   const prescription = existing && ex.tracking !== 'time'
     ? existing.prescription
     : defaultPrescription(ex, { sets, role: 'accessory' }).map((set) => ({
@@ -315,12 +345,18 @@ function applyGoalFocus(input: PlannerInput, plan: SessionPlan, originalAccessor
         targetRir: ex.tracking === 'reps' ? 3 : null,
       }))
   const rationale = automatic
-    ? `${label} for ${region.label}. Your logs suggest this area could support a lift in today’s plan.`
+    ? maintenance
+      ? `${label} for ${region.label}. Keep the work light until your follow-up.`
+      : `${label} for ${region.label}. Your logs suggest this area could support a lift in today’s plan.`
     : `${label} for ${region.label}. Log the same exercise and setup to compare at your review.`
   const replacement: PlannedSlot = existing
     ? { ...existing, prescription, rationale: `${rationale} ${existing.rationale}`.trim() }
     : { exerciseId: ex.id, role: 'accessory', priority: 3, optional: true, prescription, rationale }
   const slots = [...plan.slots]
+  if (input.goalFocus?.focusId && input.goalFocus.focusTrial !== undefined) {
+    replacement.focusId = input.goalFocus.focusId
+    replacement.focusTrial = input.goalFocus.focusTrial
+  }
   const firstConditioning = slots.findIndex((slot) => slot.priority === 4)
   if (index >= 0) slots[index] = replacement
   else slots.splice(firstConditioning >= 0 ? firstConditioning : slots.length, 0, replacement)
@@ -331,10 +367,10 @@ function applyGoalFocus(input: PlannerInput, plan: SessionPlan, originalAccessor
   const notes = existing || sourceSlot.exerciseId === ex.id
     ? plan.notes
     : [...plan.notes, automatic
-        ? `${ex.name} replaces ${replacedName} as optional goal work.`
+        ? `${ex.name} replaces ${replacedName} as ${maintenance ? 'focus maintenance' : 'optional goal work'}.`
         : `For your goal focus, ${ex.name} replaces ${replacedName}.`]
   const trimmed = index >= 0 ? plan.trimmed : plan.trimmed.filter((item) => item.exerciseId !== sourceSlot.exerciseId)
-  return { ...plan, slots, estimate, notes, trimmed }
+  return { ...plan, slots, estimate, notes, trimmed, goalWork: { status: 'scheduled' } }
 }
 
 function lastReducible(p: readonly PlannedSetLike[]): number {

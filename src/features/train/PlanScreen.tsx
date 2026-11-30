@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useDb, useProfile, useSetting } from '../../app/db-context'
 import { back, Link, navigate } from '../../app/router'
+import { useEnergyBodyMass } from '../../app/useEnergyBodyMass'
 import { usePlanner } from '../../app/usePlanner'
 import { RepoError } from '../../data/errors'
 import { startProgram } from '../../data/repositories/programs'
@@ -9,11 +10,12 @@ import type { PlannedSet } from '../../data/records'
 import { SETTINGS } from '../../data/settings'
 import { REGION_INFO } from '../../domain/body/muscleBalance'
 import { getExercise } from '../../domain/catalog/catalog'
+import { estimatePlanEnergy, formatEnergyRange } from '../../domain/energy/workout'
 import type { PlannedSlot } from '../../domain/planner/generate'
 import { TEMPLATES } from '../../domain/planner/templates'
 import type { PlannedSetLike } from '../../domain/session/state'
 import { formatLocalDate } from '../../domain/time/time'
-import { fromKg, type MassUnit } from '../../domain/units/mass'
+import { formatMass, fromKg, type MassUnit } from '../../domain/units/mass'
 import { Button } from '../../ui/Button'
 import { cx } from '../../ui/cx'
 import { Badge, Banner, Card, SectionTitle, Skeleton } from '../../ui/primitives'
@@ -66,27 +68,30 @@ export function PlanScreen({ initialBudgetMin }: { initialBudgetMin: number | un
   const [busy, setBusy] = useState(false)
   const [savingGoalWork, setSavingGoalWork] = useState(false)
   const [, setAutoGoalWork] = useSetting(SETTINGS.autoGoalWork)
+  const bodyMass = useEnergyBodyMass()
   const state = usePlanner({ dayKey, budgetMin: budget, readiness })
   const unit: MassUnit = profile?.unitSystem ?? 'lb'
   if (!state) return <div className="mx-auto max-w-3xl space-y-3 px-4 pt-10"><Skeleton className="h-32" /><Skeleton className="h-64" /></div>
   const { plan, program, template, review } = state
+  const energy = estimatePlanEnergy(plan, bodyMass?.kg ?? null)
   const budgetMin = state.input.budgetMin
   const est = plan.estimate
   const pct = Math.min(1.25, est.total / plan.budgetSec)
   const activeFocus = state.goalFocus
+  const maintenance = state.maintenanceFocus
   const suggestion = state.suggestedGoalWork
-  const goalWork = activeFocus ?? suggestion
-  const goalWorkLabel = activeFocus ? 'Goal focus' : 'Suggested goal work'
+  const goalWork = activeFocus ?? maintenance ?? suggestion
   const exercise = goalWork && getExercise(goalWork.exerciseId)
   const goalSlot = plan.slots.find((slot) => slot.exerciseId === goalWork?.exerciseId)
-  const isScheduled = goalSlot?.rationale.startsWith(`${goalWorkLabel} for `)
-  const deferralPrefix = `${goalWorkLabel} deferred because `
-  const deferral = goalWork && plan.notes.find((note) => note.startsWith(deferralPrefix))
-  const deferredReason = deferral?.slice(deferralPrefix.length).replace(/^./, (first) => first.toUpperCase())
-  const planNotes = plan.notes.filter((note) => note !== deferral)
+  const isScheduled = plan.goalWork?.status === 'scheduled'
+  const deferral = plan.goalWork?.status === 'deferred' ? plan.goalWork : null
+  const deferredReason = deferral?.reason.replace(/^./, (first) => first.toUpperCase())
+  const planNotes = plan.notes.filter((note) => note !== deferral?.note)
   let goalWorkStatus = activeFocus ? 'Focus deferred' : 'Deferred today'
-  if (!activeFocus && !state.autoGoalWork) goalWorkStatus = 'Suggestions off'
+  if (!activeFocus && !maintenance && !state.autoGoalWork) goalWorkStatus = 'Suggestions off'
   else if (plan.blocked) goalWorkStatus = 'Training paused'
+  else if (activeFocus?.status === 'paused') goalWorkStatus = 'Focus paused'
+  else if (activeFocus && !state.input.goalFocus) goalWorkStatus = 'Review your focus'
   else if (isScheduled) goalWorkStatus = activeFocus ? 'Scheduled as goal focus' : 'Scheduled for today'
   else if (goalSlot) goalWorkStatus = 'Scheduled as regular work'
 
@@ -114,7 +119,15 @@ export function PlanScreen({ initialBudgetMin }: { initialBudgetMin: number | un
         timeBudgetMin: Math.round(budgetMin),
         programId: program?.id ?? null,
         planEstimateSec: est.total,
-        slots: plan.slots.map((x) => ({ exerciseId: x.exerciseId, equipmentId: null, role: x.role, prescription: x.prescription as PlannedSet[], supersetGroup: null, ...(x.rationale ? { rationale: x.rationale.slice(0, 200) } : {}) })),
+        slots: plan.slots.map((x) => ({
+          exerciseId: x.exerciseId,
+          equipmentId: null,
+          role: x.role,
+          prescription: x.prescription as PlannedSet[],
+          supersetGroup: null,
+          ...(x.rationale ? { rationale: x.rationale.slice(0, 200) } : {}),
+          ...(x.focusId ? { focusId: x.focusId, focusTrial: x.focusTrial } : {}),
+        })),
       })
       navigate({ name: 'session', id: s.id })
     } catch (e) {
@@ -140,8 +153,8 @@ export function PlanScreen({ initialBudgetMin }: { initialBudgetMin: number | un
           <div className="flex items-center gap-3">
             <ExerciseThumbnail id={goalWork.exerciseId} className="h-14 w-[4.5rem] rounded-xl" />
             <div className="min-w-0">
-              <p className="text-xs font-semibold text-text-2">{activeFocus ? '4-week goal focus' : 'Suggested goal work'}</p>
-              <h2 className="text-[17px] font-bold">{suggestion?.title ?? exercise?.name ?? REGION_INFO[goalWork.region].label}</h2>
+              <p className="text-xs font-semibold text-text-2">{activeFocus ? 'Training focus' : maintenance ? 'Focus maintenance' : 'Suggested goal work'}</p>
+              <h2 className="text-[17px] font-bold">{goalWork.title || exercise?.name || REGION_INFO[goalWork.region].label}</h2>
               <p className="text-xs text-text-2">
                 {activeFocus ? `Review on ${formatLocalDate(activeFocus.reviewOn)}` : exercise?.name}
               </p>
@@ -156,7 +169,7 @@ export function PlanScreen({ initialBudgetMin }: { initialBudgetMin: number | un
               {activeFocus ? 'View goal focus' : 'View goal evidence'}
             </Link>
           </div>
-          {!activeFocus ? (
+          {!activeFocus && suggestion ? (
             <label className="flex min-h-11 items-center gap-3 border-t border-line text-sm">
               <input
                 type="checkbox"
@@ -234,6 +247,29 @@ export function PlanScreen({ initialBudgetMin }: { initialBudgetMin: number | un
             <p className="num mt-1 text-[12px] text-text-3">
               General warm-up {Math.round(est.generalWarmup / 60)} · setup {Math.round(est.setup / 60)} · work {Math.round(est.work / 60)} · rest {Math.round(est.rest / 60)} · buffer {Math.round(est.buffer / 60)} min — a planning estimate, not a timer you must beat.
             </p>
+            {energy && bodyMass ? (
+              <div className="mt-2 border-t border-line pt-2 text-[13px] text-text-2">
+                <p className="num font-semibold text-text" data-testid="plan-energy-estimate">
+                  Estimated {formatEnergyRange(energy.range, 10)} active kcal
+                  {energy.unestimatedBlocks ? ' for known activities' : ' for this session'}
+                </p>
+                <p>
+                  Uses {formatMass(bodyMass.kg, unit)}
+                  {bodyMass.stale ? ' from your last weigh-in' : ''}.
+                  {energy.generalWarmup?.high
+                    ? ` Includes ${formatEnergyRange(energy.generalWarmup)} kcal for warm-up.`
+                    : ''}
+                  {' '}Exercise rows show approximate shares of energy above rest.
+                </p>
+              </div>
+            ) : bodyMass === null && plan.slots.length ? (
+              <Link
+                to={{ name: 'body' }}
+                className="inline-flex min-h-11 items-center text-sm font-semibold text-accent-ink"
+              >
+                Log body weight to estimate session calories
+              </Link>
+            ) : null}
             <p className="mt-1 text-[13px] text-text-2">
               Reps in reserve (RIR) are the reps you could still do at the end of a set.
             </p>
@@ -241,6 +277,7 @@ export function PlanScreen({ initialBudgetMin }: { initialBudgetMin: number | un
           <ol className="space-y-2">
             {plan.slots.map((s, i) => {
               const ex = getExercise(s.exerciseId)
+              const exerciseEnergy = energy?.exercises[i]
               return (
                 <li key={s.exerciseId} className="rounded-2xl border border-[var(--card-border)] bg-surface-2/50 p-3" data-testid={`plan-slot-${i}`}>
                   <div className="flex items-start gap-3">
@@ -249,6 +286,7 @@ export function PlanScreen({ initialBudgetMin }: { initialBudgetMin: number | un
                       <p className="font-semibold">{ex?.name ?? s.exerciseId}</p>
                       <div className="flex flex-wrap items-center gap-1">
                         {s.optional ? <Badge>Optional</Badge> : null}
+                        {s.focusId ? <Badge tone="accent">Training focus</Badge> : null}
                         <Badge tone={s.role === 'main' ? 'accent' : s.role === 'resilience' ? 'info' : 'neutral'}>{ROLE[s.role]}</Badge>
                       </div>
                     </div>
@@ -268,6 +306,11 @@ export function PlanScreen({ initialBudgetMin }: { initialBudgetMin: number | un
                   <ul className="num mt-2 space-y-0.5 text-[13px] text-text-2">
                     {summarize(s.prescription, unit).map((l) => <li key={l}>{l}</li>)}
                   </ul>
+                  {exerciseEnergy ? (
+                    <p className="num mt-1 text-[13px] text-text-2">
+                      Estimated {formatEnergyRange(exerciseEnergy.range)} active kcal
+                    </p>
+                  ) : null}
                   {s.rationale ? <p className="mt-1 text-[12px] text-text-3">{s.rationale}</p> : null}
                 </li>
               )

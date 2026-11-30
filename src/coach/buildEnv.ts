@@ -4,6 +4,7 @@
  */
 import type { Consent } from '../ai/consent'
 import { inventoryOf } from '../app/useCatalog'
+import { loadFocusReviewSamples } from '../app/useTrainingFocus'
 import { plannerState } from '../app/usePlanner'
 import { plateauState } from '../app/usePlateau'
 import { resilienceState } from '../app/useResilience'
@@ -13,17 +14,20 @@ import { listMemories } from '../data/repositories/coach'
 import { listEquipment } from '../data/repositories/equipment'
 import { listCustomExercises } from '../data/repositories/exercises'
 import { listInterventions } from '../data/repositories/interventions'
+import { readFueling } from '../data/repositories/fueling'
 import { getProfile, listBaselines } from '../data/repositories/profile'
 import { listPrograms } from '../data/repositories/programs'
 import { listExperiments } from '../data/repositories/experiments'
 import { getActiveSession } from '../data/repositories/sessions'
 import { getSetting } from '../data/repositories/settings'
+import { listTrainingFocuses } from '../data/repositories/trainingFocus'
 import { listRestrictions, listSymptoms } from '../data/repositories/symptoms'
 import type { SessionRecord, SetLog } from '../data/records'
 import { SETTINGS } from '../data/settings'
 import type { Dashboard } from '../domain/analytics/dashboard'
 import { allExercises, setCustomExercises } from '../domain/catalog/catalog'
 import type { CatalogExercise } from '../domain/catalog/types'
+import { reviewTrainingFocus, trainingFocusDose } from '../domain/strength/focusReview'
 import { addDays } from '../domain/time/time'
 import { computeDashboardAsync } from '../workers/analyticsClient'
 import type { CoachData, CoachEnv } from './env'
@@ -74,7 +78,7 @@ export async function buildCoachEnv(
     restrictions,
     memories,
     experiments,
-    goalFocus,
+    focuses,
     strengthBenchmarks,
     autoGoalWork,
   ] = await Promise.all([
@@ -87,16 +91,21 @@ export async function buildCoachEnv(
     listRestrictions(db),
     listMemories(db),
     listExperiments(db),
-    getSetting(db, SETTINGS.goalFocus),
+    listTrainingFocuses(db),
     getSetting(db, SETTINGS.strengthBenchmarks),
     getSetting(db, SETTINGS.autoGoalWork),
   ])
-  const [sets70, sessions7, sets84, sessions84] = await Promise.all([
+  const goalFocus = focuses.find((focus) => focus.status !== 'closed')
+  const reviewDue = !!goalFocus && asOf >= goalFocus.reviewOn
+  const [sets70, sessions7, sets84, sessions84, focusSamples, fueling] = await Promise.all([
     db.sets.where('localDate').aboveOrEqual(addDays(asOf, -70)).toArray(),
     db.sessions.where('localDate').aboveOrEqual(addDays(asOf, -7)).toArray(),
     db.sets.where('localDate').aboveOrEqual(addDays(asOf, -84)).toArray(),
     db.sessions.where('localDate').aboveOrEqual(addDays(asOf, -84)).toArray(),
+    goalFocus ? loadFocusReviewSamples(db, goalFocus, asOf, reviewDue) : null,
+    readFueling(db, asOf),
   ])
+  const focusInput = goalFocus && focusSamples ? { focus: goalFocus, asOf, ...focusSamples } : null
   const resilience = resilienceState(
     { sets: live(sets70), sessions: sessions7, symptoms, restrictions },
     asOf,
@@ -122,9 +131,14 @@ export async function buildCoachEnv(
           baselines,
           interventions,
           goalFocus,
+          closedGoalFocuses: focuses.filter((focus) => focus.status === 'closed'),
           strengthBenchmarks,
           autoGoalWork,
-          recent: { sets: live(sets84), sessions: live(sessions84) as SessionRecord[] },
+          recent: {
+            sets: live(sets84),
+            sessions: live(sessions84) as SessionRecord[],
+            focusSlots: focusSamples?.slots,
+          },
           programSessions,
         },
         { dayKey: null, budgetMin: null, readiness: 'normal' },
@@ -141,6 +155,14 @@ export async function buildCoachEnv(
     resilience,
     plateau,
     planner,
+    trainingFocus: goalFocus
+      ? {
+          focus: goalFocus,
+          dose: focusInput ? trainingFocusDose(focusInput) : null,
+          review: focusInput && reviewDue ? reviewTrainingFocus(focusInput) : null,
+        }
+      : null,
+    fueling: { summary: fueling.summary, review: fueling.review },
     programs,
     experiments,
     equipment,

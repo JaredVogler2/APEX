@@ -10,6 +10,7 @@ import { CURRENT_SCHEMA_VERSION, DATA_TABLES, upgradeProfileV3, type ApexDB, typ
 import { canonicalJson, decryptString, encryptString, sha256Hex, type Envelope } from './crypto'
 import { RepoError, toRepoError, zodIssues } from './errors'
 import { writeAudit, type RepoCtx } from './repo'
+import { LEGACY_FOCUS_KEY, migrateLegacyTrainingFocus } from './trainingFocusMigration'
 import {
   AuditEventSchema,
   BaselineSchema,
@@ -34,6 +35,7 @@ import {
   SlotSchema,
   SymptomSchema,
   TemplateSchema,
+  TrainingFocusSchema,
 } from './schema'
 import type { BodyMetric, SetLog } from './records'
 
@@ -69,6 +71,7 @@ export const TABLE_SCHEMAS: Record<DataTable, z.ZodType> = {
   coachMessages: CoachMessageSchema,
   coachMemories: CoachMemorySchema,
   experiments: ExperimentSchema,
+  trainingFocuses: TrainingFocusSchema,
 }
 
 const PRIMARY_KEY: Partial<Record<DataTable, string>> = { settings: 'key' }
@@ -271,6 +274,7 @@ export function assertNoForbiddenKeys(root: unknown, maxDepth = 32): void {
 export function migrateTables(
   tables: Partial<Record<DataTable, unknown[]>>,
   fromVersion: number,
+  fileMode: 'real' | 'demo' = 'real',
 ): Partial<Record<DataTable, unknown[]>> {
   if (fromVersion > CURRENT_SCHEMA_VERSION) {
     throw new RepoError(
@@ -301,6 +305,12 @@ export function migrateTables(
   }
   // v6 → v7: experiments table added.
   if (fromVersion < 7 && !out.experiments) out.experiments = []
+  if (fromVersion < 8) {
+    const oldFocus = out.settings?.find((row) => SettingSchema.safeParse(row).data?.key === LEGACY_FOCUS_KEY)
+    const focus = migrateLegacyTrainingFocus(oldFocus, fileMode === 'demo' ? 'demo' : 'import')
+    if (!out.trainingFocuses) out.trainingFocuses = focus ? [focus] : []
+    if (out.settings) out.settings = out.settings.filter((row) => row !== oldFocus)
+  }
   return out
 }
 
@@ -380,6 +390,7 @@ export async function previewImport(db: ApexDB, data: unknown): Promise<ImportPr
   const migrated = migrateTables(
     tablesRaw as Partial<Record<DataTable, unknown[]>>,
     e.schemaVersion,
+    e.mode,
   )
   const records: Partial<Record<DataTable, Record<string, unknown>[]>> = {}
   const previews: TablePreview[] = []
@@ -504,6 +515,9 @@ export async function applyImport(
           if (toPut.length) await db.table(table).bulkPut(toPut)
           written += toPut.length
         }
+        const openFocuses = await db.trainingFocuses.where('status').anyOf(['active', 'paused']).count()
+        if (openFocuses > 1)
+          throw new RepoError('state', 'This import would leave two training focuses open. Close your active focus before merging.')
         await writeAudit(ctx, {
           entity: 'database',
           entityId: db.name,

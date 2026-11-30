@@ -21,6 +21,8 @@ const KIND_LABEL: Record<string, string> = {
   equipment: 'Equipment',
   comparison: 'Comparison',
   memory: 'Memory',
+  focus: 'Training focus',
+  fueling: 'Fueling plan',
 }
 
 export function routeFor(r: EvidenceRecord): Route | null {
@@ -43,6 +45,8 @@ export function routeFor(r: EvidenceRecord): Route | null {
       return { name: 'progress' }
     case 'lab':
       return { name: 'lab' }
+    case 'body':
+      return { name: 'body' }
   }
 }
 

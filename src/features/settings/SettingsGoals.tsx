@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useDb, useProfile } from '../../app/db-context'
+import { href, Link } from '../../app/router'
 import { deleteGoal, listGoals, saveGoal } from '../../data/repositories/profile'
 import type { Goal, LiftGroup } from '../../data/records'
 import { RepoError } from '../../data/errors'
@@ -169,6 +170,17 @@ export function SettingsGoals() {
           Add goal
         </Button>
       </div>
+
+      <SectionTitle>Body weight</SectionTitle>
+      <Card className="space-y-2">
+        <p className="text-sm text-text-2">Set a bodyweight goal and match your daily fueling to your training.</p>
+        <Link
+          className="inline-flex min-h-11 items-center font-semibold text-accent-ink"
+          to={`${href({ name: 'body' })}?tab=fueling`}
+        >
+          Bodyweight and fueling goals
+        </Link>
+      </Card>
 
       <Sheet
         open={draft !== null}

@@ -35,5 +35,10 @@ export type {
   CoachMessage,
   CoachMemory,
   Experiment,
+  TrainingFocus,
+  TrainingFocusPath,
+  TrainingFocusMetric,
+  TrainingFocusMeasurement,
+  TrainingFocusReview,
 } from './schema'
 export type { Session as SessionRecord } from './schema'

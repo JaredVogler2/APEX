@@ -3,7 +3,7 @@ import { computeDashboard, type BraceObservation, type Dashboard } from '../anal
 import { addDays } from '../time/time'
 import { toKg } from '../units/mass'
 import type { BenchmarkEvidence } from './benchmarks'
-import { goalPriorities } from './goalPriorities'
+import { goalPriorities, weaknessEvidenceIsFresh } from './goalPriorities'
 import type { GoalLike } from './goals'
 
 const asOf = '2026-11-29'
@@ -238,5 +238,109 @@ describe('goal training priorities', () => {
       sticking: { squat: { bottom: 5 }, bench: { lockout: 5 }, deadlift: {} },
     })
     expect(goalPriorities(dash, {}).priorities).toEqual([])
+  })
+
+  it('traces a measured support deficit to the movement, observed lift phase and goal', () => {
+    const support = {
+      ...benchmark('triceps-pushdown@cable', 8, 20, 27),
+      recentSource: { sessionId: 'support-latest', setId: 'support-latest-set' },
+    }
+    const goal = {
+      ...benchmark('bench-press#paused', 5, 108, 100),
+      previousSource: { sessionId: 'bench-previous', setId: 'bench-previous-set' },
+    }
+    const dash = dashboard({
+      benchmarks: [support, goal],
+      phaseObservations: [
+        {
+          ...brace('bench', 4, 'observed-phase'),
+          key: goal.key,
+          phase: 'lockout',
+          outcome: 'limited',
+        },
+      ],
+    })
+    const priority = goalPriorities(dash, {}).priorities[0]!
+    expect(priority.paths).toMatchObject([
+      {
+        lift: 'bench',
+        goalIds: ['total', 'bench'],
+        links: [
+          { rank: 'measured', evidenceIds: ['support-latest'] },
+          { rank: 'curated' },
+          { rank: 'observed', evidenceIds: ['observed-phase'] },
+          { rank: 'measured', evidenceIds: ['bench-previous'] },
+          { to: total },
+          { to: bench },
+        ],
+      },
+    ])
+    expect(priority.measurements).toMatchObject([
+      { kind: 'capacity', key: support.key, reps: 8, tracking: 'load' },
+      { kind: 'movement', key: goal.key, reps: 5, phase: 'lockout', tracking: 'phase' },
+      { kind: 'lift', key: goal.key, reps: 5, tracking: 'e1rm' },
+    ])
+  })
+
+  it('keeps a useful differential when both lifts decline, without elevating a recovery confound', () => {
+    const dash = dashboard({
+      benchmarks: [
+        benchmark('bench-press#paused', 5, 95, 100),
+        benchmark('deadlift', 5, 145, 150),
+        benchmark('barbell-row', 8, 35, 45),
+        benchmark('chest-supported-row', 8, 30, 40),
+      ],
+    })
+    expect(goalPriorities(dash, {}).priorities).toMatchObject([
+      {
+        region: 'upper-back',
+        confidence: 'candidate',
+        lifts: ['bench', 'deadlift'],
+        paths: [
+          {
+            alternatives: expect.arrayContaining([
+              expect.stringContaining('Both lifts are below their prior bests'),
+            ]),
+          },
+          expect.any(Object),
+        ],
+      },
+    ])
+  })
+
+  it('uses a supported versus unsupported row contrast with repeated bracing observations', () => {
+    const dash = dashboard({
+      braceObservations: [
+        brace('squat', 5),
+        brace('squat', 7),
+        brace('deadlift', 5),
+        brace('deadlift', 7),
+      ],
+      benchmarks: [
+        benchmark('barbell-row', 8, 35, 50),
+        benchmark('chest-supported-row', 6, 40, 39),
+      ],
+    })
+    const priority = goalPriorities(dash, {}).priorities[0]!
+    expect(priority.paths[0]?.links[0]).toMatchObject({
+      from: 'Unsupported and chest-supported row comparison',
+      to: 'Trunk bracing endurance',
+      rank: 'measured',
+    })
+    expect(
+      priority.measurements.filter((measurement) => measurement.kind === 'capacity'),
+    ).toHaveLength(1)
+    expect(weaknessEvidenceIsFresh(priority, addDays(asOf, -6), dash)).toBe(false)
+    expect(weaknessEvidenceIsFresh(priority, addDays(asOf, -8), dash)).toBe(true)
+    const onlyOneLiftRecurs = {
+      ...dash,
+      braceObservations: [
+        brace('squat', 4),
+        brace('squat', 6),
+        brace('deadlift', 18),
+        brace('deadlift', 20),
+      ],
+    }
+    expect(weaknessEvidenceIsFresh(priority, addDays(asOf, -8), onlyOneLiftRecurs)).toBe(false)
   })
 })

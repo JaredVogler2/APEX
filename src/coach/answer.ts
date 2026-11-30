@@ -1,5 +1,6 @@
 /** The coach's structured answer, and the post-checks every answer passes before display. */
 import { z } from 'zod'
+import type { DataCategory } from '../ai/consent'
 import type { EvidenceRecord, EvidenceRegistry } from './evidence'
 import type { Proposal, ProposalStore } from './proposals'
 
@@ -52,6 +53,7 @@ export interface FinalAnswer {
   proposals: Proposal[]
   /** Citations that did not resolve to a local record (removed, never displayed). */
   unverified: number
+  sharedCategories?: DataCategory[]
 }
 
 /** Drops control characters (except tab/newline) and any data-wrapper tags; text stays text. */

@@ -48,6 +48,8 @@ const ProposalSlotSchema = z.object({
   summary: z.string().max(300),
   prescription: z.array(PlannedSetSchema).max(40),
   rationale: z.string().max(200),
+  focusId: z.string().max(80).optional(),
+  focusTrial: z.number().int().positive().optional(),
 })
 export type ProposalSlot = z.infer<typeof ProposalSlotSchema>
 
@@ -262,6 +264,7 @@ export function buildWorkout(
       summary: describePrescription(s.prescription as PlannedSet[], env.unit),
       prescription: s.prescription as PlannedSet[],
       rationale: s.rationale.slice(0, 200),
+      ...(s.focusId ? { focusId: s.focusId, focusTrial: s.focusTrial } : {}),
     })),
     leftOut: plan.trimmed
       .map(
@@ -424,6 +427,7 @@ export async function applyProposal(ctx: RepoCtx, p: Proposal): Promise<ApplyRes
           prescription: x.prescription,
           supersetGroup: null,
           ...(x.rationale ? { rationale: x.rationale } : {}),
+          ...(x.focusId ? { focusId: x.focusId, focusTrial: x.focusTrial } : {}),
         })),
       })
       return { proposal: done({ status: 'accepted' }), sessionId: s.id }

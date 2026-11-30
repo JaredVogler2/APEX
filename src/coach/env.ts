@@ -6,6 +6,7 @@ import type { Consent } from '../ai/consent'
 import type { PlannerState } from '../app/usePlanner'
 import type { PlateauState } from '../app/usePlateau'
 import type { ResilienceState } from '../app/useResilience'
+import type { FuelingState } from '../data/repositories/fueling'
 import type {
   Equipment,
   Experiment,
@@ -14,9 +15,11 @@ import type {
   SessionRecord,
   SetLog,
   Slot,
+  TrainingFocus,
 } from '../data/records'
 import type { Dashboard } from '../domain/analytics/dashboard'
 import type { CatalogExercise } from '../domain/catalog/types'
+import type { FocusDose, TrainingFocusReview } from '../domain/strength/focusReview'
 import type { LocalDate } from '../domain/time/time'
 import type { MassUnit } from '../domain/units/mass'
 
@@ -50,6 +53,12 @@ export interface CoachEnv {
   resilience: ResilienceState
   plateau: PlateauState | null
   planner: PlannerState | null
+  trainingFocus?: {
+    focus: TrainingFocus
+    dose: FocusDose | null
+    review: TrainingFocusReview | null
+  } | null
+  fueling?: Pick<FuelingState, 'summary' | 'review'> | null
   programs: Program[]
   /** N-of-1 experiments (Strength lab); empty when the athlete has none. */
   experiments: Experiment[]

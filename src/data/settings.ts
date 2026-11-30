@@ -4,6 +4,7 @@
  */
 import { z } from 'zod'
 import { BODY_REGIONS } from '../domain/body/muscleBalance'
+import { FuelingGoalSchema } from '../domain/fueling/fueling'
 
 const goalFocusSchema = z
   .object({
@@ -59,6 +60,7 @@ export const SETTINGS = {
   bodyFigure: def('ui.bodyFigure', z.enum(['auto', 'male', 'female']), 'auto'),
   goalFocus: def('training.goalFocus', goalFocusSchema.nullable(), null),
   autoGoalWork: def('training.autoGoalWork', z.boolean(), true),
+  fuelingGoal: def('fueling.goal', FuelingGoalSchema.nullable(), null),
   /** When the athlete accepted the voice-input disclosure (null = not yet; stage 11). */
   voiceConsentAt: def('input.voiceConsentAt', z.number().int().nullable(), null),
   /** Proactive coach suggestions hidden until a time (snoozed or dismissed). */

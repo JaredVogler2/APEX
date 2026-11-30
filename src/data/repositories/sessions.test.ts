@@ -144,8 +144,16 @@ describe('sessions', () => {
     const slotId = bundle.slots[0]!.id
     const { set: work } = await logSet(ctx, benchSet(session.id, slotId, { stickingPoint: 'midrange' }))
     expect(work.braceLoss).toBeUndefined()
-    const marked = await updateSet(ctx, work.id, { braceLoss: true }, work.rev)
-    expect(marked.stickingPoint).toBe('midrange')
+    const marked = await updateSet(ctx, work.id, {
+      braceAssessment: 'lost',
+      phaseAssessment: { phase: 'midrange', outcome: 'limited' },
+    }, work.rev)
+    expect(marked).toMatchObject({
+      braceAssessment: 'lost',
+      braceLoss: true,
+      phaseAssessment: { phase: 'midrange', outcome: 'limited' },
+      stickingPoint: 'midrange',
+    })
     const { set: missed } = await logSet(
       ctx,
       benchSet(session.id, slotId, { completed: false, reps: 0, failedReps: 1, braceLoss: true }),
@@ -157,7 +165,15 @@ describe('sessions', () => {
     const liftObservation = { lift: 'bench', sessionId: session.id, localDate: session.localDate }
     expect(computeDashboard(input).braceObservations).toEqual([liftObservation])
 
-    await updateSet(ctx, marked.id, { braceLoss: false }, marked.rev)
+    const held = await updateSet(ctx, marked.id, {
+      braceAssessment: 'held',
+      phaseAssessment: { phase: 'midrange', outcome: 'controlled' },
+    }, marked.rev)
+    expect(held).toMatchObject({
+      braceAssessment: 'held',
+      braceLoss: false,
+      phaseAssessment: { phase: 'midrange', outcome: 'controlled' },
+    })
     expect(computeDashboard(await readInput()).braceObservations).toEqual([liftObservation])
 
     for (const change of [

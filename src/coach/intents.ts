@@ -37,6 +37,8 @@ export type IntentId =
   | 'goal-status'
   | 'review-session'
   | 'explain-exposure'
+  | 'review-focus'
+  | 'review-fueling'
   | 'ask'
 
 export interface IntentDef<P extends Record<string, unknown> = Record<string, unknown>> {
@@ -67,7 +69,7 @@ export const INTENTS = {
     params: z.object({}),
     label: () => 'Review everything',
     question: () =>
-      'Review all of my training data: strength trends, plateaus, workload balance, tendon load, goals and how well I am following my plan (and recovery, if shared). What is going well, what is most likely limiting my progress, and what are the top three changes ranked by expected impact? Propose changes where they are clearly warranted.',
+      'Review my strength trends, plateaus, workload balance, goals, accepted training focus and related evidence. Include recovery and fueling context when shared. What is going well, what is most likely limiting progress, and what should I do next?',
     tools: [...READ_TOOLS, 'propose_program_change', 'propose_workout', 'propose_intervention'],
     needs: ['training'],
     available: (env) => env.dashboard.totalSessions >= 3,
@@ -82,6 +84,8 @@ export const INTENTS = {
       'Why is today’s planned workout set up this way (exercises, loads, sets), and is there anything I should adjust before I start?',
     tools: [
       'optimize_session',
+      'get_training_focus',
+      'get_workout_energy',
       'get_program',
       'get_strength_trends',
       'get_recovery_profile',
@@ -352,6 +356,30 @@ export const INTENTS = {
     needs: ['training'],
     available: (env) => env.dashboard.totalSessions > 0,
   }),
+  'review-focus': intent({
+    id: 'review-focus',
+    version: 1,
+    tier: 'analyst',
+    params: z.object({}),
+    label: () => 'Review my training focus',
+    question: () =>
+      'What weakness am I working on, which goals does it support, and how much prescribed work did I complete? Explain the recorded review, or the next evidence needed to judge capacity, movement and transfer.',
+    tools: ['get_training_focus', 'get_goal_status', 'detect_plateaus'],
+    needs: ['training'],
+    available: () => true,
+  }),
+  'review-fueling': intent({
+    id: 'review-fueling',
+    version: 1,
+    tier: 'analyst',
+    params: z.object({}),
+    label: () => 'Review my fueling',
+    question: () =>
+      'Explain my saved calorie and protein targets and the local fueling review. Use training and recovery context when shared. Identify the next action supported by the available data.',
+    tools: ['get_fueling_plan', 'get_strength_trends', 'get_training_focus', 'get_recovery_profile'],
+    needs: ['nutrition'],
+    available: () => true,
+  }),
   ask: intent({
     id: 'ask',
     version: 1,
@@ -414,6 +442,7 @@ export type CoachScreen =
   'home' | 'train' | 'plan' | 'session' | 'progress' | 'lift' | 'resilience' | 'review' | 'lab'
 
 export interface ScreenContext {
+  hasFocus?: boolean
   lift?: 'squat' | 'bench' | 'deadlift'
   stalled?: ('squat' | 'bench' | 'deadlift')[]
   sessionId?: string
@@ -464,6 +493,7 @@ export function screenIntents(screen: CoachScreen, c: ScreenContext = {}): Inten
         ]
       case 'progress':
         return [
+          ...(c.hasFocus ? [{ id: 'review-focus' as const, params: {} }] : []),
           ...(c.stalled?.length
             ? [{ id: 'why-plateau' as const, params: { lift: c.stalled[0]! } }]
             : []),

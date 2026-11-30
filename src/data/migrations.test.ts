@@ -1,11 +1,26 @@
 import { describe, expect, it } from 'vitest'
 import Dexie from 'dexie'
-import { ApexDB, CURRENT_SCHEMA_VERSION, SCHEMA_V1, SCHEMA_V2 } from './db'
+import { ApexDB, CURRENT_SCHEMA_VERSION, SCHEMA_V1, SCHEMA_V2, SCHEMA_V7 } from './db'
 import { PROFILE_ID, updateProfile } from './repositories/profile'
 import { addBodyComp, listBodyComps } from './repositories/body'
 import { migrateTables, previewImport } from './exportImport'
 import { canonicalJson, sha256Hex } from './crypto'
 import { testCtx, testDb } from '../test/fixtures'
+import { SETTINGS } from './settings'
+
+const oldFocus = {
+  key: SETTINGS.goalFocus.key,
+  updatedAt: 1_770_000_000_000,
+  value: {
+    title: 'Ignored legacy extra',
+    region: 'abs',
+    exerciseId: 'plank',
+    lifts: ['squat', 'deadlift'],
+    startedOn: '2026-02-04',
+    reviewOn: '2026-03-04',
+    reviewNote: 'Check consistent brace under load.',
+  },
+}
 
 describe('schema migrations', () => {
   it('opens a frozen v1 database at the current version without losing data', async () => {
@@ -107,5 +122,36 @@ describe('schema migrations', () => {
     expect(preview.tables.find((t) => t.table === 'templates')?.incoming).toBe(0)
     expect(migrateTables({}, 1).templates).toEqual([])
     expect(() => migrateTables({}, 99)).toThrow(/newer version/)
+  })
+
+  it('moves browser and backup v7 focuses to the same durable identity', async () => {
+    const name = `apex-migration-v7-${Math.random().toString(36).slice(2)}`
+    const v7 = new Dexie(name)
+    v7.version(7).stores(SCHEMA_V7)
+    await v7.open()
+    await v7.table('settings').add(oldFocus)
+    v7.close()
+
+    const db = new ApexDB('real', name)
+    await db.open()
+    const [focus] = await db.trainingFocuses.toArray()
+    expect(focus).toMatchObject({
+      title: 'Core bracing',
+      status: 'active',
+      region: 'abs',
+      exerciseId: 'plank',
+      startedOn: '2026-02-04',
+      reviewOn: '2026-03-04',
+      lifts: ['squat', 'deadlift'],
+      baseline: [],
+      evidence: [],
+      reviews: [],
+    })
+    expect(await db.settings.get(SETTINGS.goalFocus.key)).toBeUndefined()
+    const migrated = migrateTables({ settings: [oldFocus] }, 7)
+    expect(migrated.trainingFocuses).toEqual([{ ...focus, source: 'import' }])
+    expect(migrated.settings).toEqual([])
+    expect(db.slots.schema.indexes.some((i) => i.name === 'focusId')).toBe(true)
+    db.close()
   })
 })

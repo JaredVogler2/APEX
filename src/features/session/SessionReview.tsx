@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useDb, useProfile } from '../../app/db-context'
+import { useEnergyBodyMass } from '../../app/useEnergyBodyMass'
 import { back, navigate } from '../../app/router'
 import { RepoError } from '../../data/errors'
 import {
@@ -16,6 +17,7 @@ import {
 import { saveTemplate } from '../../data/repositories/templates'
 import type { SetLog } from '../../data/records'
 import { getExercise } from '../../domain/catalog/catalog'
+import { estimateLoggedEnergy, formatEnergyRange } from '../../domain/energy/workout'
 import { comparableKey, loadIncreasesDifficulty } from '../../domain/lifts/comparable'
 import { durationBreakdown, workSummary, type ReviewSet } from '../../domain/session/review'
 import { activeElapsedSec } from '../../domain/session/state'
@@ -80,6 +82,12 @@ export function SessionReview({ id }: { id: string }) {
   const toast = useToast()
   const unit = profile?.unitSystem ?? 'lb'
   const bundle = useLiveQuery(() => sessionBundle(db, id), [db, id])
+  const bodyMass = useEnergyBodyMass(bundle?.session.localDate ?? null, bundle?.session.startedAt)
+  const bodyKg = bodyMass?.kg ?? null
+  const energy = useMemo(
+    () => (bundle ? estimateLoggedEnergy(bundle.session, bundle.sets, bodyKg) : null),
+    [bundle, bodyKg],
+  )
   const exerciseIds = useMemo(
     () => [...new Set((bundle?.sets ?? []).map((s) => s.exerciseId))],
     [bundle],
@@ -146,6 +154,12 @@ export function SessionReview({ id }: { id: string }) {
   const reviewSets = sets.map(toReview)
   const dur = durationBreakdown(session.startedAt, session.endedAt, active, reviewSets)
   const work = workSummary(reviewSets)
+  const energyBySlot = new Map(
+    (energy?.exercises ?? []).flatMap((exercise) =>
+      exercise?.slotId ? [[exercise.slotId, exercise.range] as const] : [],
+    ),
+  )
+  const focusSlots = slots.filter((slot) => slot.focusId)
   const prBySet = new Map<string, PR[]>()
   for (const p of prs) prBySet.set(p.setId, [...(prBySet.get(p.setId) ?? []), p])
 
@@ -187,6 +201,28 @@ export function SessionReview({ id }: { id: string }) {
           tone={prs.length ? 'good' : undefined}
         />
       </Card>
+      {focusSlots.length ? (
+        <Card aria-label="Training focus work" className="mt-3 space-y-2">
+          <h2 className="font-semibold">Training focus work</h2>
+          {focusSlots.map((slot) => {
+            const planned = slot.prescription.filter((set) => set.setType !== 'warmup').length
+            const done = sets.filter((set) =>
+              set.slotId === slot.id &&
+              set.exerciseId === slot.exerciseId &&
+              set.completed &&
+              set.setType !== 'warmup',
+            ).length
+            return (
+              <div key={slot.id} className="flex flex-wrap justify-between gap-x-3 text-sm">
+                <span>{getExercise(slot.exerciseId)?.name ?? slot.exerciseId}</span>
+                <span className="num text-text-2">
+                  {done} of {planned} sets logged{slot.status === 'skipped' ? ' · skipped' : ''}
+                </span>
+              </div>
+            )
+          })}
+        </Card>
+      ) : null}
       {work.effortUnknown > 0 ? (
         <p className="mt-2 px-1 text-[13px] text-text-2">
           {work.effortUnknown} work set{work.effortUnknown === 1 ? '' : 's'} without effort
@@ -218,6 +254,23 @@ export function SessionReview({ id }: { id: string }) {
                 </div>
               )
             })}
+          </Card>
+        </>
+      ) : null}
+
+      {energy && bodyMass && energy.exercises.length ? (
+        <>
+          <SectionTitle>Session energy</SectionTitle>
+          <Card className="space-y-1.5 text-[14px]">
+            <p className="num font-semibold" data-testid="review-energy-estimate">
+              Estimated {formatEnergyRange(energy.range, 10)} active kcal
+              {energy.unestimatedBlocks ? ' for known activities' : ''}
+            </p>
+            <p className="text-text-2">
+              Estimated from completed sets, rests, and setup using {formatMass(bodyMass.kg, unit)}
+              {bodyMass.stale ? ' from an earlier weigh-in' : ' on record at the time'}.
+              Pauses and time outside those intervals are excluded.
+            </p>
           </Card>
         </>
       ) : null}
@@ -259,6 +312,7 @@ export function SessionReview({ id }: { id: string }) {
         {slots.map((sl) => {
           const ex = getExercise(sl.exerciseId)
           const slotSets = sets.filter((s) => s.slotId === sl.id)
+          const exerciseEnergy = energyBySlot.get(sl.id)
           return (
             <Card key={sl.id}>
               <div className="flex items-baseline justify-between gap-2">
@@ -269,6 +323,11 @@ export function SessionReview({ id }: { id: string }) {
                   </Badge>
                 ) : null}
               </div>
+              {exerciseEnergy ? (
+                <p className="num mt-1 text-[13px] text-text-2">
+                  Estimated {formatEnergyRange(exerciseEnergy)} active kcal
+                </p>
+              ) : null}
               {slotSets.length ? (
                 <ul className="mt-2 divide-y divide-[var(--line)]">
                   {slotSets.map((s, i) => (

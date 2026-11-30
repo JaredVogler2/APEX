@@ -1,8 +1,9 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useDb, useProfile, useSetting } from '../../app/db-context'
-import { back, navigate } from '../../app/router'
+import { back, Link, navigate } from '../../app/router'
 import { useCatalog, useEquipment } from '../../app/useCatalog'
+import { useEnergyBodyMass } from '../../app/useEnergyBodyMass'
 import { deleteCustomExercise, listPrefs, setFavorite } from '../../data/repositories/exercises'
 import { SETTINGS } from '../../data/settings'
 import { TISSUE_LABEL } from '../../domain/body/regions'
@@ -21,6 +22,11 @@ import {
   PATTERN_LABEL,
 } from '../../domain/catalog/labels'
 import { SOURCES, isSourceKey } from '../../domain/catalog/sources'
+import {
+  ENERGY_SOURCE_URL,
+  estimateReferenceEnergy,
+  formatEnergyRange,
+} from '../../domain/energy/workout'
 import { LOAD_CONVENTION_LABEL } from '../../domain/lifts/comparable'
 import { formatMass, toKg } from '../../domain/units/mass'
 import { Button, IconButton } from '../../ui/Button'
@@ -41,6 +47,7 @@ export function ExerciseDetail({ id }: { id: string }) {
   const profile = useProfile()
   const [figurePref] = useSetting(SETTINGS.bodyFigure)
   const prefs = useLiveQuery(() => listPrefs(db), [db])
+  const bodyMass = useEnergyBodyMass()
   const toast = useToast()
   const [editing, setEditing] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -99,6 +106,7 @@ export function ExerciseDetail({ id }: { id: string }) {
     figurePref === 'auto' ? (profile?.dotsCategory === 'female' ? 'female' : 'male') : figurePref
   const hasEquipment = (equipment?.length ?? 0) > 0
   const available = equipmentAvailable(e, inventory)
+  const referenceEnergy = estimateReferenceEnergy(e, bodyMass?.kg ?? null)
 
   return (
     <div className="mx-auto max-w-xl px-4 pb-12">
@@ -226,6 +234,41 @@ export function ExerciseDetail({ id }: { id: string }) {
             Loads are tracked per machine: numbers on different machines are never compared.
           </p>
         ) : null}
+      </Card>
+
+      <SectionTitle>Estimated energy</SectionTitle>
+      <Card className="space-y-1.5 text-[14px]">
+        <p className="font-semibold">
+          {referenceEnergy.sets} × {referenceEnergy.amount} {referenceEnergy.timed ? 's' : 'reps'}
+          {referenceEnergy.perSide ? ' per side' : ''} · {referenceEnergy.restSec} s rest
+        </p>
+        {referenceEnergy.range && bodyMass ? (
+          <>
+            <p className="num font-semibold" data-testid="exercise-energy-estimate">
+              Estimated {formatEnergyRange(referenceEnergy.range)} active kcal
+            </p>
+            <p className="text-text-2">
+              Uses {formatMass(bodyMass.kg, unit)}
+              {bodyMass.stale ? ' from your last weigh-in' : ''}. Includes the time for these sets,
+              setup, and rests.
+            </p>
+          </>
+        ) : bodyMass === null ? (
+          <Link
+            to={{ name: 'body' }}
+            className="inline-flex min-h-11 items-center font-semibold text-accent-ink"
+          >
+            Log body weight to estimate calories
+          </Link>
+        ) : null}
+        <a
+          href={ENERGY_SOURCE_URL}
+          className="inline-flex min-h-11 items-center text-sm font-semibold text-accent-ink"
+          target="_blank"
+          rel="noreferrer"
+        >
+          Activity estimate source
+        </a>
       </Card>
 
       <ExerciseHistory exerciseId={e.id} />

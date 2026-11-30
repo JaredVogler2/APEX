@@ -8,7 +8,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { useDb } from '../../app/db-context'
 import { useAiReadiness } from '../../app/useAi'
 import { estimateTokens, priceFor, worstCaseUsd } from '../../ai/budget'
-import { NO_CONSENT, type Consent, type DataCategory } from '../../ai/consent'
+import { DATA_CATEGORIES, NO_CONSENT, type Consent, type DataCategory } from '../../ai/consent'
 import { asAiError, type AiError } from '../../ai/errors'
 import { modelForTier, route } from '../../ai/routing'
 import type { Tier } from '../../ai/types'
@@ -94,6 +94,7 @@ export function stopCoach(): void {
 async function historyOf(
   db: Parameters<typeof listMessages>[0],
   threadId: string,
+  allowed: readonly DataCategory[],
 ): Promise<CoachTurn[]> {
   const msgs = await listMessages(db, threadId)
   const turns: CoachTurn[] = []
@@ -105,7 +106,11 @@ async function historyOf(
       .slice(0, i)
       .reverse()
       .find((x) => x.role === 'athlete')
-    if (a.success && q) turns.push({ question: q.text, answer: a.data, at: m.createdAt })
+    const sharedCategories = DATA_CATEGORIES.filter((c) => m.sharedCategories?.includes(c))
+    if (
+      a.success && q && sharedCategories.every((c) => allowed.includes(c)) &&
+      (m.sharedCategories?.length ?? 0) === sharedCategories.length
+    ) turns.push({ question: q.text, answer: a.data, at: m.createdAt, sharedCategories })
   }
   return turns
 }
@@ -168,6 +173,7 @@ export function useCoachRunner() {
           intent: call,
           answer: r.answer,
           answerSource: source,
+          sharedCategories: r.sharedCategories,
           model: extra.model ?? null,
           costUsd: extra.costUsd ?? null,
           evidence: r.evidence.slice(0, 120),
@@ -185,7 +191,7 @@ export function useCoachRunner() {
         const r = await runCoach({
           call,
           question: opts.question,
-          history: opts.threadId ? await historyOf(db, threadId) : [],
+          history: opts.threadId ? await historyOf(db, threadId, categoriesFor(call, consent)) : [],
           env,
           signal: controller.signal,
           onProgress: (p) => {

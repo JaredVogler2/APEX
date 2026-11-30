@@ -1135,6 +1135,7 @@ function ExerciseHeader({
                     : 'Accessory'}
             </Badge>
             {standardLabel ? <Badge>{standardLabel}</Badge> : null}
+            {slot.focusId ? <Badge tone="accent">Training focus</Badge> : null}
           </div>
           <h1 id="ex-name" className="mt-1.5 text-[26px] font-bold leading-tight">
             {ex.name}

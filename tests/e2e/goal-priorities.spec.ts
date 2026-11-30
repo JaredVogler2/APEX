@@ -191,9 +191,11 @@ test.describe('goal training priorities', () => {
     await expect(page.getByTestId('log-set')).toHaveText('Log hold')
   })
 
-  test('shared brace loss starts a persistent focus without changing the main lifts', async ({
+  test('a shared focus tracks completed work offline and retains the review', async ({
     page,
+    context,
   }) => {
+    test.setTimeout(90_000)
     await onboardSkipping(page)
     await seedSharedBraceLoss(page)
 
@@ -241,9 +243,18 @@ test.describe('goal training priorities', () => {
 
     await page.goto('/progress')
     await expect(priorities.getByRole('button', { name: 'Stop focus' })).toBeVisible()
+    await priorities.getByRole('button', { name: 'Pause focus', exact: true }).click()
+    await expect(priorities.getByText('Focus paused', { exact: true })).toBeVisible()
+    await page.goto('/')
+    const todayFocus = page.getByRole('link', { name: /Focus paused.*Core bracing/ })
+    await expect(todayFocus).toBeVisible()
+    await todayFocus.click()
+    await priorities.getByRole('button', { name: 'Resume focus' }).click()
     await page.reload()
     await expect(priorities.getByRole('button', { name: 'Stop focus' })).toBeVisible()
 
+    await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
+    await context.setOffline(true)
     await priorities.getByRole('link', { name: 'Open training plan' }).click()
     await pickTrainingDay(page)
     const focused = slots.filter({ hasText: /Goal focus for/ })
@@ -251,17 +262,38 @@ test.describe('goal training priorities', () => {
     await expect(focused).toContainText('Plank')
     await expect(mainLifts).toHaveText(originalMainLifts)
 
+    await page.getByTestId('start-plan').click()
+    await page
+      .getByRole('navigation', { name: 'Exercises in this workout' })
+      .getByRole('button', { name: /^Plank\b/ })
+      .click()
+    const hold = page.getByRole('textbox', { name: 'Hold seconds' })
+    await hold.fill('30')
+    await hold.press('Enter')
+    await page.getByTestId('log-set').click()
+    await page.getByRole('button', { name: 'Workout menu' }).click()
+    await page
+      .getByRole('dialog', { name: 'Workout', exact: true })
+      .getByRole('button', { name: /Finish workout/ })
+      .click()
+    await page.getByRole('button', { name: 'Out of time' }).click()
+    await page.getByRole('button', { name: 'Finish and review' }).click()
+    await expect(page).toHaveURL(/\/session\/.+\/review/)
+    await page.getByRole('link', { name: 'Progress', exact: true }).click()
+    await expect(priorities.getByText(/1 of \d+ scheduled focus sets logged/)).toBeVisible()
+    await context.setOffline(false)
+
     await page.clock.setFixedTime(new Date(Date.now() + 29 * DAY))
     await page.goto('/progress')
     await expect(priorities.getByText('Review your focus')).toBeVisible()
-    await expect(priorities.getByText('Need more comparable sets')).toHaveCount(3)
-    await expect(priorities.getByText(/sampled workouts with reported brace loss/)).toHaveCount(0)
-    await seedSharedBraceLoss(page, [-8, -4], false)
+    await expect(priorities.getByText('Need more evidence', { exact: true })).toBeVisible()
+    await expect(priorities.getByRole('button', { name: 'Reassess the baseline' })).toBeVisible()
+    await priorities.getByRole('button', { name: 'Close focus and save review' }).click()
+    await expect(priorities.getByText('Focus history', { exact: true })).toBeVisible()
     await page.reload()
-    await expect(
-      priorities.getByText('2/2 → 0/2 sampled workouts with reported brace loss'),
-    ).toHaveCount(3)
-    await priorities.getByRole('button', { name: 'Finish review' }).click()
-    await expect(priorities.getByText('No clear bottleneck yet')).toBeVisible()
+    await priorities.getByText('Focus history', { exact: true }).click()
+    await priorities.getByText('Core bracing', { exact: true }).click()
+    await expect(priorities.getByText('Closed', { exact: true })).toBeVisible()
+    await expectNoHorizontalOverflow(page)
   })
 })

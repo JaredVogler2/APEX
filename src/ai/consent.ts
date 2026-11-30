@@ -5,7 +5,7 @@
  */
 import { AiError } from './errors'
 
-export const DATA_CATEGORIES = ['training', 'recovery', 'profile', 'notes', 'media'] as const
+export const DATA_CATEGORIES = ['training', 'recovery', 'profile', 'nutrition', 'notes', 'media'] as const
 export type DataCategory = (typeof DATA_CATEGORIES)[number]
 export type Consent = Record<DataCategory, boolean>
 
@@ -13,6 +13,7 @@ export const NO_CONSENT: Consent = {
   training: false,
   recovery: false,
   profile: false,
+  nutrition: false,
   notes: false,
   media: false,
 }
@@ -34,6 +35,11 @@ export const CATEGORY_INFO: Record<
   profile: {
     title: 'Profile basics',
     description: 'Experience, schedule, unit, body weight, height and strength-standard category.',
+    available: true,
+  },
+  nutrition: {
+    title: 'Fueling summary',
+    description: 'Weight goal and trend, daily calorie and protein targets, and whether a review is due.',
     available: true,
   },
   notes: {
