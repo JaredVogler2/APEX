@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from 'react'
 import { ANTHROPIC_API_ORIGIN, checkEndpoint, deploymentAllowlist } from '../../../ai/origins'
 import { DEFAULT_ANTHROPIC_MODEL } from '../../../ai/routing'
-import type { AiConfig } from '../../../ai/store'
+import { AnthropicWorkspaceIdSchema, type AiConfig } from '../../../ai/store'
 import { Button } from '../../../ui/Button'
 import { Icon, type IconName } from '../../../ui/Icon'
 import { Banner, Card, Field, SectionTitle, TextInput } from '../../../ui/primitives'
@@ -216,6 +216,15 @@ function DirectDetails({ config }: { config: AiConfig }) {
         Use a dedicated key in a separate workspace with a low spend limit. Revoke it any time at
         console.anthropic.com → Settings → API keys; it stops working immediately.
       </p>
+      <details className="border-t border-line" open={Boolean(config.anthropicWorkspaceId)}>
+        <summary className="min-h-11 cursor-pointer py-2.5 text-[14px] font-semibold">
+          Workspace settings (optional)
+        </summary>
+        <WorkspaceField
+          key={config.anthropicWorkspaceId}
+          savedWorkspace={config.anthropicWorkspaceId}
+        />
+      </details>
       {config.directAcknowledgedAt ? (
         <Button
           size="sm"
@@ -226,6 +235,55 @@ function DirectDetails({ config }: { config: AiConfig }) {
         </Button>
       ) : null}
     </Card>
+  )
+}
+
+function WorkspaceField({ savedWorkspace }: { savedWorkspace: string | null }) {
+  const save = useAiSave()
+  const id = useId()
+  const [text, setText] = useState(savedWorkspace ?? '')
+  const workspace = text.trim() || null
+  const invalid = workspace !== null && !AnthropicWorkspaceIdSchema.safeParse(workspace).success
+  const canSave = !invalid && workspace !== savedWorkspace
+
+  return (
+    <form
+      className="space-y-2 pb-3"
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (canSave) void save({ anthropicWorkspaceId: workspace, lastTest: null })
+      }}
+    >
+      <Field
+        label="Anthropic workspace ID (optional)"
+        htmlFor={id}
+        hint="For a key created without a workspace, use the ID of the workspace you want to use."
+        error={invalid ? 'Enter a workspace ID that starts with “wrkspc_”.' : undefined}
+      >
+        <TextInput
+          id={id}
+          aria-invalid={invalid || undefined}
+          autoComplete="off"
+          autoCapitalize="none"
+          spellCheck={false}
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+        />
+      </Field>
+      <div className="flex flex-wrap items-center gap-3">
+        <Button type="submit" size="sm" disabled={!canSave}>
+          Save workspace
+        </Button>
+        <a
+          href="https://platform.claude.com/settings/workspaces"
+          rel="noreferrer"
+          target="_blank"
+          className="min-h-11 content-center text-[13px] font-medium text-accent underline"
+        >
+          Find your workspace ID
+        </a>
+      </div>
+    </form>
   )
 }
 
