@@ -39,6 +39,7 @@ import { weekReview, type WeekReview } from '../domain/planner/weekly'
 import { estimate1rm } from '../domain/strength/e1rm'
 import { trainingFocusDose } from '../domain/strength/focusReview'
 import { goalPriorities, weaknessEvidenceIsFresh, type GoalPriority } from '../domain/strength/goalPriorities'
+import { investigateWeaknesses, type WeaknessInvestigation } from '../domain/strength/weaknessInvestigation'
 import { addDays, dayNumber, isoWeekKey, type LocalDate } from '../domain/time/time'
 
 const LB = 0.45359237
@@ -51,6 +52,7 @@ export interface PlannerState {
   goalFocus: TrainingFocus | null
   maintenanceFocus: TrainingFocus | null
   goalCandidates: GoalPriority[]
+  investigation: WeaknessInvestigation
   suggestedGoalWork: GoalPriority | null
   autoGoalWork: boolean
   plan: SessionPlan
@@ -304,6 +306,10 @@ export function plannerState(
     )
     return !closed?.endedOn || weaknessEvidenceIsFresh(priority, closed.endedOn, dash)
   })
+  const investigation = investigateWeaknesses(dash, strengthBenchmarks, [
+    ...(goalFocus ? [goalFocus] : []),
+    ...(closedGoalFocuses ?? []),
+  ])
   const suggestedGoalWork = goalFocus
     ? null
     : (goalCandidates.find((priority) => priority.confidence === 'supported') ?? null)
@@ -318,6 +324,7 @@ export function plannerState(
     set.exerciseId === maintenanceFocus.exerciseId &&
     set.localDate <= dash.asOf && isoWeekKey(set.localDate) === isoWeekKey(dash.asOf),
   )
+  const activeCheck = activeGoalFocus?.investigation?.stage === 'check' ? activeGoalFocus.investigation : null
   const input: PlannerInput = {
     template,
     dayKey,
@@ -349,6 +356,10 @@ export function plannerState(
         setsPerSession: activeGoalFocus.dose.setsPerSession,
         weeklyDoseReached:
           focusSessionsThisWeek(recent, activeGoalFocus, dash.asOf) >= activeGoalFocus.dose.sessionsPerWeek,
+        ...(activeCheck ? { check: {
+          title: activeCheck.title,
+          instructions: activeCheck.instructions,
+        } } : {}),
       },
     } : {}),
     ...(maintenanceFocus
@@ -369,5 +380,5 @@ export function plannerState(
     readiness: opts.readiness,
     recentHeavyLifts,
   }
-  return { program, programs, template, review, goalFocus: goalFocus ?? null, maintenanceFocus, goalCandidates, suggestedGoalWork, autoGoalWork, plan: planSession(input), input }
+  return { program, programs, template, review, goalFocus: goalFocus ?? null, maintenanceFocus, goalCandidates, investigation, suggestedGoalWork, autoGoalWork, plan: planSession(input), input }
 }

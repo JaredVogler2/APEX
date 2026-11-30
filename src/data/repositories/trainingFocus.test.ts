@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest'
+import { reviewInvestigationCheck } from '../../domain/strength/focusReview'
+import { localDateOf } from '../../domain/time/time'
 import { fixedClock, testCtx, testDb } from '../../test/fixtures'
 import { applyImport, buildExport, previewImport } from '../exportImport'
-import { sessionBundle, startSession, substituteSlot } from './sessions'
+import { endSession, logSet, sessionBundle, startSession, substituteSlot } from './sessions'
 import {
   acknowledgeTrainingFocusFollowup,
   adjustTrainingFocus,
+  advanceTrainingFocus,
   getActiveTrainingFocus,
   listTrainingFocuses,
   pauseTrainingFocus,
@@ -151,5 +154,106 @@ describe('training focus persistence', () => {
     expect(different).toMatchObject({ substitutedFrom: replacement.id })
     expect(different.focusId).toBeUndefined()
     expect(await db.slots.where('focusId').equals(focus.id).count()).toBe(2)
+  })
+
+  it('records only fresh measured checks and starts a separate linked training trial', async () => {
+    const db = testDb()
+    const clock = fixedClock()
+    const ctx = testCtx(db, clock)
+    async function hold(durationSec: number, durationMeasured: boolean) {
+      const session = await startSession(ctx, {
+        kind: 'freeform',
+        title: 'Plank check',
+        timeBudgetMin: 15,
+        slots: [],
+      })
+      await logSet(ctx, {
+        opId: `hold-${session.id}`,
+        sessionId: session.id,
+        slotId: null,
+        exerciseId: 'plank',
+        equipmentId: null,
+        setType: 'timed',
+        side: 'both',
+        entered: null,
+        reps: null,
+        durationSec,
+        durationMeasured,
+        rir: null,
+        rpe: null,
+        restAfterSec: null,
+      })
+      await endSession(ctx, session.id, { reason: 'completed' })
+      return session.id
+    }
+    const investigation = {
+      candidateId: 'trunk-bracing',
+      checkId: 'trunk-hold',
+      stage: 'check',
+      title: 'Compare bracing capacity',
+      instructions: 'Use the same setup and record the actual hold.',
+      measurementIds: ['plank-time'],
+      decision: { measurementId: 'plank-time', supportsWhen: 'below', threshold: 30 },
+    } as const
+    const checkDraft: TrainingFocusDraft = {
+      ...draft,
+      investigation: { ...investigation, measurementIds: [...investigation.measurementIds] },
+    }
+    await hold(60, true)
+    clock.advance(3_600_000)
+    const focus = await startTrainingFocus(ctx, checkDraft)
+    clock.advance(oneDay)
+    const first = await hold(21, true)
+    clock.advance(oneDay)
+    await hold(60, false)
+    async function report() {
+      return reviewInvestigationCheck({
+        focus,
+        asOf: localDateOf(clock.now(), clock.timeZone()),
+        sets: await db.sets.toArray(),
+        sessions: await db.sessions.toArray(),
+      })!
+    }
+    const trainingDraft: TrainingFocusDraft = {
+      ...checkDraft,
+      investigation: { ...checkDraft.investigation!, stage: 'training' },
+    }
+    const insufficient = await report()
+    expect(insufficient).toMatchObject({
+      outcome: 'more-data',
+      measurements: [{ evidenceIds: [first] }],
+    })
+    await expect(
+      advanceTrainingFocus(ctx, focus.id, focus.rev, trainingDraft, insufficient),
+    ).rejects.toThrow(/two comparable sessions/i)
+    clock.advance(oneDay)
+    const second = await hold(23, true)
+    const supported = await report()
+    expect(supported).toMatchObject({
+      outcome: 'supports',
+      measurements: [{ followup: 22, followupCount: 2, evidenceIds: [first, second] }],
+    })
+    await expect(
+      advanceTrainingFocus(ctx, focus.id, focus.rev, trainingDraft, {
+        ...supported,
+        outcome: 'mixed',
+      }),
+    ).rejects.toThrow(/evidence changed/i)
+    const advanced = await advanceTrainingFocus(ctx, focus.id, focus.rev, trainingDraft, supported)
+    expect(advanced).toMatchObject({
+      id: focus.id,
+      trialNumber: 2,
+      investigation: { stage: 'training', checkId: 'trunk-hold', candidateId: 'trunk-bracing' },
+      previousTrials: [
+        { trialNumber: 1, investigation: { stage: 'check', checkId: 'trunk-hold' } },
+      ],
+      reviews: [
+        { trialNumber: 1, investigationOutcome: 'supports', measurements: supported.measurements },
+      ],
+    })
+    const restored = testDb()
+    const preview = await previewImport(restored, await buildExport(db, 'fixture'))
+    await applyImport(testCtx(restored), preview, 'replace')
+    expect(await getActiveTrainingFocus(restored)).toEqual(advanced)
   })
 })

@@ -43,11 +43,18 @@ const LINK_LABEL = {
   missing: 'Needs evidence',
 } as const
 
-function EvidencePath({ path }: { path: TrainingFocusPath }) {
-  const [expanded, setExpanded] = useState(false)
+function EvidencePath({
+  path,
+  initiallyExpanded,
+}: {
+  path: TrainingFocusPath
+  initiallyExpanded: boolean
+}) {
+  const [expanded, setExpanded] = useState(initiallyExpanded)
   return (
     <details
       className="mt-3 rounded-xl border border-line bg-surface px-3 text-sm"
+      open={expanded}
       onToggle={(event) => setExpanded(event.currentTarget.open)}
     >
       <summary className="min-h-11 cursor-pointer py-3 font-semibold">
@@ -58,7 +65,7 @@ function EvidencePath({ path }: { path: TrainingFocusPath }) {
           {path.links.map((link, index) => (
             <li key={`${link.from}:${link.to}`} className="border-l-2 border-line pl-3">
               <p className="break-words text-sm font-semibold">
-                {index === 0 ? `${link.from} → ` : ''}
+                {path.links[index - 1]?.to !== link.from ? `${link.from} → ` : ''}
                 {link.to}
               </p>
               <p className="text-xs font-medium text-text-2">{LINK_LABEL[link.rank]}</p>
@@ -91,20 +98,30 @@ type EvidenceMapPriority = Pick<GoalPriority, 'lifts' | 'confidence' | 'paths' |
   }[]
 }
 
-export function GoalEvidenceMap({ priority }: { priority: EvidenceMapPriority }) {
+export function GoalEvidenceMap({
+  priority,
+  expandPaths = false,
+  showConfidence = true,
+}: {
+  priority: EvidenceMapPriority
+  expandPaths?: boolean
+  showConfidence?: boolean
+}) {
   const [picked, setPicked] = useState<LiftGroup | null>(null)
   const selected = picked && priority.lifts.includes(picked) ? picked : priority.lifts[0]
   if (!selected) return null
 
   const signals = priority.signals.filter((signal) => signal.lift === selected)
-  const path = priority.paths.find((item) => item.lift === selected)
+  const paths = priority.paths.filter((item) => item.lift === selected)
   return (
     <div className="rounded-2xl border border-line bg-surface-2/50 p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm font-semibold">Evidence map</p>
-        <Badge tone={priority.confidence === 'supported' ? 'accent' : 'neutral'}>
-          {priority.confidence === 'supported' ? 'Multiple signs' : 'Possible contributor'}
-        </Badge>
+        {showConfidence ? (
+          <Badge tone={priority.confidence === 'supported' ? 'accent' : 'neutral'}>
+            {priority.confidence === 'supported' ? 'Multiple signs' : 'Possible contributor'}
+          </Badge>
+        ) : null}
       </div>
       <div className="relative mt-3 pt-4">
         <div className="absolute left-1/2 top-0 h-2 border-l border-line" aria-hidden />
@@ -174,7 +191,13 @@ export function GoalEvidenceMap({ priority }: { priority: EvidenceMapPriority })
           })}
         </ul>
       </div>
-      {path ? <EvidencePath path={path} /> : null}
+      {paths.map((path, index) => (
+        <EvidencePath
+          key={`${path.lift}:${path.capacity}:${path.phase}:${index}`}
+          path={path}
+          initiallyExpanded={expandPaths && index === 0}
+        />
+      ))}
       {priority.goalLinks.length ? (
         <div className="mt-3 border-t border-line pt-2">
           <p className="text-xs font-semibold text-text-2">Linked goals</p>

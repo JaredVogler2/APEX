@@ -11,16 +11,17 @@ export function TodayFocusCard({ focus, asOf }: { focus: TrainingFocus; asOf: Lo
   const dose = samples ? trainingFocusDose({ ...samples, focus, asOf }) : null
   const paused = focus.status === 'paused'
   const reviewDue = !paused && asOf >= focus.reviewOn
+  const checking = focus.investigation?.stage === 'check'
   const status = maintenance
     ? 'Maintenance check due'
     : paused
-      ? 'Focus paused'
+      ? checking ? 'Check paused' : 'Focus paused'
       : reviewDue
-        ? 'Review your focus'
-        : 'Training focus'
+        ? checking ? 'Review your weakness check' : 'Review your focus'
+        : checking ? 'Weakness check' : 'Training focus'
 
   return (
-    <Link to={{ name: 'progress' }} className="card mt-4 flex min-h-16 items-center gap-3 p-3.5">
+    <Link to={{ name: 'progress', ...(checking ? { investigation: true } : {}) }} className="card mt-4 flex min-h-16 items-center gap-3 p-3.5">
       <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent-ink">
         <Icon name={paused ? 'pause' : reviewDue ? 'clipboardList' : 'target'} size={20} />
       </span>
@@ -34,9 +35,9 @@ export function TodayFocusCard({ focus, asOf }: { focus: TrainingFocus; asOf: Lo
           {maintenance
             ? 'Open your focus history'
             : paused
-              ? 'Open your focus to resume'
+              ? checking ? 'Open your check to resume' : 'Open your focus to resume'
               : reviewDue
-                ? 'Compare your baseline and follow-up'
+                ? checking ? 'See what the logged checks show' : 'Compare your baseline and follow-up'
                 : `Review ${formatLocalDate(focus.reviewOn)}`}
         </span>
       </span>

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { addDays, type LocalDate } from '../time/time'
 import {
   captureFocusBaseline,
+  reviewInvestigationCheck,
   reviewTrainingFocus,
   trainingFocusDose,
   type FocusMetricSpec,
@@ -115,6 +116,40 @@ function fixture() {
   }
   return { focus, sessions, slots, sets, asOf }
 }
+
+it('uses explicit observations under the frozen load and effort for a movement check', () => {
+  const input = fixture()
+  const focus: ReviewableFocus = {
+    ...input.focus,
+    baseline: [{ ...measurements[1]!, fixedLoadKg: 100, rir: 2 }],
+    investigation: {
+      stage: 'check',
+      measurementIds: ['brace'],
+      decision: { measurementId: 'brace', supportsWhen: 'below', threshold: 2 / 3 },
+    },
+  }
+  const sets = input.sets.map((item) =>
+    item.id === 'follow-1:brace-check' || item.id === 'follow-2:brace-check'
+      ? { ...item, braceAssessment: 'lost' as const }
+      : item,
+  )
+  expect(reviewInvestigationCheck({ ...input, focus, sets })).toMatchObject({ outcome: 'mixed' })
+  const unmatched = sets.map((item) =>
+    item.id === 'follow-3:brace-check' ? { ...item, rir: 4 } : item,
+  )
+  expect(reviewInvestigationCheck({ ...input, focus, sets: unmatched })).toMatchObject({
+    outcome: 'supports',
+    measurements: [{ followupCount: 2, evidenceIds: ['follow-1', 'follow-2'] }],
+  })
+  const inferred = unmatched.map((item) =>
+    item.id === 'follow-2:brace-check'
+      ? { ...item, braceAssessment: undefined, braceLoss: true }
+      : item,
+  )
+  expect(reviewInvestigationCheck({ ...input, focus, sets: inferred })).toMatchObject({
+    outcome: 'more-data',
+  })
+})
 
 describe('Training Focus review', () => {
   it('freezes the original baseline and requires distinct improvement on all three checks for closure', () => {

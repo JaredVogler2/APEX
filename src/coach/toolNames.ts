@@ -22,6 +22,7 @@ export const TOOL_NAMES = [
   'get_substitutes',
   'get_experiments',
   'get_training_focus',
+  'get_weakness_investigation',
   'get_workout_energy',
   'get_fueling_plan',
   'propose_program_change',

@@ -12,6 +12,7 @@ import { resolveIntent, type IntentCall } from './intents'
 import { buildIntervention, buildWorkout, ProposalError, ProposalStore } from './proposals'
 import { runTool, toolCategory, TOOL_NAMES, type ToolName } from './tools'
 import { planSession } from '../domain/planner/generate'
+import { composeWeaknessReview, type WeaknessPacket } from './weakness'
 
 type Point = CoachAnswer['points'][number]
 
@@ -65,6 +66,12 @@ export async function localAnswer(call: IntentCall, env: CoachEnv): Promise<Loca
   const p = resolved.params
 
   switch (call.id) {
+    case 'investigate-weakness': {
+      const data = await read('get_weakness_investigation', p)
+      return data
+        ? answer(composeWeaknessReview(data as WeaknessPacket, local, null))
+        : answer({ kind: 'insufficient-data', headline: 'Open Progress to see the latest strength evidence.' })
+    }
     case 'review-focus': {
       const data = await read('get_training_focus')
       if (!data?.active) {

@@ -113,8 +113,14 @@ export function strengthPath(
       dayNumber(dash.asOf) - dayNumber(observation.localDate) < 28 &&
       observation.localDate <= dash.asOf,
   )
-  const limited = phaseEvidence.filter((observation) => observation.outcome === 'limited')
-  const controlled = phaseEvidence.filter((observation) => observation.outcome === 'controlled')
+  const limited = new Set(
+    phaseEvidence.flatMap(({ outcome, sessionId }) => (outcome === 'limited' ? [sessionId] : [])),
+  )
+  const controlled = new Set(
+    phaseEvidence.flatMap(({ outcome, sessionId }) =>
+      outcome === 'controlled' && !limited.has(sessionId) ? [sessionId] : [],
+    ),
+  )
   const observedSessions = [
     ...new Set(phaseEvidence.map((observation) => observation.sessionId)),
   ].slice(0, 100)
@@ -131,7 +137,7 @@ export function strengthPath(
     alternatives.push(
       'Compare unsupported and chest-supported rows against their own baselines to test whether trunk position affects the result.',
     )
-  if (controlled.length > 0)
+  if (controlled.size > 0)
     alternatives.push('Recent phase checks also show control. Compare at the same load and effort.')
 
   return {
@@ -165,7 +171,7 @@ export function strengthPath(
           rank: recorded ? 'observed' : 'missing',
           evidenceIds: observedSessions,
           explanation: recorded
-            ? `Recent phase checks show ${limited.length} limited and ${controlled.length} controlled workouts.`
+            ? `Recent phase checks show ${limited.size} limited and ${controlled.size} controlled workouts.`
             : 'Record this phase at a comparable load to see whether the proposed movement link fits.',
         },
         {

@@ -24,41 +24,97 @@ export function benchmarkEvidence(
   sets: readonly AnalyticsSet[],
   asOf: LocalDate,
 ): BenchmarkEvidence[] {
+  return collectBenchmarks(sets, asOf, 'load').map(({ recentValue, previousValue, ...row }) => ({
+    ...row,
+    recentKg: recentValue,
+    previousKg: previousValue,
+  }))
+}
+
+export interface ComparableAssessment extends Omit<BenchmarkEvidence, 'recentKg' | 'previousKg'> {
+  recentValue: number
+  previousValue: number | null
+  rir?: number
+  /** Duration comparisons are grouped by fixed external load as well as setup. */
+  fixedLoadKg?: number
+}
+
+/** Assessments compare strength at the same logged effort, or duration at the same external load. */
+export function comparableAssessments(sets: readonly AnalyticsSet[], asOf: LocalDate) {
+  return {
+    load: collectBenchmarks(sets, asOf, 'effort-matched'),
+    duration: collectBenchmarks(sets, asOf, 'duration'),
+  }
+}
+
+type PendingBenchmark = Omit<ComparableAssessment, 'recentValue'> & { recentValue: number | null }
+
+function collectBenchmarks(
+  sets: readonly AnalyticsSet[],
+  asOf: LocalDate,
+  mode: 'load' | 'effort-matched' | 'duration',
+): ComparableAssessment[] {
   const end = dayNumber(asOf)
-  const loads = new Map<string, Omit<BenchmarkEvidence, 'recentKg'> & { recentKg: number | null }>()
+  const loads = new Map<string, PendingBenchmark>()
   for (const set of sets) {
     const age = end - dayNumber(set.localDate)
-    if (age < 0 || age >= 84 || !isWorkSet(set) || set.setType === 'drop') continue
+    if (age < 0 || age >= 84 || set.setType === 'drop') continue
     const exercise = getExercise(set.exerciseId)
     if (!exercise || exercise.loadConvention === 'bodyweight-plus') continue
     if (parseComparableKey(set.key).equipmentId === 'unspecified') continue
-    const id = JSON.stringify([set.key, set.side, set.reps])
-    const entry = loads.get(id) ?? {
+    const effort = set.rir ?? (set.rpe === null ? null : 10 - set.rpe)
+    if (
+      mode === 'effort-matched' &&
+      (effort == null || !Number.isFinite(effort) || effort < 0 || effort > 3)
+    )
+      continue
+    if (mode === 'duration') {
+      if (
+        !set.completed ||
+        set.setType !== 'timed' ||
+        set.durationMeasured !== true ||
+        !(set.durationSec && set.durationSec > 0)
+      )
+        continue
+      if (set.loadMeaningful && !(set.loadKg && set.loadKg > 0)) continue
+      if (exercise.loadConvention === 'band' || exercise.loadConvention === 'assistance') continue
+    } else if (!isWorkSet(set)) continue
+    const timed = mode === 'duration'
+    const reps = timed ? 0 : set.reps!
+    const fixedLoadKg = timed ? (set.loadKg ?? 0) : undefined
+    const id = timed
+      ? JSON.stringify(['duration', set.key, set.side, fixedLoadKg])
+      : JSON.stringify([set.key, set.side, reps])
+    const group = mode === 'effort-matched' ? JSON.stringify([id, effort]) : id
+    const value = timed ? set.durationSec! : set.loadKg!
+    const entry = loads.get(group) ?? {
       id,
       key: set.key,
       exerciseId: set.exerciseId,
       side: set.side,
-      reps: set.reps!,
-      recentKg: null,
-      previousKg: null,
+      reps,
+      recentValue: null,
+      previousValue: null,
+      ...(mode === 'effort-matched' ? { rir: effort! } : {}),
+      ...(fixedLoadKg !== undefined ? { fixedLoadKg } : {}),
     }
-    const period = age < 28 ? 'recentKg' : 'previousKg'
-    if (period === 'recentKg') {
+    const period = age < 28 ? 'recentValue' : 'previousValue'
+    if (period === 'recentValue') {
       const sessions = (entry.recentSessions ??= [])
       if (!sessions.some(({ sessionId }) => sessionId === set.sessionId))
         sessions.push({ sessionId: set.sessionId, localDate: set.localDate })
     }
-    const source = period === 'recentKg' ? 'recentSource' : 'previousSource'
+    const source = period === 'recentValue' ? 'recentSource' : 'previousSource'
     if (
-      set.loadKg! > (entry[period] ?? 0) ||
-      (set.loadKg === entry[period] && set.id.localeCompare(entry[source]?.setId ?? set.id) < 0)
+      value > (entry[period] ?? 0) ||
+      (value === entry[period] && set.id.localeCompare(entry[source]?.setId ?? set.id) < 0)
     ) {
-      entry[period] = set.loadKg
+      entry[period] = value
       entry[source] = { setId: set.id, sessionId: set.sessionId }
     }
-    loads.set(id, entry)
+    loads.set(group, entry)
   }
-  return [...loads.values()].filter((e): e is BenchmarkEvidence => e.recentKg !== null)
+  return [...loads.values()].filter((e): e is ComparableAssessment => e.recentValue !== null)
 }
 
 export function compareBenchmark(evidence: BenchmarkEvidence, targets: Record<string, number>) {

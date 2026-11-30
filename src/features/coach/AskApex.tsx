@@ -1,6 +1,6 @@
 import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react'
 import type { IntentCall } from '../../coach/intents'
-import { IconButton } from '../../ui/Button'
+import { Button, IconButton } from '../../ui/Button'
 import { Icon } from '../../ui/Icon'
 
 const loadPanel = () => import('./AskApexPanel')
@@ -14,13 +14,15 @@ const preload = () => void loadPanel()
 export function AskApex({
   intents,
   variant = 'chip',
+  label = 'Ask APEX',
   autoStart = null,
   open: controlledOpen,
   onOpenChange,
   className,
 }: {
   intents: IntentCall[]
-  variant?: 'chip' | 'icon'
+  variant?: 'chip' | 'icon' | 'primary'
+  label?: string
   /** Run this action as soon as the panel opens (the opening tap was the explicit request). */
   autoStart?: IntentCall | null
   open?: boolean
@@ -56,11 +58,21 @@ export function AskApex({
         {variant === 'icon' ? (
           <IconButton
             icon="sparkles"
-            label="Ask APEX"
+            label={label}
             onClick={() => setOpen(true)}
             className={className}
             {...warm}
           />
+        ) : variant === 'primary' ? (
+          <Button
+            variant="primary"
+            icon="sparkles"
+            className={className}
+            onClick={() => setOpen(true)}
+            {...warm}
+          >
+            {label}
+          </Button>
         ) : (
           <button
             type="button"
@@ -68,7 +80,7 @@ export function AskApex({
             {...warm}
             className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border border-info/40 bg-info-soft px-4 text-[15px] font-semibold whitespace-nowrap text-info hover:brightness-105 active:scale-[0.98] ${className ?? ''}`}
           >
-            <Icon name="sparkles" size={18} /> Ask APEX
+            <Icon name="sparkles" size={18} className="shrink-0" /> {label}
           </button>
         )}
       </span>

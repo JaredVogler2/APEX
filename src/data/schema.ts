@@ -767,6 +767,8 @@ const FocusMetricSchema = z.object({
   lift: LiftGroupSchema.optional(),
   reps: z.number().int().min(1).max(200).optional(),
   side: SideSchema.optional(),
+  fixedLoadKg: MassKgSchema.optional(),
+  rir: z.number().min(0).max(10).optional(),
   phase: stickingPointSchema.or(z.literal('general')).optional(),
   e1rmMethod: z.enum(['epley', 'brzycki', 'mean']).optional(),
   maxReps: z.number().int().min(2).max(12).optional(),
@@ -782,6 +784,31 @@ const FocusMetricSchema = z.object({
   })).max(60).optional(),
 })
 export type TrainingFocusMetric = z.infer<typeof FocusMetricSchema>
+
+const focusInvestigationRule = {
+  measurementId: z.string().min(1).max(320),
+  supportsWhen: z.enum(['below', 'at-least']),
+  threshold: z.number().min(0).max(10_000),
+}
+const FocusInvestigationSchema = z.object({
+  candidateId: z.string().min(1).max(320),
+  checkId: z.string().min(1).max(320),
+  stage: z.enum(['check', 'training']),
+  title: ShortText.min(1),
+  instructions: LongText.min(1),
+  measurementIds: z.array(z.string().min(1).max(320)).min(1).max(30),
+  decision: z.object({
+    ...focusInvestigationRule,
+    comparison: z.object(focusInvestigationRule).optional(),
+  }).optional(),
+  training: z.object({
+    exerciseId: IdSchema,
+    objective: LongText.min(1),
+    measurements: z.array(FocusMetricSchema).min(1).max(30),
+  }).optional(),
+  startedAt: EpochSchema.optional(),
+})
+export type TrainingFocusInvestigation = z.infer<typeof FocusInvestigationSchema>
 
 const FocusMeasurementSchema = z.object({
   id: z.string().min(1).max(320),
@@ -812,6 +839,7 @@ const FocusReviewSchema = z.object({
   }).optional(),
   nextReviewOn: LocalDateSchema.optional(),
   followupCheckedOn: LocalDateSchema.optional(),
+  investigationOutcome: z.enum(['supports', 'weakens', 'mixed', 'recorded']).optional(),
 })
 export type TrainingFocusReview = z.infer<typeof FocusReviewSchema>
 
@@ -827,6 +855,7 @@ const focusTrialFields = {
   evidence: z.array(FocusEvidenceSchema).max(30),
   paths: z.array(FocusPathSchema).max(18),
   baseline: z.array(FocusMetricSchema).max(30),
+  investigation: FocusInvestigationSchema.optional(),
   dose: z.object({
     setsPerSession: z.number().int().min(1).max(4),
     sessionsPerWeek: z.number().int().min(1).max(7),

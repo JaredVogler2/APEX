@@ -23,6 +23,8 @@ import { dayNumber, formatLocalDate, type LocalDate } from '../domain/time/time'
 import { formatMass } from '../domain/units/mass'
 import type { CoachEnv } from './env'
 import type { EvidenceRecord } from './evidence'
+import { weaknessScope } from './intents'
+import { weaknessEvidence } from './weakness'
 import {
   buildIntervention,
   buildProgramChange,
@@ -779,6 +781,14 @@ export const TOOLS = {
         ],
       }
     },
+  }),
+
+  get_weakness_investigation: def({
+    name: 'get_weakness_investigation',
+    description: 'Reads the locally ranked strength bottlenecks, downstream lift and goal paths, comparable evidence, alternatives and next assessment. These are hypotheses, with evidence and missing measurements marked on each link.',
+    category: 'training',
+    input: weaknessScope,
+    run: weaknessEvidence,
   }),
 
   get_training_focus: def({

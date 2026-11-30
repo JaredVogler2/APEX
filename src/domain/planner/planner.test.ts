@@ -211,6 +211,17 @@ describe('planner — accepted goal focus', () => {
       expect(target.notes.join(' ')).toMatch(/Goal focus deferred/)
     }
   })
+
+  it('keeps phase and setup checks inside regular training without changing main work', () => {
+    const input = base({ budgetMin: 75 })
+    const original = planSession(input)
+    const planned = planSession({ ...input, goalFocus: {
+      region: 'abs', exerciseId: 'bench-press', focusId: 'brace-check', focusTrial: 1,
+      check: { title: 'Bench setup check', instructions: 'Record brace on a comparable work set.' },
+    } })
+    expect(planned.slots).toEqual(original.slots)
+    expect(planned.notes).toContain('Bench setup check is logged during your usual training. Record brace on a comparable work set.')
+  })
 })
 
 describe('planner — suggested goal work', () => {

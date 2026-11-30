@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useProfile } from '../../app/db-context'
 import { navigate } from '../../app/router'
 import { useDashboard } from '../../app/useDashboard'
@@ -216,15 +216,14 @@ export default function AskApexPanel({
 
   const ask = (call: IntentCall, opts: StartOpts = {}) =>
     flow.start(call, { ...opts, stay: true, onThread: setThreadId })
+  const startAutomatically = useEffectEvent((call: IntentCall) => ask(call))
 
   useEffect(() => {
-    if (autoStart && !autoRan.current) {
+    if (autoStart && flow.loaded && !autoRan.current) {
       autoRan.current = true
-      ask(autoStart)
+      startAutomatically(autoStart)
     }
-    // Once, when the panel opens with an action; `ask` is recreated each render by design.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [autoStart, flow.loaded])
 
   const close = () => {
     if (run && run.threadId === threadId)
@@ -237,6 +236,12 @@ export default function AskApexPanel({
       <Sheet open onClose={close} title="Ask APEX" size="tall" side>
         <div className="space-y-4" data-testid="ask-sheet">
           <AiLine onLeave={close} />
+          {autoStart?.id === 'investigate-weakness' && flow.aiReady && !flow.sharesTraining ? (
+            <p className="text-sm text-text-2">
+              This review uses your device. Enable Training summaries in AI Settings to let your
+              AI coach review the logged evidence.
+            </p>
+          ) : null}
           {threadId ? (
             <>
               <Conversation threadId={threadId} start={ask} aiReady={flow.aiReady} />
@@ -263,6 +268,8 @@ export default function AskApexPanel({
                 </Button>
               </div>
             </>
+          ) : autoStart && !flow.loaded ? (
+            <Skeleton className="h-16" />
           ) : (
             <IntentList intents={intents} onPick={(c) => ask(c)} />
           )}

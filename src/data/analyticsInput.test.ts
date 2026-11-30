@@ -49,4 +49,21 @@ describe('dashboard over demo history', () => {
     expect(a.goals.find((g) => g.kind === 'lift')!.lines[0]!.best).not.toBeNull()
     expect(b.goals.find((g) => g.kind === 'lift')!.lines[0]!.best).toBeNull()
   }, 60_000)
+
+  it('isolates cached evidence between databases with the same revision', async () => {
+    const first = testDb('demo')
+    const second = testDb('demo')
+    await seedDemo(first, NOW)
+    await seedDemo(second, NOW)
+    const a = await loadDashboardInput(first, NOW, 'UTC')
+    const b = await loadDashboardInput(second, NOW, 'UTC')
+    expect(revisionOf(a)).toBe(revisionOf(b))
+    const firstResult = await computeDashboardAsync(a)
+    const secondResult = await computeDashboardAsync(b)
+    const firstEvidence = firstResult.braceObservations[0]!.sessionId
+    const secondEvidence = secondResult.braceObservations[0]!.sessionId
+    expect(firstEvidence).not.toBe(secondEvidence)
+    expect(await second.sessions.get(secondEvidence)).toBeDefined()
+    expect(await second.sessions.get(firstEvidence)).toBeUndefined()
+  }, 60_000)
 })

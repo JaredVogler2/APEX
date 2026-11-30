@@ -13,16 +13,16 @@ const CORS = {
 }
 
 const sse = (event: string, data: unknown) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`
-const start = (stop: null = null) =>
+const start = (model = 'claude-opus-5-5') =>
   sse('message_start', {
     type: 'message_start',
     message: {
       id: 'msg_e2e',
       type: 'message',
       role: 'assistant',
-      model: 'claude-opus-5-5',
+      model,
       content: [],
-      stop_reason: stop,
+      stop_reason: null,
       stop_sequence: null,
       usage: { input_tokens: 900, output_tokens: 1 },
     },
@@ -52,9 +52,9 @@ function toolUse(name: string, input: unknown): string {
   )
 }
 
-function textAnswer(json: unknown): string {
+function textAnswer(json: unknown, model?: string): string {
   return (
-    start() +
+    start(model) +
     sse('content_block_start', {
       type: 'content_block_start',
       index: 0,
@@ -148,6 +148,42 @@ async function openCoach(page: Page) {
 }
 
 test.describe('coach', () => {
+  test('starts a strength investigation from Progress and grounds one AI review in the two goals', async ({
+    page,
+    context,
+  }) => {
+    const seen: Record<string, unknown>[] = []
+    await context.route(`${API}/**`, async (route) => {
+      if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS })
+      const body = JSON.parse(route.request().postData() ?? '{}') as Record<string, unknown>
+      seen.push(body)
+      await route.fulfill({
+        status: 200,
+        headers: { ...CORS, 'content-type': 'text/event-stream' },
+        body: textAnswer({ pathRefs: [], alternativeRef: null, comparison: null, checkRef: null }, 'claude-sonnet-5-5'),
+      })
+    })
+    await loadDemo(page)
+    await connectDirect(page, true)
+    await page.getByRole('link', { name: 'Progress', exact: true }).click()
+    const investigation = page.getByRole('region', { name: 'Investigate weak links' })
+    await investigation.getByRole('button', { name: 'Ask APEX to investigate' }).click()
+    const consent = page.getByRole('dialog', { name: 'Before APEX asks the AI' })
+    await expect(consent.getByTestId('ask-categories')).toContainText('Training summaries')
+    expect(seen).toHaveLength(0)
+    await consent.getByRole('button', { name: 'Ask', exact: true }).click()
+
+    const answer = page.getByTestId('coach-answer')
+    await expect(answer.getByTestId('answer-source')).toContainText('AI-generated · claude-sonnet-5-5')
+    await expect(answer).toContainText('1,000 lb total')
+    await expect(answer).toContainText('315 lb bench')
+    expect(seen).toHaveLength(1)
+    expect(seen[0]?.model).toBe('claude-sonnet-5-5')
+    expect(JSON.stringify(seen[0]?.messages)).toContain('Strength goal investigation')
+    expect(JSON.stringify(seen[0]?.messages)).toContain('1,000 lb total')
+    expect(JSON.stringify(seen[0]?.messages)).toContain('315 lb bench')
+  })
+
   test('without AI: on-device answers with evidence; an accepted proposal applies once, a declined one changes nothing', async ({
     page,
   }) => {

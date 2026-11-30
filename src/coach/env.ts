@@ -19,7 +19,7 @@ import type {
 } from '../data/records'
 import type { Dashboard } from '../domain/analytics/dashboard'
 import type { CatalogExercise } from '../domain/catalog/types'
-import type { FocusDose, TrainingFocusReview } from '../domain/strength/focusReview'
+import type { FocusDose, InvestigationCheckReview, TrainingFocusReview } from '../domain/strength/focusReview'
 import type { LocalDate } from '../domain/time/time'
 import type { MassUnit } from '../domain/units/mass'
 
@@ -53,10 +53,13 @@ export interface CoachEnv {
   resilience: ResilienceState
   plateau: PlateauState | null
   planner: PlannerState | null
+  strengthBenchmarks?: Record<string, number>
+  weaknessHistory?: TrainingFocus[]
   trainingFocus?: {
     focus: TrainingFocus
     dose: FocusDose | null
     review: TrainingFocusReview | null
+    checkReview?: InvestigationCheckReview | null
   } | null
   fueling?: Pick<FuelingState, 'summary' | 'review'> | null
   programs: Program[]

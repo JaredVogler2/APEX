@@ -2,11 +2,15 @@ import { useMemo, useState } from 'react'
 import { Link } from '../../app/router'
 import { useFocusSamples } from '../../app/useTrainingFocus'
 import type { TrainingFocus, TrainingFocusMeasurement } from '../../data/records'
+import { getExercise } from '../../domain/catalog/catalog'
 import {
   MIN_FOCUS_SESSIONS,
+  reviewInvestigationCheck,
   reviewTrainingFocus,
   trainingFocusDose,
+  type InvestigationCheckReview,
 } from '../../domain/strength/focusReview'
+import type { WeaknessCheck } from '../../domain/strength/weaknessInvestigation'
 import { formatLocalDate, type LocalDate } from '../../domain/time/time'
 import { fromKg, type MassUnit } from '../../domain/units/mass'
 import { Button } from '../../ui/Button'
@@ -60,6 +64,15 @@ const REVIEW_ACTION: Record<string, string> = {
   adjust: 'Adjusted',
 }
 
+const CHECK_OUTCOME: Record<InvestigationCheckReview['outcome'], string> = {
+  'more-data': 'Collecting evidence',
+  restricted: 'Check restricted',
+  supports: 'Check supports the hypothesis',
+  weakens: 'Check weakens the hypothesis',
+  mixed: 'Mixed results',
+  recorded: 'Baseline collected',
+}
+
 function formatValue(
   value: number,
   tracking: TrainingFocusMeasurement['tracking'],
@@ -92,7 +105,9 @@ function FocusMeasurements({
           <dd className="num">
             {row.baseline !== null && row.followup !== null
               ? `${formatValue(row.baseline, row.tracking, unit)} → ${formatValue(row.followup, row.tracking, unit)}`
-              : MEASUREMENT_STATUS[row.verdict]}
+              : row.followup !== null
+                ? formatValue(row.followup, row.tracking, unit)
+                : MEASUREMENT_STATUS[row.verdict]}
           </dd>
           <dd className="text-xs text-text-2">
             {row.baselineCount} before · {row.followupCount} during
@@ -253,6 +268,163 @@ export function FocusTracking({
   )
 }
 
+export function InvestigationCheckTracking({
+  focus,
+  asOf,
+  unit,
+  saving,
+  nextCheck,
+  onAdvance,
+  onNextCheck,
+  onRecord,
+}: {
+  focus: TrainingFocus
+  asOf: LocalDate
+  unit: MassUnit
+  saving: boolean
+  nextCheck?: WeaknessCheck
+  onAdvance?: (report: InvestigationCheckReview) => void
+  onNextCheck?: (report: InvestigationCheckReview) => void
+  onRecord: (report: InvestigationCheckReview) => void
+}) {
+  const samples = useFocusSamples(focus, asOf, true)
+  const report = useMemo(
+    () => (samples ? reviewInvestigationCheck({ ...samples, focus, asOf }) : null),
+    [samples, focus, asOf],
+  )
+  const protocol = focus.investigation
+  if (protocol?.stage !== 'check') return null
+  const active = focus.status === 'active'
+  const train = protocol.training && getExercise(protocol.training.exerciseId)
+  const ready =
+    active && report && report.outcome !== 'restricted' && report.outcome !== 'more-data'
+  const rules = protocol.decision
+    ? [protocol.decision, protocol.decision.comparison].flatMap((rule) => {
+        const metric = rule && focus.baseline.find(({ id }) => id === rule.measurementId)
+        return rule && metric
+          ? [
+              {
+                id: metric.id,
+                label: metric.label,
+                condition: rule.supportsWhen === 'below' ? 'Below' : 'At least',
+                value: formatValue(rule.threshold, metric.tracking, unit),
+              },
+            ]
+          : []
+      })
+    : []
+
+  return (
+    <div className="space-y-3 text-sm text-text-2">
+      <div className="space-y-1 rounded-xl bg-surface-2 p-3">
+        <p className="font-semibold text-text">{protocol.title}</p>
+        <p>{protocol.instructions}</p>
+        {focus.baseline.some((metric) => metric.tracking === 'duration') ? (
+          <p>Use the hold timer in APEX and save the measured time.</p>
+        ) : null}
+      </div>
+      <details className="rounded-xl border border-line px-3">
+        <summary className="min-h-11 cursor-pointer py-3 font-semibold text-text">
+          How APEX will evaluate the check
+        </summary>
+        <p className="pb-2">
+          {rules.length
+            ? 'Compare work sets on two different days. The result supports this link when each condition holds.'
+            : 'Compare work sets on two different days to establish a baseline for the next check.'}
+        </p>
+        {rules.length ? (
+          <dl className="space-y-1.5 pb-3">
+            {rules.map(({ id, label, condition, value }) => (
+              <div key={id}>
+                <dt className="font-medium text-text">{label}</dt>
+                <dd>
+                  {condition} {value}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        ) : null}
+      </details>
+      {active ? (
+        <div className="space-y-1">
+          <p>
+            Record these observations in your normal workouts. Check-in{' '}
+            {formatLocalDate(focus.reviewOn)}.
+          </p>
+          <Link
+            to={{ name: 'train' }}
+            className="inline-flex min-h-11 items-center gap-1 font-semibold text-accent-ink"
+          >
+            Open Train
+            <Icon name="chevronRight" size={15} />
+          </Link>
+        </div>
+      ) : (
+        <p>Resume the check to continue tracking comparable sessions.</p>
+      )}
+      {report ? (
+        <div className="space-y-2">
+          <div className="space-y-1" aria-live="polite">
+            <Badge
+              tone={
+                report.outcome === 'supports'
+                  ? 'good'
+                  : report.outcome === 'restricted'
+                    ? 'warn'
+                    : 'neutral'
+              }
+            >
+              {CHECK_OUTCOME[report.outcome]}
+            </Badge>
+            <p>{report.summary}</p>
+          </div>
+          <FocusMeasurements rows={report.measurements} unit={unit} />
+          {ready ? (
+            <div className="space-y-2">
+              {report.outcome === 'supports' && train && onAdvance ? (
+                <>
+                  <p>
+                    Train {train.name.toLowerCase()} as a four-week focus, then compare the
+                    supporting movement and the linked lifts to today’s baseline.
+                  </p>
+                  <Button
+                    block
+                    variant="primary"
+                    loading={saving}
+                    onClick={() => onAdvance(report)}
+                  >
+                    Start targeted 4-week focus
+                  </Button>
+                </>
+              ) : null}
+              {nextCheck && onNextCheck && report.outcome !== 'weakens' ? (
+                <>
+                  <p>
+                    <strong className="text-text">Follow-up check</strong> · {nextCheck.title}
+                  </p>
+                  <Button
+                    block
+                    variant="secondary"
+                    loading={saving}
+                    onClick={() => onNextCheck(report)}
+                  >
+                    Start next check
+                  </Button>
+                </>
+              ) : null}
+              <Button block variant="ghost" disabled={saving} onClick={() => onRecord(report)}>
+                Save check and reassess
+              </Button>
+            </div>
+          ) : null}
+        </div>
+      ) : (
+        <Skeleton className="h-14" />
+      )}
+    </div>
+  )
+}
+
 export function TrainingFocusHistory({
   focuses,
   unit,
@@ -289,40 +461,50 @@ export function TrainingFocusHistory({
                       {focus.reviews
                         .slice()
                         .reverse()
-                        .map((review, index) => (
-                          <li
-                            key={`${review.reviewedOn}:${review.action}:${index}`}
-                            className="space-y-1.5 rounded-lg bg-surface-2/70 p-2.5"
-                          >
-                            <p className="font-semibold text-text">
-                              {REVIEW_ACTION[review.action] ?? 'Review saved'}
-                            </p>
-                            <p className="text-xs">{formatLocalDate(review.reviewedOn)}</p>
-                            <p>{review.summary}</p>
-                            {review.cautions?.length ? (
-                              <ul className="list-disc space-y-1 pl-4 text-xs">
-                                {review.cautions.map((caution) => (
-                                  <li key={caution}>{caution}</li>
-                                ))}
-                              </ul>
-                            ) : null}
-                            {review.nextReviewOn ? (
-                              <p className="text-xs">
-                                Follow-up {formatLocalDate(review.nextReviewOn)}
-                                {review.followupCheckedOn
-                                  ? ` · checked ${formatLocalDate(review.followupCheckedOn)}`
-                                  : ''}
+                        .map((review, index) => {
+                          const protocol = [focus, ...focus.previousTrials].find(
+                            (trial) => trial.trialNumber === review.trialNumber,
+                          )?.investigation
+                          return (
+                            <li
+                              key={`${review.reviewedOn}:${review.action}:${index}`}
+                              className="space-y-1.5 rounded-lg bg-surface-2/70 p-2.5"
+                            >
+                              <p className="font-semibold text-text">
+                                {review.investigationOutcome
+                                  ? CHECK_OUTCOME[review.investigationOutcome]
+                                  : (REVIEW_ACTION[review.action] ?? 'Review saved')}
                               </p>
-                            ) : null}
-                            {review.dose ? (
-                              <p className="text-xs">
-                                {review.dose.completedSets} of {review.dose.plannedSets} scheduled
-                                sets logged · {review.dose.completedSessions} sessions
-                              </p>
-                            ) : null}
-                            <FocusMeasurements rows={review.measurements ?? []} unit={unit} />
-                          </li>
-                        ))}
+                              {review.investigationOutcome && protocol ? (
+                                <p className="font-medium text-text-2">{protocol.title}</p>
+                              ) : null}
+                              <p className="text-xs">{formatLocalDate(review.reviewedOn)}</p>
+                              <p>{review.summary}</p>
+                              {review.cautions?.length ? (
+                                <ul className="list-disc space-y-1 pl-4 text-xs">
+                                  {review.cautions.map((caution) => (
+                                    <li key={caution}>{caution}</li>
+                                  ))}
+                                </ul>
+                              ) : null}
+                              {review.nextReviewOn ? (
+                                <p className="text-xs">
+                                  Follow-up {formatLocalDate(review.nextReviewOn)}
+                                  {review.followupCheckedOn
+                                    ? ` · checked ${formatLocalDate(review.followupCheckedOn)}`
+                                    : ''}
+                                </p>
+                              ) : null}
+                              {review.dose ? (
+                                <p className="text-xs">
+                                  {review.dose.completedSets} of {review.dose.plannedSets} scheduled
+                                  sets logged · {review.dose.completedSessions} sessions
+                                </p>
+                              ) : null}
+                              <FocusMeasurements rows={review.measurements ?? []} unit={unit} />
+                            </li>
+                          )
+                        })}
                     </ul>
                   ) : (
                     <p>Closed before a review.</p>
