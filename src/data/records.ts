@@ -38,6 +38,7 @@ export type {
   TrainingFocus,
   TrainingFocusPath,
   TrainingFocusMetric,
+  TrainingFocusInvestigation,
   TrainingFocusMeasurement,
   TrainingFocusReview,
 } from './schema'

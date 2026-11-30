@@ -28,7 +28,11 @@ import {
   type GoalStatus,
   type LiftGroup,
 } from '../strength/goals'
-import { benchmarkEvidence, type BenchmarkEvidence } from '../strength/benchmarks'
+import {
+  benchmarkEvidence,
+  comparableAssessments,
+  type BenchmarkEvidence,
+} from '../strength/benchmarks'
 import type { E1rmMethod } from '../strength/e1rm'
 import type { FocusPhase } from '../strength/focusReview'
 
@@ -50,6 +54,7 @@ export interface RawSet {
   loadConvention: CatalogExercise['loadConvention']
   side: AnalyticsSet['side']
   durationSec: number | null
+  durationMeasured?: boolean
   deletedAt: number | null
   /** Where a hard rep slowed or failed, if the athlete noted it (stage 03 set details). */
   stickingPoint?: string | null
@@ -108,6 +113,10 @@ export interface PhaseObservation extends BraceObservation {
   key: string
   phase: FocusPhase
   outcome: 'controlled' | 'limited'
+  loadKg?: number | null
+  reps?: number | null
+  rir?: number | null
+  side?: RawSet['side']
 }
 
 export interface Dashboard {
@@ -118,6 +127,7 @@ export interface Dashboard {
   dots: number | null
   weeks: WeekMetrics[]
   benchmarks: BenchmarkEvidence[]
+  assessments?: ReturnType<typeof comparableAssessments>
   streakWeeks: number
   sessionsThisWeek: number
   totalSessions: number
@@ -129,7 +139,7 @@ export interface Dashboard {
   sticking: Record<LiftGroup, Record<string, number>>
   /** Athlete-reported brace loss over the last 84 days, counted once per lift per completed workout. */
   braceObservations: BraceObservation[]
-  /** Explicit technique observations, deduplicated by setup, phase and workout. */
+  /** Explicit technique observations, deduplicated by setup, phase, load, effort and workout. */
   phaseObservations?: PhaseObservation[]
 }
 
@@ -159,6 +169,7 @@ export function toAnalyticsSet(s: RawSet): AnalyticsSet | null {
     loadMeaningful: loadIncreasesDifficulty(s.loadConvention),
     side: s.side,
     durationSec: s.durationSec,
+    durationMeasured: s.durationMeasured,
   }
 }
 
@@ -342,6 +353,7 @@ export function computeDashboard(input: DashboardInput): Dashboard {
     .filter((s) => s.status === 'completed')
     .sort((a, b) => a.startedAt - b.startedAt)
   const doneIds = new Set(done.map((s) => s.id))
+  const finishedSets = sets.filter((s) => doneIds.has(s.sessionId))
   const thisWeekStart = addDays(asOf, -((((dayNumber(asOf) + 3) % 7) + 7) % 7))
   const durations = done.slice(-10).map((s) => {
     const end = s.endedAt ?? s.startedAt
@@ -355,7 +367,8 @@ export function computeDashboard(input: DashboardInput): Dashboard {
     body,
     dots: dotsScore,
     weeks,
-    benchmarks: benchmarkEvidence(sets.filter((s) => doneIds.has(s.sessionId)), asOf),
+    benchmarks: benchmarkEvidence(finishedSets, asOf),
+    assessments: comparableAssessments(finishedSets, asOf),
     streakWeeks: weekStreak(
       done.map((s) => s.localDate),
       asOf,
@@ -436,13 +449,18 @@ function phaseObservations(
     if (!lift || !meetsStandard(lift, set.exerciseId, set.standard, standards)) continue
     const key = comparableKey(exercise, set)
     const { phase, outcome } = set.phaseAssessment
-    const id = JSON.stringify([key, phase, set.sessionId])
+    const rir = set.rir ?? (set.rpe === null ? null : 10 - set.rpe)
+    const id = JSON.stringify([key, phase, set.sessionId, set.loadKg, set.reps, rir, set.side])
     if (!observations.has(id) || outcome === 'limited')
       observations.set(id, {
         lift,
         key,
         phase,
         outcome,
+        loadKg: set.loadKg,
+        reps: set.reps,
+        rir,
+        side: set.side,
         sessionId: set.sessionId,
         localDate: set.localDate,
       })

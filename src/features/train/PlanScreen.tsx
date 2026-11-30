@@ -78,6 +78,7 @@ export function PlanScreen({ initialBudgetMin }: { initialBudgetMin: number | un
   const est = plan.estimate
   const pct = Math.min(1.25, est.total / plan.budgetSec)
   const activeFocus = state.goalFocus
+  const investigationCheck = activeFocus?.investigation?.stage === 'check' ? activeFocus.investigation : null
   const maintenance = state.maintenanceFocus
   const suggestion = state.suggestedGoalWork
   const goalWork = activeFocus ?? maintenance ?? suggestion
@@ -90,9 +91,10 @@ export function PlanScreen({ initialBudgetMin }: { initialBudgetMin: number | un
   let goalWorkStatus = activeFocus ? 'Focus deferred' : 'Deferred today'
   if (!activeFocus && !maintenance && !state.autoGoalWork) goalWorkStatus = 'Suggestions off'
   else if (plan.blocked) goalWorkStatus = 'Training paused'
-  else if (activeFocus?.status === 'paused') goalWorkStatus = 'Focus paused'
-  else if (activeFocus && !state.input.goalFocus) goalWorkStatus = 'Review your focus'
+  else if (activeFocus?.status === 'paused') goalWorkStatus = investigationCheck ? 'Check paused' : 'Focus paused'
+  else if (activeFocus && !state.input.goalFocus) goalWorkStatus = investigationCheck ? 'Review your check' : 'Review your focus'
   else if (isScheduled) goalWorkStatus = activeFocus ? 'Scheduled as goal focus' : 'Scheduled for today'
+  else if (investigationCheck && !deferral) goalWorkStatus = 'Log during regular training'
   else if (goalSlot) goalWorkStatus = 'Scheduled as regular work'
 
   async function changeAutomaticGoalWork(enabled: boolean) {
@@ -153,7 +155,7 @@ export function PlanScreen({ initialBudgetMin }: { initialBudgetMin: number | un
           <div className="flex items-center gap-3">
             <ExerciseThumbnail id={goalWork.exerciseId} className="h-14 w-[4.5rem] rounded-xl" />
             <div className="min-w-0">
-              <p className="text-xs font-semibold text-text-2">{activeFocus ? 'Training focus' : maintenance ? 'Focus maintenance' : 'Suggested goal work'}</p>
+              <p className="text-xs font-semibold text-text-2">{investigationCheck ? 'Weakness check' : activeFocus ? 'Training focus' : maintenance ? 'Focus maintenance' : 'Suggested goal work'}</p>
               <h2 className="text-[17px] font-bold">{goalWork.title || exercise?.name || REGION_INFO[goalWork.region].label}</h2>
               <p className="text-xs text-text-2">
                 {activeFocus ? `Review on ${formatLocalDate(activeFocus.reviewOn)}` : exercise?.name}
@@ -165,8 +167,8 @@ export function PlanScreen({ initialBudgetMin }: { initialBudgetMin: number | un
               <Badge tone={plan.blocked ? 'warn' : isScheduled ? 'good' : 'neutral'}>{goalWorkStatus}</Badge>
               {deferredReason ? <p className="mt-1 text-xs text-text-2">{deferredReason}</p> : null}
             </div>
-            <Link to={{ name: 'progress' }} className="flex min-h-11 items-center text-sm font-semibold text-accent-ink">
-              {activeFocus ? 'View goal focus' : 'View goal evidence'}
+            <Link to={{ name: 'progress', ...(investigationCheck ? { investigation: true } : {}) }} className="flex min-h-11 items-center text-sm font-semibold text-accent-ink">
+              {investigationCheck ? 'View weakness check' : activeFocus ? 'View goal focus' : 'View goal evidence'}
             </Link>
           </div>
           {!activeFocus && suggestion ? (

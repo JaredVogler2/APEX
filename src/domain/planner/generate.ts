@@ -53,6 +53,7 @@ export interface PlannerInput {
     focusTrial?: number
     setsPerSession?: number
     weeklyDoseReached?: boolean
+    check?: { title: string; instructions: string }
   }
   /** Evidence-based optional work, only for days with a linked lift and no selected focus. */
   autoGoalWork?: {
@@ -285,7 +286,8 @@ function applyGoalFocus(input: PlannerInput, plan: SessionPlan, originalAccessor
   if (!focus) return plan
   const region = REGION_INFO[focus.region]
   const maintenance = automatic?.maintenance === true
-  const label = automatic ? (maintenance ? 'Focus maintenance' : 'Suggested goal work') : 'Goal focus'
+  const assessment = input.goalFocus?.check
+  const label = assessment ? 'Weakness check' : automatic ? (maintenance ? 'Focus maintenance' : 'Suggested goal work') : 'Goal focus'
   const exerciseLabel = automatic ? 'the exercise' : 'the selected exercise'
   const defer = (reason: string): SessionPlan => {
     const note = `${label} deferred because ${reason}`
@@ -299,6 +301,10 @@ function applyGoalFocus(input: PlannerInput, plan: SessionPlan, originalAccessor
   if (!plan.feasible) return defer('there is no time for optional work today.')
   if (input.goalFocus?.weeklyDoseReached || automatic?.weeklyDoseReached)
     return defer('the scheduled focus work for this week is complete.')
+  if (assessment) {
+    const note = `${assessment.title} is logged during your usual training. ${assessment.instructions}`
+    return { ...plan, notes: [...plan.notes, note] }
+  }
   if (
     automatic && !plan.slots.some((slot) =>
       (slot.role === 'main' || slot.role === 'secondary') && slot.lift && automatic.lifts.includes(slot.lift),

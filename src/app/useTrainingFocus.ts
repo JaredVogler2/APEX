@@ -8,6 +8,7 @@ import { getActiveTrainingFocus, listTrainingFocuses } from '../data/repositorie
 import { SETTINGS } from '../data/settings'
 import { getExercise } from '../domain/catalog/catalog'
 import { checkExercise, evaluateSafety } from '../domain/resilience/safety'
+import { investigationRestricted } from '../domain/strength/focusReview'
 import { addDays, type LocalDate } from '../domain/time/time'
 
 export function useTrainingFocuses() {
@@ -86,10 +87,13 @@ export async function loadFocusReviewSamples(
     focus.exerciseId,
     ...focus.baseline.map((metric) => metric.exerciseId),
   ])
-  const restricted = [...exerciseIds].some((id) => {
-    const exercise = getExercise(id)
-    return exercise && checkExercise(exercise, constraints).mode !== 'ok'
-  })
+  const restricted =
+    focus.investigation?.stage === 'check'
+      ? investigationRestricted(focus, constraints)
+      : [...exerciseIds].some((id) => {
+          const exercise = getExercise(id)
+          return exercise && checkExercise(exercise, constraints).mode !== 'ok'
+        })
   return {
     ...samples,
     slots,

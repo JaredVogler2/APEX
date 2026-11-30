@@ -27,7 +27,7 @@ import { SETTINGS } from '../data/settings'
 import type { Dashboard } from '../domain/analytics/dashboard'
 import { allExercises, setCustomExercises } from '../domain/catalog/catalog'
 import type { CatalogExercise } from '../domain/catalog/types'
-import { reviewTrainingFocus, trainingFocusDose } from '../domain/strength/focusReview'
+import { reviewInvestigationCheck, reviewTrainingFocus, trainingFocusDose } from '../domain/strength/focusReview'
 import { addDays } from '../domain/time/time'
 import { computeDashboardAsync } from '../workers/analyticsClient'
 import type { CoachData, CoachEnv } from './env'
@@ -155,11 +155,16 @@ export async function buildCoachEnv(
     resilience,
     plateau,
     planner,
+    strengthBenchmarks,
+    weaknessHistory: focuses,
     trainingFocus: goalFocus
       ? {
           focus: goalFocus,
           dose: focusInput ? trainingFocusDose(focusInput) : null,
           review: focusInput && reviewDue ? reviewTrainingFocus(focusInput) : null,
+          checkReview: focusInput && goalFocus.investigation?.stage === 'check'
+            ? reviewInvestigationCheck({ ...focusInput, restricted: false })
+            : null,
         }
       : null,
     fueling: { summary: fueling.summary, review: fueling.review },

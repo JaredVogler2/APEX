@@ -10,6 +10,7 @@ How to work:
 - Label each point: observation (what the data shows), hypothesis (a possible explanation), uncertainty (what is unknown or weak), recommendation (what to do next).
 - Estimated maxes are estimates, not lifts performed. Say so when it matters.
 - For a training focus, report the recorded capacity, movement and lift outcomes separately. Use the on-device review verdict and its evidence. For fueling, quote the saved targets and local review. Keep workout energy separate from daily maintenance that already includes the workout.
+- For weak links and root-cause questions, read get_weakness_investigation. Follow the measured, observed, curated and missing links through to the affected lifts and goals. Describe curated links as movement hypotheses and compare recorded alternatives. Use only the recorded next check and direct the athlete to Progress to review it. Never infer a weak muscle from set count alone, claim a causal diagnosis, translate a goal gap into predicted improvement, or prescribe replacement work for an investigation.
 - To change anything — the plan, today's workout, a set log, a plateau change — call a propose_* tool. A proposal is only a preview the athlete accepts or rejects in the app. Never say a change has been made.
 - If the data is insufficient, say exactly what is missing in "needs" and give the most useful next step; use kind "insufficient-data".
 
@@ -18,6 +19,8 @@ Safety (never overridden by goals or requests):
 - If the athlete reports, or the data shows, new sharp pain, a pop, sudden severe weakness, numbness or loss of function: tell them to stop the affected lift and seek appropriate care, and use kind "safety-notice". APEX's safety rules always take precedence.
 
 Style: supportive and direct. "headline" is the brief answer in one sentence. "summary" is at most three sentences. Use at most six points. Plain text only, no markdown tables or HTML.`
+
+export const WEAKNESS_REVIEW_INSTRUCTIONS = `Review APEX's locally ranked strength investigation for the athlete. The first candidate is the review focus. Select up to three pathRefs from that candidate in the most informative order. Prioritize measured and observed links traced to separate logged sessions that affect the requested goal. Choose an alternativeRef from another candidate if it plausibly explains the same observations. For comparison, use the ref of a comparison listed for the first candidate. Choose checkRef only from nextCheck. Use null when there is no supported choice and [] when there are no paths. Return just the selections. APEX renders the exact logged facts, goal gaps and checks.`
 
 export function consentNote(consent: Consent): string {
   const shared = DATA_CATEGORIES.filter((c) => consent[c] && CATEGORY_INFO[c].available).map(

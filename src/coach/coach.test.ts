@@ -39,6 +39,7 @@ import {
   rejectProposal,
 } from './proposals'
 import { runTool, TOOL_NAMES } from './tools'
+import type { WeaknessPacket } from './weakness'
 import { planSession } from '../domain/planner/generate'
 
 const NOW = Date.UTC(2026, 10, 28, 12)
@@ -120,6 +121,7 @@ describe('coach tools', () => {
       ['optimize_session', { minutes: 50 }],
       ['compare_blocks', { weeks: 4 }],
       ['get_exercise_supports', { lift: 'bench' }],
+      ['get_weakness_investigation', {}],
     ] as const) {
       const r = await runTool(name, input, TOOL_NAMES, env, ctx)
       expect(r.ok, `${name}: ${r.error}`).toBe(true)
@@ -227,6 +229,111 @@ describe('coach agent loop', () => {
   let env: CoachEnv
   beforeAll(async () => {
     env = (await demoEnv()).env
+  }, 60_000)
+
+  it('uses one analysis call and anchors the weakness report and check to local records', async () => {
+    const call = { id: 'investigate-weakness', params: {} } as const
+    const t = aiDeps(() => JSON.stringify({
+      pathRefs: ['weakness:path:made-up'],
+      alternativeRef: 'weakness:candidate:made-up',
+      comparison: 'This definitely caused a 35 lb loss.',
+      checkRef: 'weakness:check:unapproved-max-attempt',
+    }))
+    await t.ready()
+    const res = await runCoach({ call, env }, t.deps)
+    const local = await localAnswer(call, env)
+    expect(res.calls).toBe(1)
+    expect(res.model).toBe('claude-sonnet-5-5')
+    expect(res.sharedCategories).toEqual(['training'])
+    expect(res.answer).toEqual(local.answer)
+    expect(res.answer.points.some((point) => point.text.includes(' → '))).toBe(true)
+    expect(res.evidence.some((record) => record.link?.route === 'session-review')).toBe(true)
+    expect(res.evidence.some((record) => record.link?.route === 'investigation')).toBe(true)
+    expect(res.proposals).toEqual([])
+    expect(t.mock.calls[0]?.tools).toBeUndefined()
+    expect(messageText(t.mock.calls[0]!.messages[0]!)).toContain('<apex_data category="training"')
+    expect(JSON.stringify(res)).not.toMatch(/35 lb|made-up|unapproved-max-attempt/)
+  })
+
+  it('finds a goal-specific baseline when the trial has no evidence yet and keeps private safety data local', async () => {
+    const benchGoal = env.dashboard.goals.find((goal) => goal.kind === 'lift')!
+    const training = {
+      ...env,
+      planner: null,
+      dashboard: {
+        ...env.dashboard,
+        goals: [{ ...benchGoal, achieved: false }],
+        benchmarks: [],
+        braceObservations: [],
+        phaseObservations: [],
+      },
+    }
+    const scope = { goalId: benchGoal.goalId }
+    const call = { id: 'investigate-weakness', params: scope } as const
+    const blocked = {
+      ...training,
+      resilience: {
+        ...training.resilience,
+        constraints: { ...training.resilience.constraints, trainingBlocked: true },
+      },
+    }
+    const ctx = { proposals: new ProposalStore() }
+    const safe = await runTool('get_weakness_investigation', scope, TOOL_NAMES, training, ctx)
+    const hidden = await runTool('get_weakness_investigation', scope, TOOL_NAMES, blocked, ctx)
+    expect(safe.result?.data).toEqual(hidden.result?.data)
+    const check = (safe.result?.data as WeaknessPacket).nextCheck
+    expect(check?.title).toContain('bench press baseline')
+    expect(safe.result?.evidence.some((entry) => entry.id === check?.ref)).toBe(true)
+    const local = await localAnswer(call, training)
+    expect(local.answer.kind).toBe('insufficient-data')
+    expect(local.answer.points.some((point) => point.type === 'recommendation')).toBe(true)
+    const caution = await localAnswer(call, blocked)
+    expect(caution.answer.points.every((point) => point.type !== 'recommendation')).toBe(true)
+    expect(caution.answer.points.some((point) => point.text.includes('safety review'))).toBe(true)
+  })
+
+  it('checks training consent before reading and again before sending a weakness investigation', async () => {
+    const call = { id: 'investigate-weakness', params: {} } as const
+    const t = aiDeps(() => '', { consent: NO_CONSENT })
+    await t.ready()
+    await expect(runCoach({ call, env: { ...env, consent: NO_CONSENT } }, t.deps))
+      .rejects.toMatchObject({ kind: 'consent' })
+    await expect(runCoach({ call, env }, t.deps)).rejects.toMatchObject({ kind: 'consent' })
+    expect(t.mock.calls).toHaveLength(0)
+    const noGoals = { ...env, dashboard: { ...env.dashboard, goals: [] } }
+    const local = await runCoach({ call, env: noGoals }, t.deps)
+    expect(local.source).toBe('local')
+    expect(t.mock.calls).toHaveLength(0)
+  })
+
+  it('continues a saved investigation when Coach reopens on the same records', async () => {
+    const { db } = await demoEnv()
+    const focus = await startTrainingFocus(ctxFor(db, 'user', clock), {
+      title: 'Bracing under load',
+      region: 'abs',
+      exerciseId: 'plank',
+      baseline: [{
+        id: 'plank-duration', exerciseId: 'plank', kind: 'capacity',
+        label: 'Plank hold', tracking: 'duration',
+      }],
+      investigation: {
+        candidateId: 'trunk-bracing', checkId: 'baseline:plank', stage: 'check',
+        title: 'Repeat a plank hold', instructions: 'Use the same setup on different days.',
+        measurementIds: ['plank-duration'],
+      },
+    })
+    const active = await buildCoachEnv(db, { now: NOW, tz: 'UTC', consent: TRAINING, demo: true })
+    const res = await runTool('get_weakness_investigation', {}, TOOL_NAMES, active, { proposals: new ProposalStore() })
+    expect(res.result?.data).toMatchObject({
+      nextCheck: null,
+      active: {
+        ref: `focus:${focus.id}`, title: 'Repeat a plank hold', stage: 'check',
+        measurements: ['Plank hold'], review: { outcome: 'more-data' },
+      },
+    })
+    const local = await localAnswer({ id: 'investigate-weakness', params: {} }, active)
+    expect(local.answer.points.some((point) => point.evidence.includes(`focus:${focus.id}`))).toBe(true)
+    expect(local.answer.points.some((point) => point.type === 'recommendation')).toBe(false)
   }, 60_000)
 
   it('native tool loop: reads local data, then answers with resolvable evidence (unknown IDs dropped)', async () => {

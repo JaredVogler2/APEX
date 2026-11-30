@@ -475,7 +475,9 @@ describe('per-tier models', () => {
     }
     const quick = worstCaseQuestionUsd(c, 'live')!
     const deep = worstCaseQuestionUsd(c, 'strategist')!
+    const weakness = worstCaseQuestionUsd(c, 'analyst', 'investigate-weakness')!
     expect(quick).toBeGreaterThan(0)
     expect(quick).toBeLessThan(deep / 10)
+    expect(weakness).toBeLessThan(worstCaseQuestionUsd(c, 'analyst')! / 4)
   })
 })

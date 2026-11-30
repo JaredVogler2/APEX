@@ -130,6 +130,37 @@ test.describe('goal training priorities', () => {
     await expect(page.getByLabel('Suggested goal work', { exact: true })).toHaveCount(0)
   })
 
+  test('remembers a shared weakness check without changing the daily main lifts', async ({ page }) => {
+    await onboardSkipping(page)
+    await seedSharedBraceLoss(page)
+    await page.goto('/train/plan')
+    await pickTrainingDay(page)
+    const slots = page.getByTestId(/^plan-slot-\d+$/)
+    const mainLifts = slots.filter({ has: page.getByText('Main lift', { exact: true }) })
+    await expect(mainLifts).toHaveCount(2)
+    const originalMainLifts = await mainLifts.allTextContents()
+
+    await page.goto('/progress/investigate')
+    const investigation = page.getByRole('region', { name: 'Investigate weak links', exact: true })
+    await expect(investigation.getByRole('list', { name: 'Ranked possible causes' })).toBeVisible()
+    await expect(investigation).toContainText('Abdominal bracing capacity')
+    await expect(investigation).toContainText('Bench press')
+    await expect(investigation).toContainText('Squat')
+    await expect(investigation).toContainText('Deadlift')
+    await investigation.getByRole('button', { name: 'Start this check' }).click()
+    const priorities = page.getByRole('region', { name: 'Goal training priorities', exact: true })
+    await expect(priorities.getByText('Investigation check', { exact: true })).toBeVisible()
+    await page.reload()
+    await expect(priorities.getByText('Investigation check', { exact: true })).toBeVisible()
+
+    await page.goto('/train/plan')
+    await pickTrainingDay(page)
+    await expect(page.getByLabel('Current goal focus', { exact: true })).toContainText('Log during regular training')
+    await expect(mainLifts).toHaveText(originalMainLifts)
+    await expect(slots.filter({ hasText: 'Weakness check' })).toHaveCount(0)
+    await expectNoHorizontalOverflow(page)
+  })
+
   test('supported goal work is scheduled, respects readiness and opt-out, and reaches the workout', async ({
     page,
   }) => {

@@ -16,6 +16,11 @@ import { TOOL_NAMES, type ToolName } from './toolNames'
 
 const LIFT = z.enum(['squat', 'bench', 'deadlift'])
 const LIFT_NAME = { squat: 'squat', bench: 'bench press', deadlift: 'deadlift' } as const
+export const weaknessScope = z.object({
+  candidateId: z.string().min(1).max(100).optional(),
+  goalId: z.string().min(1).max(100).optional(),
+})
+export type WeaknessScope = z.infer<typeof weaknessScope>
 
 export type IntentId =
   | 'full-review'
@@ -38,6 +43,7 @@ export type IntentId =
   | 'review-session'
   | 'explain-exposure'
   | 'review-focus'
+  | 'investigate-weakness'
   | 'review-fueling'
   | 'ask'
 
@@ -368,6 +374,17 @@ export const INTENTS = {
     needs: ['training'],
     available: () => true,
   }),
+  'investigate-weakness': intent({
+    id: 'investigate-weakness',
+    version: 1,
+    tier: 'analyst',
+    params: weaknessScope,
+    label: () => 'Investigate my weak links',
+    question: () => 'What is the best-supported bottleneck for my strength goals, what else could explain it, and what check would help tell the difference?',
+    tools: ['get_weakness_investigation'],
+    needs: ['training'],
+    available: (env) => env.dashboard.goals.some((goal) => goal.kind !== 'bodyweight' && !goal.achieved),
+  }),
   'review-fueling': intent({
     id: 'review-fueling',
     version: 1,
@@ -420,7 +437,10 @@ export function resolveIntent(
 
 /** Starter actions for the Coach tab, based on what local data can actually support. */
 export function starterIntents(env: IntentAvailability): IntentCall[] {
-  const out: IntentCall[] = [{ id: 'full-review', params: {} }]
+  const out: IntentCall[] = [
+    { id: 'investigate-weakness', params: {} },
+    { id: 'full-review', params: {} },
+  ]
   const stalled =
     env.plateau?.reports.filter(
       (r) => r.analysis.status === 'plateau' || r.analysis.status === 'regression',

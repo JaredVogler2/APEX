@@ -5,12 +5,14 @@ import { SETTINGS } from './settings'
 import { COMPETITION_STANDARDS, PROFILE_ID } from './repositories/profile'
 import { localDateOf } from '../domain/time/time'
 
+export type LoadedDashboardInput = DashboardInput & { databaseName: string }
+
 /** Reads everything the dashboard needs as plain records (read-only, one transaction). */
 export async function loadDashboardInput(
   db: ApexDB,
   now = Date.now(),
   tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
-): Promise<DashboardInput> {
+): Promise<LoadedDashboardInput> {
   return db.transaction(
     'r',
     [db.sets, db.sessions, db.bodyMetrics, db.goals, db.baselines, db.profiles, db.settings],
@@ -26,6 +28,7 @@ export async function loadDashboardInput(
         getSetting(db, SETTINGS.e1rmMaxReps),
       ])
       return {
+        databaseName: db.name,
         sets,
         sessions,
         body: body.map((b) => ({

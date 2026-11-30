@@ -43,6 +43,8 @@ export function useAskFlow(): {
   start: (call: IntentCall, opts?: StartOpts) => void
   sheet: ReactNode
   aiReady: boolean
+  loaded: boolean
+  sharesTraining: boolean
 } {
   const { ask, config, status } = useCoachRunner()
   const run = useCoachRun()
@@ -72,6 +74,8 @@ export function useAskFlow(): {
     }
     if (opts.forceLocal || !aiReady || !status?.ready || !config)
       return go(call, { ...opts, forceLocal: true })
+    if (call.id === 'investigate-weakness' && !config.consent.training)
+      return go(call, { ...opts, forceLocal: true })
     const categories = categoriesFor(call, config.consent)
     if (needsAck(config, status.origin, categories)) {
       setPending({ call, opts, origin: status.origin, categories })
@@ -81,7 +85,7 @@ export function useAskFlow(): {
   }
 
   const tier = pending ? (resolveIntent(pending.call)?.def.tier ?? 'analyst') : 'analyst'
-  const est = config ? worstCaseQuestionUsd(config, tier) : null
+  const est = config ? worstCaseQuestionUsd(config, tier, pending?.call.id) : null
   const sheet = (
     <Sheet open={pending !== null} onClose={() => setPending(null)} title="Before APEX asks the AI">
       {pending && config ? (
@@ -143,5 +147,11 @@ export function useAskFlow(): {
       ) : null}
     </Sheet>
   )
-  return { start, sheet, aiReady }
+  return {
+    start,
+    sheet,
+    aiReady,
+    loaded: config !== undefined,
+    sharesTraining: config?.consent.training === true,
+  }
 }

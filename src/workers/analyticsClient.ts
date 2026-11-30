@@ -10,12 +10,13 @@ import {
 } from '../domain/analytics/dashboard'
 import { allExercises } from '../domain/catalog/catalog'
 import type { CatalogExercise } from '../domain/catalog/types'
+import type { LoadedDashboardInput } from '../data/analyticsInput'
 
 let worker: Worker | null = null
 let broken = false
 let seq = 0
 const pending = new Map<number, { resolve: (d: Dashboard) => void; input: DashboardInput }>()
-let cache: { rev: string; result: Dashboard } | null = null
+let cache: { database: string; rev: string; result: Dashboard } | null = null
 
 export function revisionOf(input: DashboardInput): string {
   const maxU = (xs: { updatedAt?: number; completedAt?: number; at?: number }[]) =>
@@ -70,9 +71,9 @@ function getWorker(): Worker | null {
   return worker
 }
 
-export async function computeDashboardAsync(input: DashboardInput): Promise<Dashboard> {
+export async function computeDashboardAsync(input: LoadedDashboardInput): Promise<Dashboard> {
   const rev = revisionOf(input)
-  if (cache && cache.rev === rev) return cache.result
+  if (cache && cache.database === input.databaseName && cache.rev === rev) return cache.result
   const w = getWorker()
   const result = w
     ? await new Promise<Dashboard>((resolve) => {
@@ -81,7 +82,7 @@ export async function computeDashboardAsync(input: DashboardInput): Promise<Dash
         w.postMessage({ id, input, customExercises: customs() })
       })
     : computeDashboard(input)
-  cache = { rev, result }
+  cache = { database: input.databaseName, rev, result }
   return result
 }
 

@@ -21,9 +21,10 @@ import {
 import type { CoachEnv } from './env'
 import { EvidenceRegistry } from './evidence'
 import { resolveIntent, type IntentCall, type IntentDef } from './intents'
-import { COACH_INSTRUCTIONS, consentNote, structuredProtocol } from './prompt'
+import { COACH_INSTRUCTIONS, consentNote, structuredProtocol, WEAKNESS_REVIEW_INSTRUCTIONS } from './prompt'
 import { ProposalStore } from './proposals'
 import { runTool, toolCategory, TOOLS, toolSpecs, type ToolName } from './tools'
+import { composeWeaknessReview, WeaknessReviewSelection, type WeaknessPacket } from './weakness'
 
 export const LIMITS = {
   modelCalls: 5,
@@ -32,6 +33,8 @@ export const LIMITS = {
   timeMs: 150_000,
   repairs: 1,
 } as const
+
+export const WEAKNESS_REVIEW_OUTPUT_TOKENS = 1_200
 
 export const TOOL_LABEL: Record<ToolName, string> = {
   get_lift_history: 'Reading lift history',
@@ -53,6 +56,7 @@ export const TOOL_LABEL: Record<ToolName, string> = {
   get_substitutes: 'Finding safe alternatives',
   get_experiments: 'Reading your experiments',
   get_training_focus: 'Checking your training focus',
+  get_weakness_investigation: 'Comparing weak links and goal impacts',
   get_workout_energy: 'Estimating workout energy',
   get_fueling_plan: 'Reading your fueling targets',
   propose_program_change: 'Preparing a plan proposal',
@@ -85,8 +89,8 @@ export interface CoachRequest {
 }
 
 export interface CoachResult extends FinalAnswer {
-  source: 'ai'
-  model: string
+  source: 'ai' | 'local'
+  model: string | null
   /** Estimated cost of all calls; null if any call's cost was unknown. */
   costUsd: number | null
   calls: number
@@ -146,6 +150,7 @@ export async function runCoach(
   const { def, params } = resolved
   const question = (req.question?.trim() || def.question(params as never)).slice(0, 1000)
   if (!question) throw new AiError('bad-request', { detail: 'Type a question first.' })
+  if (def.id === 'investigate-weakness') return runWeaknessCoach(req, deps, params, question)
   const config = await deps.loadConfig()
   const native = capabilitiesFor(config.provider).toolCalls
   // Only tools whose data the athlete shares are offered; egress checks run again regardless.
@@ -351,5 +356,64 @@ export async function runCoach(
     costUsd: cost,
     calls,
     toolCalls: toolCount,
+  }
+}
+
+async function runWeaknessCoach(
+  req: CoachRequest,
+  deps: AiDeps,
+  scope: Record<string, unknown>,
+  question: string,
+): Promise<CoachResult> {
+  const { env, onProgress } = req
+  const name = 'get_weakness_investigation'
+  const registry = new EvidenceRegistry()
+  const proposals = new ProposalStore()
+  onProgress?.({ kind: 'tool', name, label: TOOL_LABEL[name] })
+  const read = await runTool(name, scope, [name], env, { proposals })
+  if (!read.ok || !read.result) {
+    throw new AiError(env.consent.training ? 'malformed' : 'consent', { detail: read.error })
+  }
+  const packet = read.result.data as WeaknessPacket
+  registry.add(...read.result.evidence)
+  if (!packet.goals.length || packet.selectionUnavailable) {
+    onProgress?.({ kind: 'done' })
+    return {
+      ...finalizeAnswer(composeWeaknessReview(packet, env, null), registry, proposals),
+      source: 'local',
+      model: null,
+      costUsd: null,
+      calls: 0,
+      toolCalls: 1,
+      sharedCategories: ['training'],
+    }
+  }
+  const timeout = AbortSignal.timeout(LIMITS.timeMs)
+  const signal = req.signal ? AbortSignal.any([req.signal, timeout]) : timeout
+  onProgress?.({ kind: 'thinking', step: 0 })
+  const res = await runAi({
+    purpose: 'coach:investigate-weakness',
+    tier: 'analyst',
+    instructions: WEAKNESS_REVIEW_INSTRUCTIONS,
+    question,
+    fragments: [{ category: 'training', title: read.result.title, body: JSON.stringify(packet) }],
+    schema: WeaknessReviewSelection,
+    maxOutputTokens: WEAKNESS_REVIEW_OUTPUT_TOKENS,
+    plannedCalls: 1,
+    signal,
+  }, deps).catch((error: unknown) => {
+    const failure = asAiError(error)
+    if (failure.kind === 'malformed') return null
+    throw failure
+  })
+  onProgress?.({ kind: 'done' })
+  return {
+    ...finalizeAnswer(composeWeaknessReview(packet, env, res?.parsed ?? null), registry, proposals),
+    source: res?.parsed ? 'ai' : 'local',
+    model: res?.model ?? null,
+    costUsd: res?.costUsd ?? null,
+    calls: 1,
+    toolCalls: 1,
+    sharedCategories: ['training'],
   }
 }

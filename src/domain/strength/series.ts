@@ -28,6 +28,7 @@ export interface AnalyticsSet {
   loadMeaningful: boolean
   side: 'both' | 'left' | 'right'
   durationSec: number | null
+  durationMeasured?: boolean
 }
 
 export interface SeriesPoint {

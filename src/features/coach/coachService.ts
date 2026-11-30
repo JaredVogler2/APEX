@@ -16,10 +16,10 @@ import { saveAiConfig, type AiConfig } from '../../ai/store'
 import { addMessage, listMessages, startThread } from '../../data/repositories/coach'
 import { ctxFor } from '../../data/repo'
 import { systemClock } from '../../domain/time/time'
-import { LIMITS, runCoach, type CoachTurn } from '../../coach/agent'
+import { LIMITS, runCoach, WEAKNESS_REVIEW_OUTPUT_TOKENS, type CoachTurn } from '../../coach/agent'
 import { AnswerSchema, type FinalAnswer } from '../../coach/answer'
 import { buildCoachEnv } from '../../coach/buildEnv'
-import { resolveIntent, type IntentCall } from '../../coach/intents'
+import { resolveIntent, type IntentCall, type IntentId } from '../../coach/intents'
 import { localAnswer } from '../../coach/local'
 import { toolCategory } from '../../coach/tools'
 
@@ -27,7 +27,7 @@ export function categoriesFor(call: IntentCall, consent: Consent): DataCategory[
   const r = resolveIntent(call)
   if (!r) return []
   const cats = new Set<DataCategory>(['training', ...r.def.tools.map(toolCategory)])
-  if (consent.notes) cats.add('notes')
+  if (consent.notes && call.id !== 'investigate-weakness') cats.add('notes')
   return [...cats].filter((c) => consent[c])
 }
 
@@ -41,9 +41,14 @@ export async function acknowledge(origin: string, categories: readonly string[])
 }
 
 /** Upper bound for one coach question of a tier (every allowed call at its worst case). */
-export function worstCaseQuestionUsd(config: AiConfig, tier: Tier = 'analyst'): number | null {
+export function worstCaseQuestionUsd(config: AiConfig, tier: Tier = 'analyst', intent?: IntentId): number | null {
   const price = priceFor(modelForTier(config, tier), config.customPrice, config.mode)
   if (!price) return null
+  if (intent === 'investigate-weakness') {
+    return worstCaseUsd(price, estimateTokens('x'.repeat(32_000)), Math.min(
+      WEAKNESS_REVIEW_OUTPUT_TOKENS, config.limits.maxOutputTokens,
+    ))
+  }
   const r = route(tier, config.depth, config.limits.maxOutputTokens)
   return (
     worstCaseUsd(price, estimateTokens('x'.repeat(24_000)), r.maxOutputTokens) * LIMITS.modelCalls
@@ -199,7 +204,7 @@ export function useCoachRunner() {
               setRun({ ...current, progress: [...new Set([...current.progress, p.label])] })
           },
         })
-        await record(r, 'ai', { model: r.model, costUsd: r.costUsd })
+        await record(r, r.source, { model: r.model, costUsd: r.costUsd })
       } catch (e) {
         const err = asAiError(e)
         await addMessage(ctx, {

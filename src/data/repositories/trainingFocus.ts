@@ -1,10 +1,19 @@
 import { getExercise } from '../../domain/catalog/catalog'
+import { evaluateSafety } from '../../domain/resilience/safety'
+import {
+  investigationRestricted,
+  reviewInvestigationCheck,
+  type InvestigationCheckReview,
+} from '../../domain/strength/focusReview'
 import { addDays, dayNumber, localDateOf, type LocalDate } from '../../domain/time/time'
 import type { ApexDB } from '../db'
 import { RepoError } from '../errors'
 import type { TrainingFocus, TrainingFocusReview } from '../records'
 import { baseMeta, tx, updateRecord, validate, writeAudit, type RepoCtx } from '../repo'
 import { TrainingFocusSchema } from '../schema'
+import { SETTINGS } from '../settings'
+import { getSetting } from './settings'
+import { listRestrictions, listSymptoms } from './symptoms'
 
 type FocusTrial = TrainingFocus['previousTrials'][number]
 
@@ -20,6 +29,7 @@ export type TrainingFocusDraft = Pick<TrainingFocus, 'title' | 'region' | 'exerc
       | 'paths'
       | 'evidence'
       | 'baseline'
+      | 'investigation'
       | 'dose'
       | 'reviewOn'
     >
@@ -27,7 +37,7 @@ export type TrainingFocusDraft = Pick<TrainingFocus, 'title' | 'region' | 'exerc
 
 export type TrainingFocusReviewDraft = Omit<
   TrainingFocusReview,
-  'trialNumber' | 'reviewedOn' | 'action' | 'verdict' | 'followupCheckedOn'
+  'trialNumber' | 'reviewedOn' | 'action' | 'verdict' | 'followupCheckedOn' | 'investigationOutcome'
 > & {
   action: Exclude<TrainingFocusReview['action'], 'stop' | 'adjust'>
   verdict: Exclude<TrainingFocusReview['verdict'], 'stopped'>
@@ -49,9 +59,29 @@ function trial(
   draft: TrainingFocusDraft,
   startedOn: LocalDate,
   trialNumber: number,
+  startedAt: number,
 ): Omit<FocusTrial, 'endedOn'> {
   if (!getExercise(draft.exerciseId))
     throw new RepoError('reference', 'The focus exercise is unavailable in the catalog.')
+  const investigation = draft.investigation
+  const baseline = draft.baseline ?? []
+  if (investigation?.stage === 'check') {
+    const requiredIds = new Set(investigation.measurementIds)
+    const decision = investigation.decision
+    if (
+      !requiredIds.size ||
+      requiredIds.size !== investigation.measurementIds.length ||
+      [...requiredIds].some((id) => !baseline.some((metric) => metric.id === id)) ||
+      (decision && !requiredIds.has(decision.measurementId)) ||
+      (decision?.comparison &&
+        (!requiredIds.has(decision.comparison.measurementId) ||
+          decision.comparison.measurementId === decision.measurementId))
+    )
+      throw new RepoError(
+        'validation',
+        'This check needs its agreed measurements before it can start.',
+      )
+  }
   return {
     title: draft.title,
     region: draft.region,
@@ -63,7 +93,8 @@ function trial(
     goalTitles: draft.goalTitles ?? [],
     evidence: draft.evidence ?? [],
     paths: draft.paths ?? [],
-    baseline: draft.baseline ?? [],
+    baseline,
+    investigation: investigation ? { ...investigation, startedAt } : undefined,
     dose: draft.dose ?? { setsPerSession: 2, sessionsPerWeek: 2 },
     trialNumber,
     startedOn,
@@ -76,14 +107,29 @@ export function startTrainingFocus(
   ctx: RepoCtx,
   draft: TrainingFocusDraft,
 ): Promise<TrainingFocus> {
-  return tx(ctx, [ctx.db.trainingFocuses], async () => {
+  const { db } = ctx
+  const tables = draft.investigation
+    ? [db.trainingFocuses, db.symptoms, db.restrictions]
+    : [db.trainingFocuses]
+  return tx(ctx, tables, async () => {
     if (await getActiveTrainingFocus(ctx.db))
       throw new RepoError('state', 'A training focus is open. Close it before starting another.')
+    const day = today(ctx)
+    if (draft.investigation) {
+      const [symptoms, restrictions] = await Promise.all([listSymptoms(db), listRestrictions(db)])
+      if (
+        investigationRestricted(
+          { ...draft, baseline: draft.baseline ?? [] },
+          evaluateSafety(symptoms, restrictions, day),
+        )
+      )
+        throw new RepoError('state', 'A current restriction affects this investigation.')
+    }
     const focus = validate(
       TrainingFocusSchema,
       {
         ...baseMeta(ctx),
-        ...trial(draft, today(ctx), 1),
+        ...trial(draft, day, 1, ctx.clock.now()),
         status: 'active',
         endedOn: null,
         previousTrials: [],
@@ -159,6 +205,8 @@ export function reviewTrainingFocus(
 ): Promise<TrainingFocus> {
   const day = today(ctx)
   return updateFocus(ctx, id, rev, `Training focus review: ${draft.action}`, (current) => {
+    if (current.investigation?.stage === 'check')
+      throw new RepoError('state', 'Review the check before starting or closing a training trial.')
     if (draft.action === 'maintenance' && draft.verdict !== 'resolved')
       throw new RepoError('state', 'A maintenance decision needs a resolved review.')
     const continuing = draft.action === 'continue' || draft.action === 'extend'
@@ -230,6 +278,61 @@ export function acknowledgeTrainingFocusFollowup(
   )
 }
 
+function replaceTrial(
+  current: TrainingFocus,
+  draft: TrainingFocusDraft,
+  day: LocalDate,
+  startedAt: number,
+  review: TrainingFocusReview,
+): Partial<TrainingFocus> {
+  const {
+    title,
+    region,
+    exerciseId,
+    lifts,
+    reviewNote,
+    confidence,
+    goalIds,
+    goalTitles,
+    evidence,
+    paths,
+    baseline,
+    investigation,
+    dose,
+    trialNumber,
+    startedOn,
+    reviewOn,
+    pauses,
+  } = current
+  const previous: FocusTrial = {
+    title,
+    region,
+    exerciseId,
+    lifts,
+    reviewNote,
+    confidence,
+    goalIds,
+    goalTitles,
+    evidence,
+    paths,
+    baseline,
+    investigation,
+    dose,
+    trialNumber,
+    startedOn,
+    reviewOn,
+    pauses: closePauses(pauses, day),
+    endedOn: day,
+  }
+  return {
+    ...trial(draft, day, trialNumber + 1, startedAt),
+    status: 'active',
+    endedOn: null,
+    previousTrials: [...current.previousTrials, previous],
+    reviews: [...current.reviews, review],
+  }
+}
+
 export function adjustTrainingFocus(
   ctx: RepoCtx,
   id: string,
@@ -238,58 +341,144 @@ export function adjustTrainingFocus(
 ): Promise<TrainingFocus> {
   const day = today(ctx)
   return updateFocus(ctx, id, rev, 'Training focus changed to a new trial', (current) => {
-    const {
-      title,
-      region,
-      exerciseId,
-      lifts,
-      reviewNote,
-      confidence,
-      goalIds,
-      goalTitles,
-      evidence,
-      paths,
-      baseline,
-      dose,
-      trialNumber,
-      startedOn,
-      reviewOn,
-      pauses,
-    } = current
-    const previous: FocusTrial = {
-      title,
-      region,
-      exerciseId,
-      lifts,
-      reviewNote,
-      confidence,
-      goalIds,
-      goalTitles,
-      evidence,
-      paths,
-      baseline,
-      dose,
-      trialNumber,
-      startedOn,
-      reviewOn,
-      pauses: closePauses(pauses, day),
-      endedOn: day,
-    }
-    return {
-      ...trial(draft, day, trialNumber + 1),
-      status: 'active',
-      endedOn: null,
-      previousTrials: [...current.previousTrials, previous],
-      reviews: [
-        ...current.reviews,
-        {
-          trialNumber,
-          reviewedOn: day,
-          action: 'adjust',
-          verdict: 'reassess',
-          summary: 'The athlete approved an adjusted trial.',
-        },
-      ],
-    }
+    if (current.investigation?.stage === 'check')
+      throw new RepoError('state', 'Review the current check before changing the trial.')
+    return replaceTrial(current, draft, day, ctx.clock.now(), {
+      trialNumber: current.trialNumber,
+      reviewedOn: day,
+      action: 'adjust',
+      verdict: 'reassess',
+      summary: 'The athlete approved an adjusted trial.',
+    })
   })
+}
+
+async function updateVerifiedCheck(
+  ctx: RepoCtx,
+  id: string,
+  rev: number,
+  expected: InvestigationCheckReview,
+  draft?: TrainingFocusDraft,
+): Promise<TrainingFocus> {
+  const { db } = ctx
+  const day = today(ctx)
+  return tx(
+    ctx,
+    [db.trainingFocuses, db.sets, db.sessions, db.symptoms, db.restrictions, db.settings],
+    async () => {
+      const current = await db.trainingFocuses.get(id)
+      const investigation = current?.investigation
+      if (!current || current.status !== 'active' || investigation?.stage !== 'check')
+        throw new RepoError('state', 'An active investigation check is needed.')
+      if (current.rev !== rev)
+        throw new RepoError(
+          'conflict',
+          'This check changed. Review the latest evidence and try again.',
+        )
+      // A session may begin the day before its measured set. Compare the same session window as
+      // the review screen while the check itself filters sets by the exact acceptance timestamp.
+      const sessionStart = addDays(current.startedOn, -28)
+      const [sets, sessions, symptoms, restrictions, method, maxReps] = await Promise.all([
+        db.sets.where('localDate').between(current.startedOn, day, true, true).toArray(),
+        db.sessions.where('localDate').between(sessionStart, day, true, true).toArray(),
+        listSymptoms(db),
+        listRestrictions(db),
+        getSetting(db, SETTINGS.e1rmMethod),
+        getSetting(db, SETTINGS.e1rmMaxReps),
+      ])
+      const constraints = evaluateSafety(symptoms, restrictions, day)
+      const restricted = investigationRestricted(current, constraints)
+      const actual = reviewInvestigationCheck({
+        focus: current,
+        sets,
+        sessions,
+        asOf: day,
+        restricted,
+        method,
+        maxReps,
+      })
+      if (!actual || actual.outcome === 'more-data' || actual.outcome === 'restricted')
+        throw new RepoError('state', actual?.summary ?? 'This check needs more evidence.')
+      if (
+        actual.outcome !== expected.outcome ||
+        JSON.stringify(actual.measurements) !== JSON.stringify(expected.measurements)
+      )
+        throw new RepoError(
+          'conflict',
+          'The check evidence changed. Review the latest result before saving it.',
+        )
+
+      const next = draft?.investigation
+      if (draft && (!next || next.candidateId !== investigation.candidateId))
+        throw new RepoError('state', 'The follow-up needs to address the same training hypothesis.')
+      if (
+        draft &&
+        investigationRestricted({ ...draft, baseline: draft.baseline ?? [] }, constraints)
+      )
+        throw new RepoError('state', 'A current restriction affects the follow-up trial.')
+      if (
+        next?.stage === 'training' &&
+        (actual.outcome !== 'supports' ||
+          next.checkId !== investigation.checkId ||
+          (investigation.training && draft?.exerciseId !== investigation.training.exerciseId))
+      )
+        throw new RepoError(
+          'state',
+          'The check must support this training trial before it can start.',
+        )
+      if (
+        next?.stage === 'check' &&
+        [current, ...current.previousTrials].some(
+          (entry) => entry.investigation?.checkId === next.checkId,
+        )
+      )
+        throw new RepoError('state', 'This follow-up must answer a new question.')
+
+      const review: TrainingFocusReview = {
+        trialNumber: current.trialNumber,
+        reviewedOn: day,
+        action: draft ? 'adjust' : 'close',
+        verdict: 'reassess',
+        summary: actual.summary,
+        measurements: actual.measurements,
+        investigationOutcome: actual.outcome,
+      }
+      return updateFocus(
+        ctx,
+        id,
+        rev,
+        draft ? 'Investigation follow-up started' : 'Investigation check recorded',
+        () =>
+          draft
+            ? replaceTrial(current, draft, day, ctx.clock.now(), review)
+            : {
+                status: 'closed',
+                endedOn: day,
+                pauses: closePauses(current.pauses, day),
+                reviews: [...current.reviews, review],
+              },
+      )
+    },
+  )
+}
+
+/** Save the athlete's check result and advance to its chosen follow-up in the same transaction. */
+export function advanceTrainingFocus(
+  ctx: RepoCtx,
+  id: string,
+  rev: number,
+  draft: TrainingFocusDraft,
+  checkResult: InvestigationCheckReview,
+): Promise<TrainingFocus> {
+  return updateVerifiedCheck(ctx, id, rev, checkResult, draft)
+}
+
+/** Close this case with its current check evidence so the athlete can reassess. */
+export function recordInvestigationCheck(
+  ctx: RepoCtx,
+  id: string,
+  rev: number,
+  checkResult: InvestigationCheckReview,
+): Promise<TrainingFocus> {
+  return updateVerifiedCheck(ctx, id, rev, checkResult)
 }

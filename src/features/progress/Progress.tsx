@@ -1,5 +1,5 @@
 import { useProfile, useSetting } from '../../app/db-context'
-import { Link } from '../../app/router'
+import { Link, useRoute } from '../../app/router'
 import { useDashboard } from '../../app/useDashboard'
 import type { Dashboard } from '../../domain/analytics/dashboard'
 import { MUSCLE_LABEL } from '../../domain/catalog/labels'
@@ -20,6 +20,7 @@ import { screenIntents } from '../../coach/intents'
 import { useFlag } from '../../app/useFlag'
 import { AskApex } from '../coach/AskApex'
 import { GoalTrainingPriorities } from './GoalTrainingPriorities'
+import { AskWeaknessCoach } from './WeaknessInvestigation'
 
 const LIFT_NAME = { bench: 'Bench press', squat: 'Squat', deadlift: 'Deadlift' } as const
 const fmt = (kg: number | null | undefined, unit: MassUnit, d = 0) =>
@@ -32,6 +33,8 @@ export function Progress() {
   const focus = useActiveTrainingFocus()
   const [lab] = useFlag('lab')
   const unit: MassUnit = profile?.unitSystem ?? 'lb'
+  const route = useRoute()
+  const openInvestigation = route.name === 'progress' && route.investigation === true
   return (
     <div className="mx-auto max-w-5xl px-4 pb-10">
       <PageHeader
@@ -67,7 +70,7 @@ export function Progress() {
       ) : (
         <div className="grid gap-x-6 lg:grid-cols-2">
           <div>
-            <GoalTrainingPriorities dash={dash} unit={unit} />
+            <GoalTrainingPriorities dash={dash} unit={unit} openInvestigation={openInvestigation} />
             <SectionTitle>Goals</SectionTitle>
             <div className="space-y-3">
               {dash.goals.length === 0 ? (
@@ -184,7 +187,7 @@ function GoalCard({
   dash: Dashboard
 }) {
   return (
-    <Card>
+    <Card aria-label={g.title}>
       <div className="flex items-baseline justify-between gap-2">
         <p className="font-semibold">{g.title}</p>
         {g.achieved ? (
@@ -281,6 +284,11 @@ function GoalCard({
         Counts completed singles you confirmed as meeting your standard. Max testing is never
         required.
       </p>
+      {!g.achieved && g.kind !== 'bodyweight' ? (
+        <div className="mt-3">
+          <AskWeaknessCoach goalId={g.goalId} />
+        </div>
+      ) : null}
     </Card>
   )
 }

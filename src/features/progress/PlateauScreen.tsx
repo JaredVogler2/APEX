@@ -74,6 +74,17 @@ export function PlateauScreen() {
           }}>Plan a deload week</Button>
         )}
       </div>
+      <Link
+        to={{ name: 'progress', investigation: true }}
+        className="card mt-4 flex min-h-14 items-center gap-3 p-3.5"
+      >
+        <Icon name="route" size={20} className="shrink-0 text-accent-ink" />
+        <span className="min-w-0 flex-1">
+          <span className="block font-semibold">Investigate weak links across lifts</span>
+          <span className="block text-sm text-text-2">Trace possible causes back to your strength goals.</span>
+        </span>
+        <Icon name="chevronRight" size={18} className="shrink-0 text-text-3" />
+      </Link>
       <div className="mt-4 space-y-4">
         {state.reports.map((r) => (
           <LiftReport key={r.lift} report={r} active={state.interventions.find((i) => i.liftKey === r.lift && i.status === 'active' && i.kind !== 'deload') ?? null} asOf={state.asOf} />

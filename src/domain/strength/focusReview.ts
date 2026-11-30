@@ -1,6 +1,8 @@
 import { toAnalyticsSet, type RawSet } from '../analytics/dashboard'
+import { getExercise } from '../catalog/catalog'
 import { analyzeExperiment } from '../lab/experiment'
 import { parseComparableKey } from '../lifts/comparable'
+import { checkExercise, type SafetyConstraints } from '../resilience/safety'
 import { median } from '../stats/robust'
 import { addDays, dayNumber, type LocalDate } from '../time/time'
 import { estimate1rm, type E1rmMethod } from './e1rm'
@@ -30,6 +32,8 @@ export interface FocusMetricSpec {
   lift?: LiftGroup
   reps?: number
   side?: RawSet['side']
+  fixedLoadKg?: number
+  rir?: number
   target?: number
   tracking: FocusMetricTracking
   phase?: FocusPhase
@@ -39,8 +43,22 @@ export interface FocusMetricSpec {
   observations?: FocusObservation[]
 }
 
+interface InvestigationRule {
+  measurementId: string
+  supportsWhen: 'below' | 'at-least'
+  threshold: number
+}
+
+interface InvestigationProtocol {
+  stage: 'check' | 'training'
+  measurementIds: readonly string[]
+  decision?: InvestigationRule & { comparison?: InvestigationRule }
+  startedAt?: number
+}
+
 export interface FocusSet extends RawSet {
   slotId: string | null
+  durationMeasured?: boolean
   braceAssessment?: 'held' | 'lost' | null
   phaseAssessment?: { phase: FocusPhase; outcome: 'controlled' | 'limited' } | null
 }
@@ -72,6 +90,7 @@ export interface ReviewableFocus {
   baseline: readonly FocusMetricSpec[]
   pauses: readonly { startedOn: LocalDate; endedOn: LocalDate | null }[]
   dose?: { setsPerSession: number; sessionsPerWeek: number }
+  investigation?: InvestigationProtocol
 }
 
 export interface FocusDose {
@@ -125,6 +144,7 @@ interface ReviewInput extends DoseInput {
 }
 
 export const MIN_FOCUS_SESSIONS = 3
+export const MIN_INVESTIGATION_SESSIONS = 2
 const BASELINE_DAYS = 28
 const WORK_TYPES = new Set(['working', 'top', 'backoff', 'amrap', 'timed'])
 
@@ -276,6 +296,7 @@ function metricPoints(
   spec: FocusMetricSpec,
   input: EvidenceInput,
   dates: (date: LocalDate) => boolean,
+  options?: { startedAt?: number; explicit?: boolean },
 ) {
   const sessions = eligibleSessions(input.sessions, input.asOf)
   const points: MetricPoint[] = []
@@ -285,8 +306,19 @@ function metricPoints(
       !logIsCompleted(raw) ||
       !sessions.has(raw.sessionId) ||
       !dates(raw.localDate) ||
+      (options?.startedAt !== undefined && raw.completedAt < options.startedAt) ||
       (spec.side !== undefined && raw.side !== spec.side) ||
-      (spec.reps !== undefined && raw.reps !== spec.reps)
+      (spec.reps !== undefined && raw.reps !== spec.reps) ||
+      (spec.fixedLoadKg !== undefined && Math.abs((raw.loadKg ?? 0) - spec.fixedLoadKg) > 1e-6) ||
+      (spec.rir !== undefined && effort(raw) !== spec.rir)
+    )
+      continue
+    if (
+      options?.explicit &&
+      ((spec.tracking === 'duration' && raw.durationMeasured !== true) ||
+        (spec.tracking === 'brace' && !raw.braceAssessment) ||
+        (spec.tracking === 'phase' && !raw.phaseAssessment) ||
+        (isMovementCheck(spec.tracking) && effort(raw) === undefined))
     )
       continue
     const set = toAnalyticsSet(raw)
@@ -315,20 +347,187 @@ function metricPoints(
   return points
 }
 
-function onePerSession(points: readonly MetricPoint[], technique: boolean): MetricPoint[] {
+function onePerSession(
+  points: readonly MetricPoint[],
+  technique: boolean,
+  byDate = false,
+): MetricPoint[] {
   const bySession = new Map<string, MetricPoint>()
   for (const point of points) {
-    const old = bySession.get(point.sessionId)
+    const id = byDate ? point.localDate : point.sessionId
+    const old = bySession.get(id)
     if (
       !old ||
       (technique ? point.value < old.value : point.value > old.value) ||
       (point.value === old.value && (point.setId ?? '').localeCompare(old.setId ?? '') < 0)
     )
-      bySession.set(point.sessionId, point)
+      bySession.set(id, point)
   }
   return [...bySession.values()].sort(
     (a, b) => a.localDate.localeCompare(b.localDate) || a.sessionId.localeCompare(b.sessionId),
   )
+}
+
+interface InvestigationMetric {
+  result: FocusMetricResult
+  points: MetricPoint[]
+}
+
+export type InvestigationOutcome = 'supports' | 'weakens' | 'mixed' | 'recorded'
+
+export interface InvestigationCheckReview {
+  outcome: InvestigationOutcome | 'more-data' | 'restricted'
+  summary: string
+  measurements: FocusMetricResult[]
+}
+
+type CheckInput = EvidenceInput & { focus: ReviewableFocus; restricted?: boolean }
+
+export function investigationRestricted(
+  focus: Pick<ReviewableFocus, 'exerciseId' | 'baseline'>,
+  constraints: SafetyConstraints,
+): boolean {
+  const exerciseIds = new Set([
+    focus.exerciseId,
+    ...focus.baseline.map((metric) => metric.exerciseId),
+  ])
+  return [...exerciseIds].some((id) => {
+    const exercise = getExercise(id)
+    if (!exercise) return true
+    const safety = checkExercise(exercise, constraints)
+    if (safety.mode !== 'ok') return true
+    if (safety.maxLoadKg === null || exercise.loadConvention === 'none') return false
+    const checks = focus.baseline.filter((metric) => metric.exerciseId === id)
+    return (
+      !checks.length ||
+      checks.some(
+        (check) => check.fixedLoadKg === undefined || check.fixedLoadKg > safety.maxLoadKg!,
+      )
+    )
+  })
+}
+
+function checkMetric(
+  spec: FocusMetricSpec,
+  input: CheckInput,
+  startedAt?: number,
+): InvestigationMetric {
+  const prior = spec.observations ?? []
+  const isTechnique = isMovementCheck(spec.tracking)
+  const knownEffort = median(prior.flatMap((point) => point.rir ?? []))
+  const knownLoad = isTechnique ? median(prior.flatMap((point) => point.loadKg ?? [])) : null
+  const cohorts = new Map<string, MetricPoint[]>()
+  for (const point of metricPoints(
+    spec,
+    input,
+    (date) => followDay(input.focus, date, input.asOf),
+    { startedAt, explicit: true },
+  )) {
+    if (knownEffort !== null && (point.rir === undefined || Math.abs(point.rir - knownEffort) > 1))
+      continue
+    if (
+      knownLoad !== null &&
+      (point.loadKg === undefined || Math.abs(point.loadKg / knownLoad - 1) > 0.05)
+    )
+      continue
+    // A deliberately easy set cannot establish a strength shortfall. Require comparable effort
+    // to interpret a load check. Missing effort remains visible as a request for more evidence.
+    if (
+      (spec.tracking === 'load' || spec.tracking === 'e1rm') &&
+      (point.rir === undefined || point.rir > 3)
+    )
+      continue
+    const key = JSON.stringify([
+      point.key,
+      point.side,
+      point.reps,
+      isTechnique && knownLoad === null ? point.loadKg : null,
+      knownEffort === null ? point.rir : null,
+    ])
+    const cohort = cohorts.get(key) ?? []
+    cohort.push(point)
+    cohorts.set(key, cohort)
+  }
+  const independentDays = (cohort: MetricPoint[]) =>
+    onePerSession(onePerSession(cohort, isTechnique), isTechnique, true)
+  const points =
+    [...cohorts.entries()]
+      .map(([key, cohort]) => ({ key, points: independentDays(cohort) }))
+      .sort(
+        (a, b) =>
+          b.points.length - a.points.length ||
+          b.points.at(-1)!.localDate.localeCompare(a.points.at(-1)!.localDate) ||
+          a.key.localeCompare(b.key),
+      )[0]
+      ?.points.slice(-60) ?? []
+  const summarize = (observations: readonly FocusObservation[]) =>
+    isTechnique && observations.length
+      ? observations.reduce((sum, point) => sum + point.value, 0) / observations.length
+      : median(observations.map((point) => point.value))
+  return {
+    points,
+    result: {
+      id: spec.id,
+      label: spec.label,
+      kind: spec.kind,
+      tracking: spec.tracking,
+      baseline: summarize(prior),
+      followup: summarize(points),
+      baselineCount: prior.length,
+      followupCount: points.length,
+      verdict: points.length < MIN_INVESTIGATION_SESSIONS ? 'insufficient' : 'inconclusive',
+      evidenceIds: points.map((point) => point.sessionId),
+    },
+  }
+}
+
+const CHECK_SUMMARY: Record<InvestigationCheckReview['outcome'], string> = {
+  'more-data':
+    'Log two comparable sessions on different days for each check. Match the setup, reps and effort and record the requested observation.',
+  restricted:
+    'A current restriction affects this check. Review your training constraints before continuing.',
+  supports:
+    'The same pattern appeared on different days. The result supports the link this check was designed to test.',
+  weakens:
+    'The comparable checks did not reproduce the expected pattern. Reassess the other explanations before changing the plan.',
+  mixed:
+    'The check results point in different directions. Repeat the check or review the competing explanations before changing the plan.',
+  recorded:
+    'The check adds a comparable baseline. Further evidence is needed to distinguish the possible explanations.',
+}
+
+/** A prospective check records a predefined result separately from the later transfer trial. */
+export function reviewInvestigationCheck(input: CheckInput): InvestigationCheckReview | null {
+  const protocol = input.focus.investigation
+  if (protocol?.stage !== 'check') return null
+  const metrics = new Map(
+    input.focus.baseline
+      .filter((spec) => protocol.measurementIds.includes(spec.id))
+      .map((spec) => [spec.id, checkMetric(spec, input, protocol.startedAt)]),
+  )
+  const decision = protocol.decision
+  const rules = decision ? [decision, ...(decision.comparison ? [decision.comparison] : [])] : []
+  const hasEvidence = (id: string) =>
+    (metrics.get(id)?.points.length ?? 0) >= MIN_INVESTIGATION_SESSIONS
+  let outcome: InvestigationCheckReview['outcome'] = 'recorded'
+  if (input.restricted) outcome = 'restricted'
+  else if (!protocol.measurementIds.length || !protocol.measurementIds.every(hasEvidence))
+    outcome = 'more-data'
+  else if (rules.length && rules.every(({ measurementId }) => hasEvidence(measurementId))) {
+    const comparisons = rules.flatMap((rule) =>
+      metrics.get(rule.measurementId)!.points.map(({ value }) =>
+        rule.supportsWhen === 'below' ? value < rule.threshold : value >= rule.threshold,
+      ),
+    )
+    if (comparisons.every(Boolean)) outcome = 'supports'
+    else if (comparisons.some(Boolean)) outcome = 'mixed'
+    else outcome = 'weakens'
+  }
+  return {
+    outcome,
+    summary: CHECK_SUMMARY[outcome],
+    measurements: [...metrics.values()].map(({ result }) => result),
+  }
 }
 
 /** Freeze one equipment/standard/side/rep protocol and its observations when the athlete starts. */
@@ -401,7 +600,9 @@ function matchedFollowup(
           Math.abs(point.loadKg / prior.loadKg - 1) <= 0.05,
       ))
   return onePerSession(
-    metricPoints(spec, input, (date) => followDay(input.focus, date, input.asOf)).filter(match),
+    metricPoints(spec, input, (date) => followDay(input.focus, date, input.asOf), {
+      startedAt: input.focus.investigation?.startedAt,
+    }).filter(match),
     isTechnique,
   )
 }
