@@ -45,6 +45,8 @@ PHASES = {
     'back-squat': ('At depth', 'Standing setup', True),
     'bench-press': ('Lockout', 'Chest touch', False),
     'deadlift': ('Floor setup', 'Lockout', False),
+    'hip-thrust': ('Hips extended', 'Lowered position', True),
+    'pallof-press': ('Arms extended', 'Handle at chest', True),
 }
 
 
@@ -59,7 +61,7 @@ def main():
     parser.add_argument('--check-reach', action='store_true', help='Report unreachable joint targets without rendering')
     views = parser.add_mutually_exclusive_group()
     views.add_argument('--alignment', action='store_true', help='Render the plank and push-up alignment illustrations')
-    views.add_argument('--phase-views', action='store_true', help='Also render a second phase for the Big Three')
+    views.add_argument('--phase-views', action='store_true', help='Also render second positions for selected exercises')
     parser.add_argument('ids', nargs='*', help='Render only these IDs when provided')
     options = parser.parse_args(sys.argv[sys.argv.index('--') + 1:])
     recipe = {exercise: pose for pose, ids in RECIPES.items() for exercise in ids.split()}

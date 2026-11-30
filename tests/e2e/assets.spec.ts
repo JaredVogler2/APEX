@@ -55,12 +55,14 @@ test.describe('local artwork', () => {
     await expect(page.getByRole('img', { name: 'Movement illustration for Plank' })).toBeVisible()
   })
 
-  test('the competition lifts show two loaded positions', async ({ page }) => {
+  test('competition and support lifts show two loaded positions', async ({ page }) => {
     await onboardSkipping(page)
     for (const [id, initial, alternate] of [
       ['back-squat', 'At depth', 'Standing setup'],
       ['bench-press', 'Lockout', 'Chest touch'],
       ['deadlift', 'Floor setup', 'Lockout'],
+      ['hip-thrust', 'Hips extended', 'Lowered position'],
+      ['pallof-press', 'Arms extended', 'Handle at chest'],
     ] as const) {
       await page.goto(`/exercises/${id}`)
       const positions = page.getByRole('group', { name: 'Movement positions' })
@@ -90,14 +92,22 @@ test.describe('local artwork', () => {
     await expect(guide).toBeHidden()
     await expect(page.getByTestId('start-plan')).toBeEnabled()
 
+    await page.setViewportSize({ width: 390, height: 640 })
     await page.goto('/train')
     await page.getByRole('button', { name: 'Bench', exact: true }).click()
     const load = page.getByTestId('load-stepper').getByRole('textbox')
     await load.fill('135')
     await load.press('Enter')
+    await page.getByRole('button', { name: 'Pause workout', exact: true }).click()
+    await expect(page.getByText('Workout paused', { exact: true })).toBeVisible()
+    await page.getByRole('button', { name: 'Resume workout', exact: true }).click()
+    await expect(page.getByText('Workout paused', { exact: true })).toBeHidden()
     const session = page.url()
     await context.setOffline(true)
-    await page.getByRole('button', { name: 'How to do Bench press', exact: true }).click()
+    await page
+      .locator('header')
+      .getByRole('button', { name: 'How to do Bench press', exact: true })
+      .click()
     await expect
       .poll(() => guide.getByRole('img').evaluate((img: HTMLImageElement) => img.naturalWidth))
       .toBeGreaterThan(0)

@@ -16,5 +16,17 @@
     "alternateFirst": false,
     "caption": "Finish tall with hips and knees extended and the bar against the thighs.",
     "main": "Floor setup"
+  },
+  "hip-thrust": {
+    "alternate": "Lowered position",
+    "alternateFirst": true,
+    "caption": "Lower the hips under control while keeping your upper back supported and both feet planted.",
+    "main": "Hips extended"
+  },
+  "pallof-press": {
+    "alternate": "Handle at chest",
+    "alternateFirst": true,
+    "caption": "Stand side-on to the pulley and hold the handle against the center of your chest with both hands.",
+    "main": "Arms extended"
   }
 }

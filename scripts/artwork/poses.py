@@ -451,19 +451,26 @@ def step_work(studio, name):
     return SIDE, 'Step forward and bend both knees under control between steps.'
 
 
-def hip_work(studio, name):
+def hip_work(studio, name, phase='main'):
     a = studio.athlete
     thrust = name == 'hip-thrust'
     if thrust:
-        a.torso(point(0, -0.06, 0.55), -86, head_pitch=17)
+        lowered = phase == 'alternate'
+        hips = point(0, 0.015, 0.328) if lowered else point(0, -0.06, 0.55)
+        a.torso(hips, -55 if lowered else -86, head_pitch=17)
         stance(a, width=0.18, y=-0.40, toes=12)
         studio.bench(0.49, height=0.451, length=0.48)
-        center = point(0, -0.061, 0.666)
+        center = hips + point(0, -0.001, 0.116)
         for side, sign in SIDES.items():
             a.arm(side, center + point(sign * 0.25, 0, 0), direction=(0, -1, 0), normal=(0, 0, -1), pole=(sign * 0.66, 0, 0.1))
         studio.bar(center, radius=0.182)
         studio.rod(center - point(0.21, 0, 0), center + point(0.21, 0, 0), 0.042, studio.rubber)
-        return SIDE, 'Rest your upper back on the bench and finish with the hips extended.'
+        caption = (
+            'Lower the hips under control while keeping your upper back supported and both feet planted.'
+            if lowered else
+            'Press through both feet to extend your hips, keeping the bar supported in the hip crease.'
+        )
+        return SIDE, caption
     if name == 'hamstring-bridge-iso':
         a.torso(point(0, 0.06, 0.343), -116, head_pitch=44)
         for side, sign in SIDES.items():
@@ -820,19 +827,25 @@ def shoulder_work(studio, name):
     return FRONT, 'Raise the weights to about shoulder height with softly bent elbows.'
 
 
-def cables(studio, name):
+def cables(studio, name, phase='main'):
     a = studio.athlete
     a.torso(point(0, 0.052, 0.878), 7 if name == 'triceps-pushdown' else 0)
     stance(a, width=0.16, y=-0.03)
     if name == 'pallof-press':
         studio.tower(-0.96, -0.30, 1.64)
-        grip = point(0, -0.483, 1.248)
+        setup = phase == 'alternate'
+        grip = point(0, -0.158 if setup else -0.483, 1.248)
         for side, sign in SIDES.items():
             a.arm(side, grip + point(sign * 0.036, 0, 0), direction=(0, -1, 0), normal=(-sign, 0, -0.1), pole=(sign * 0.75, 0, -1))
         studio.rod(grip - point(0, 0, 0.06), grip + point(0, 0, 0.062), 0.021, studio.rubber)
         anchor = point(-0.83, -0.30, 1.249)
         studio.cable(anchor, grip)
-        return (2.44, -5.5, 1.4), 'Stand side-on to the anchor and press straight out without turning your torso.'
+        caption = (
+            'Stand side-on to the pulley and hold the handle against the center of your chest with both hands.'
+            if setup else
+            'Press the handle straight forward. Keep your shoulders and hips square as the cable pulls sideways.'
+        )
+        return (2.44, -5.5, 1.4), caption
     if name == 'cable-fly':
         for side, sign in SIDES.items():
             studio.tower(sign * 0.96, 0.265, 1.68)

@@ -13,8 +13,14 @@ describe('exercise artwork', () => {
     expect(missing.map((exercise) => exercise.id)).toEqual([])
   })
 
-  it('has distinct position illustrations and captions for the competition lifts', () => {
-    expect(Object.keys(phases)).toEqual(['back-squat', 'bench-press', 'deadlift'])
+  it('has distinct position illustrations and captions for competition and support lifts', () => {
+    expect(Object.keys(phases)).toEqual([
+      'back-squat',
+      'bench-press',
+      'deadlift',
+      'hip-thrust',
+      'pallof-press',
+    ])
     for (const [id, phase] of Object.entries(phases)) {
       expect(phase.caption).toBeTruthy()
       expect(phase.alternate).not.toBe(phase.main)
