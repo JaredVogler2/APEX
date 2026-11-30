@@ -19,7 +19,16 @@ import {
   type IntakeTotals,
 } from '../../domain/fueling/fueling'
 import { templateById } from '../../domain/planner/templates'
-import { addDays, isLocalDate, localDateOf, type LocalDate } from '../../domain/time/time'
+import { getExercise } from '../../domain/catalog/catalog'
+import { median } from '../../domain/stats/robust'
+import {
+  addDays,
+  isLocalDate,
+  isoWeekKey,
+  localDateOf,
+  weekStart,
+  type LocalDate,
+} from '../../domain/time/time'
 import type { ApexDB } from '../db'
 import { RepoError } from '../errors'
 import { tx, validate, type RepoCtx } from '../repo'
@@ -29,13 +38,47 @@ import { getActiveProgram } from './programs'
 
 const INTAKE_PREFIX = 'fueling.intake.v1.'
 
-async function scheduledDays(db: ApexDB) {
+async function strengthDays(db: ApexDB, day: LocalDate) {
   const [program, profile] = await Promise.all([getActiveProgram(db), getProfile(db)])
-  return (
+  const scheduled =
     (program ? templateById(program.templateId)?.days.length : null) ??
     profile?.trainingDaysPerWeek ??
     null
+  const currentWeek = weekStart(day)
+  const windowStart = addDays(currentWeek, -28)
+  if (program && program.startedOn > windowStart)
+    return { days: scheduled, basis: 'scheduled' as const }
+  const [sessions, sets] = await Promise.all([
+    db.sessions.where('localDate').between(windowStart, currentWeek, true, false).toArray(),
+    db.sets.where('localDate').between(windowStart, currentWeek, true, false).toArray(),
+  ])
+  const completed = new Set(
+    sessions
+      .filter((session) => session.deletedAt === null && session.status === 'completed')
+      .map((session) => session.id),
   )
+  const daysByWeek = new Map<string, Set<LocalDate>>()
+  for (const set of sets) {
+    if (
+      set.deletedAt !== null ||
+      !completed.has(set.sessionId) ||
+      !set.completed ||
+      set.setType === 'warmup' ||
+      (set.reps ?? 0) <= 0
+    )
+      continue
+    const category = getExercise(set.exerciseId)?.category
+    if (category !== 'competition' && category !== 'variation' && category !== 'accessory') continue
+    const week = isoWeekKey(set.localDate)
+    const days = daysByWeek.get(week) ?? new Set<LocalDate>()
+    days.add(set.localDate)
+    daysByWeek.set(week, days)
+  }
+  const observed =
+    daysByWeek.size >= 3 ? median([...daysByWeek.values()].map((days) => days.size)) : null
+  return observed !== null
+    ? { days: Math.round(observed), basis: 'completed' as const }
+    : { days: scheduled, basis: 'scheduled' as const }
 }
 
 async function weighIns(db: ApexDB, day: LocalDate) {
@@ -75,12 +118,15 @@ export async function readFueling(
   asOf: LocalDate,
   options?: { sessionsPerWeek?: number | null },
 ) {
-  const [row, weights, intake, sessionsPerWeek] = await Promise.all([
+  const [row, weights, intake, training] = await Promise.all([
     db.settings.get(SETTINGS.fuelingGoal.key),
     weighIns(db, asOf),
     recentIntake(db, addDays(asOf, -REVIEW_DAYS), asOf),
-    options?.sessionsPerWeek !== undefined ? options.sessionsPerWeek : scheduledDays(db),
+    options?.sessionsPerWeek !== undefined
+      ? { days: options.sessionsPerWeek, basis: 'scheduled' as const }
+      : strengthDays(db, asOf),
   ])
+  const sessionsPerWeek = training.days
   const goal = parseSetting(SETTINGS.fuelingGoal, row?.value)
   const { currentKg, enoughData } = fuelingWeightTrend(weights, asOf)
   const summary = goal ? fuelingSummary(goal, currentKg, sessionsPerWeek, enoughData) : null
@@ -92,6 +138,7 @@ export async function readFueling(
     intake,
     currentKg,
     sessionsPerWeek,
+    trainingBasis: training.basis,
   }
 }
 
@@ -128,86 +175,91 @@ export async function saveFuelingGoal(ctx: RepoCtx, input: FuelingDraft, expecte
   const draft = validate(FuelingDraftSchema, input, 'fueling plan')
   const day = asOf(ctx)
   const { db } = ctx
-  return tx(ctx, [db.settings, db.bodyMetrics, db.programs, db.profiles], async () => {
-    const [row, weights, days] = await Promise.all([
-      db.settings.get(SETTINGS.fuelingGoal.key),
-      weighIns(db, day),
-      scheduledDays(db),
-    ])
-    const revision = row?.updatedAt ?? null
-    checkRevision(revision, expected)
-    const previous = parseSetting(SETTINGS.fuelingGoal, row?.value)
-    const sameWeightGoal = previous?.mode === draft.mode && previous.targetKg === draft.targetKg
-    const current =
-      fuelingWeightTrend(weights, day).currentKg ?? (sameWeightGoal ? previous.referenceKg : null)
-    if (current === null)
-      throw new RepoError('validation', 'Log a recent weigh-in to set your plan.')
-    if (
-      !sameWeightGoal &&
-      ((draft.mode === 'gain' && draft.targetKg <= current) ||
-        (draft.mode === 'lose' && draft.targetKg >= current))
-    )
-      throw new RepoError(
-        'validation',
-        draft.mode === 'gain'
-          ? 'Choose a target above your current weight.'
-          : 'Choose a target below your current weight.',
+  return tx(
+    ctx,
+    [db.settings, db.bodyMetrics, db.programs, db.profiles, db.sessions, db.sets],
+    async () => {
+      const [row, weights, training] = await Promise.all([
+        db.settings.get(SETTINGS.fuelingGoal.key),
+        weighIns(db, day),
+        strengthDays(db, day),
+      ])
+      const days = training.days
+      const revision = row?.updatedAt ?? null
+      checkRevision(revision, expected)
+      const previous = parseSetting(SETTINGS.fuelingGoal, row?.value)
+      const sameWeightGoal = previous?.mode === draft.mode && previous.targetKg === draft.targetKg
+      const current =
+        fuelingWeightTrend(weights, day).currentKg ?? (sameWeightGoal ? previous.referenceKg : null)
+      if (current === null)
+        throw new RepoError('validation', 'Log a recent weigh-in to set your plan.')
+      if (
+        !sameWeightGoal &&
+        ((draft.mode === 'gain' && draft.targetKg <= current) ||
+          (draft.mode === 'lose' && draft.targetKg >= current))
       )
-    if (
-      !sameWeightGoal &&
-      draft.mode === 'maintain' &&
-      Math.abs(draft.targetKg - current) > current * 0.01
-    )
-      throw new RepoError('validation', 'Choose a maintenance target near your current weight.')
-    if (
-      (draft.mode === 'maintain' && draft.pacePctPerWeek !== 0) ||
-      (draft.mode === 'gain' && (draft.pacePctPerWeek < 0.1 || draft.pacePctPerWeek > 0.5)) ||
-      (draft.mode === 'lose' && (draft.pacePctPerWeek < 0.1 || draft.pacePctPerWeek > 0.75))
-    )
-      throw new RepoError('validation', 'Choose a pace in the range shown for your goal.')
-
-    const sameMaintenance =
-      previous && sameMaintenanceInputs(previous.maintenance, draft.maintenance)
-    const maintenanceKcal = sameMaintenance
-      ? previous.maintenanceKcal
-      : startingMaintenance(current, draft.maintenance)
-    const calibrationKcal = sameMaintenance ? previous.calibrationKcal : 0
-    const adjustedMaintenance = maintenanceKcal + calibrationKcal
-    if (adjustedMaintenance < MIN_FUELING_KCAL || adjustedMaintenance > MAX_FUELING_KCAL)
-      throw new RepoError('validation', 'Enter a maintenance intake in the supported range.')
-    const balanceKcal =
-      draft.balanceKcal ??
-      startingBalance(draft.mode, current, draft.pacePctPerWeek, adjustedMaintenance)
-    const { min, max } = balanceLimits(draft.mode, adjustedMaintenance)
-    if (balanceKcal < min || balanceKcal > max)
-      throw new RepoError(
-        'validation',
-        `Enter a calorie balance between ${min} and ${max} kcal/day.`,
+        throw new RepoError(
+          'validation',
+          draft.mode === 'gain'
+            ? 'Choose a target above your current weight.'
+            : 'Choose a target below your current weight.',
+        )
+      if (
+        !sameWeightGoal &&
+        draft.mode === 'maintain' &&
+        Math.abs(draft.targetKg - current) > current * 0.01
       )
+        throw new RepoError('validation', 'Choose a maintenance target near your current weight.')
+      if (
+        (draft.mode === 'maintain' && draft.pacePctPerWeek !== 0) ||
+        (draft.mode === 'gain' && (draft.pacePctPerWeek < 0.1 || draft.pacePctPerWeek > 0.5)) ||
+        (draft.mode === 'lose' && (draft.pacePctPerWeek < 0.1 || draft.pacePctPerWeek > 0.75))
+      )
+        throw new RepoError('validation', 'Choose a pace in the range shown for your goal.')
 
-    const energyStable =
-      sameWeightGoal &&
-      sameMaintenance &&
-      previous.pacePctPerWeek === draft.pacePctPerWeek &&
-      previous.balanceKcal === balanceKcal
-    const next = validate(
-      FuelingGoalSchema,
-      {
-        ...draft,
-        version: 1,
-        startedOn: sameWeightGoal ? previous.startedOn : day,
-        reviewedFrom: energyStable ? previous.reviewedFrom : day,
-        referenceKg: energyStable ? previous.referenceKg : current,
-        maintenanceKcal,
-        calibrationKcal,
-        balanceKcal,
-        proteinG: draft.proteinG ?? proteinSuggestion(current, draft.mode, days),
-        proteinDaysPerWeek: days,
-      },
-      'fueling plan',
-    )
-    await writeGoal(ctx, next, revision)
-  })
+      const sameMaintenance =
+        previous && sameMaintenanceInputs(previous.maintenance, draft.maintenance)
+      const maintenanceKcal = sameMaintenance
+        ? previous.maintenanceKcal
+        : startingMaintenance(current, draft.maintenance)
+      const calibrationKcal = sameMaintenance ? previous.calibrationKcal : 0
+      const adjustedMaintenance = maintenanceKcal + calibrationKcal
+      if (adjustedMaintenance < MIN_FUELING_KCAL || adjustedMaintenance > MAX_FUELING_KCAL)
+        throw new RepoError('validation', 'Enter a maintenance intake in the supported range.')
+      const balanceKcal =
+        draft.balanceKcal ??
+        startingBalance(draft.mode, current, draft.pacePctPerWeek, adjustedMaintenance)
+      const { min, max } = balanceLimits(draft.mode, adjustedMaintenance)
+      if (balanceKcal < min || balanceKcal > max)
+        throw new RepoError(
+          'validation',
+          `Enter a calorie balance between ${min} and ${max} kcal/day.`,
+        )
+
+      const energyStable =
+        sameWeightGoal &&
+        sameMaintenance &&
+        previous.pacePctPerWeek === draft.pacePctPerWeek &&
+        previous.balanceKcal === balanceKcal
+      const next = validate(
+        FuelingGoalSchema,
+        {
+          ...draft,
+          version: 1,
+          startedOn: sameWeightGoal ? previous.startedOn : day,
+          reviewedFrom: energyStable ? previous.reviewedFrom : day,
+          referenceKg: energyStable ? previous.referenceKg : current,
+          maintenanceKcal,
+          calibrationKcal,
+          balanceKcal,
+          proteinG: draft.proteinG ?? proteinSuggestion(current, draft.mode, days),
+          proteinDaysPerWeek: days,
+        },
+        'fueling plan',
+      )
+      await writeGoal(ctx, next, revision)
+    },
+  )
 }
 
 export async function stopFuelingGoal(ctx: RepoCtx, expected: number | null) {

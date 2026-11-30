@@ -15,6 +15,11 @@ export function useTrainingFocuses() {
   return useLiveQuery(() => listTrainingFocuses(db), [db])
 }
 
+export function useActiveTrainingFocus() {
+  const { db } = useDb()
+  return useLiveQuery(() => getActiveTrainingFocus(db), [db])
+}
+
 export function maintenanceFollowupDue(focus: TrainingFocus, asOf: LocalDate) {
   const review = focus.reviews.at(-1)
   return (
@@ -90,11 +95,17 @@ export async function loadFocusReviewSamples(
     slots,
     restricted,
     programChanges: [
-      ...programs.filter((program) => program.deletedAt === null).map((program) => program.startedOn),
-      ...changes.filter((change) =>
-        change.deletedAt === null && change.status !== 'rejected' &&
-        (change.kind === 'deload' || (change.liftKey && focus.lifts?.includes(change.liftKey))),
-      ).map((change) => change.startedOn),
+      ...programs
+        .filter((program) => program.deletedAt === null)
+        .map((program) => program.startedOn),
+      ...changes
+        .filter(
+          (change) =>
+            change.deletedAt === null &&
+            change.status !== 'rejected' &&
+            (change.liftKey === 'all' || focus.lifts?.includes(change.liftKey)),
+        )
+        .map((change) => change.startedOn),
     ],
     bodyweight: bodyweight
       .filter((item) => item.deletedAt === null)

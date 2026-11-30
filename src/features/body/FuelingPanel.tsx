@@ -175,7 +175,7 @@ export function FuelingPanel({ onOpenWeight }: { onOpenWeight: () => void }) {
                 training and rest days.
               </p>
               {proteinReviewDue ? (
-                <p>Your training schedule changed. Review your protein target.</p>
+                <p>Your training pattern changed. Review your protein target.</p>
               ) : null}
               {summary.mode !== 'maintain' ? (
                 <p>
@@ -574,7 +574,7 @@ function FuelingEditor({
           hint={
             suggestedProtein === null
               ? 'Log a recent weigh-in to calculate a suggestion.'
-              : `Suggested ${suggestedProtein} g/day based on your weight, goal${state.sessionsPerWeek ? ` and ${state.sessionsPerWeek} scheduled training days` : ''}. Clear the field to use it.`
+              : `Suggested ${suggestedProtein} g/day based on your weight, goal${state.sessionsPerWeek ? ` and ${state.sessionsPerWeek} ${state.trainingBasis === 'completed' ? 'logged strength' : 'scheduled training'} days per week` : ''}. Clear the field to use it.`
           }
         >
           <TextInput
