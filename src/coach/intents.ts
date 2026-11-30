@@ -438,8 +438,8 @@ export function resolveIntent(
 /** Starter actions for the Coach tab, based on what local data can actually support. */
 export function starterIntents(env: IntentAvailability): IntentCall[] {
   const out: IntentCall[] = [
-    { id: 'investigate-weakness', params: {} },
     { id: 'full-review', params: {} },
+    { id: 'investigate-weakness', params: {} },
   ]
   const stalled =
     env.plateau?.reports.filter(
