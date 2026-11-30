@@ -12,7 +12,6 @@ import { Button } from '../../ui/Button'
 import { Icon, type IconName } from '../../ui/Icon'
 import {
   Card,
-  Chip,
   List,
   ListRow,
   PageHeader,
@@ -70,25 +69,37 @@ export function CoachScreen() {
         title="Coach"
         subtitle={
           flow.aiReady
-            ? 'Ask about your training. Answers cite your own logs; changes are only proposals.'
+            ? 'Ask about your training and follow citations back to your logs.'
             : 'On-device answers from your logs. Connect an AI for conversations.'
         }
       />
 
-      <SectionTitle>Ask APEX</SectionTitle>
-      <Card className="space-y-3">
+      <Card className="mt-2 space-y-4 border border-accent/20 bg-linear-to-br from-accent-soft/55 to-surface">
+        <div className="flex items-center gap-3">
+          <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-accent-soft text-accent-ink">
+            <Icon name="sparkles" size={22} />
+          </span>
+          <h2 className="text-[21px] font-bold tracking-tight">Ask APEX</h2>
+        </div>
         {!dash ? (
           <Skeleton className="h-20" />
         ) : (
           <div
-            className="flex flex-wrap gap-2"
+            className="grid gap-2 sm:grid-cols-2"
+            role="group"
             aria-label="Suggested questions"
             data-testid="starter-intents"
           >
             {starters.map((c) => (
-              <Chip key={`${c.id}:${JSON.stringify(c.params)}`} onClick={() => flow.start(c)}>
-                {label(c)}
-              </Chip>
+              <Button
+                key={`${c.id}:${JSON.stringify(c.params)}`}
+                variant="secondary"
+                className="grid! grid-cols-[minmax(0,1fr)_auto] bg-surface py-2 text-left"
+                onClick={() => flow.start(c)}
+              >
+                <span>{label(c)}</span>
+                <Icon name="chevronRight" size={17} className="shrink-0 text-accent-ink" />
+              </Button>
             ))}
           </div>
         )}
@@ -106,9 +117,7 @@ export function CoachScreen() {
           </label>
           <TextInput
             id={inputId}
-            placeholder={
-              flow.aiReady ? 'Or ask anything…' : 'Free-form questions need an AI connection'
-            }
+            placeholder={flow.aiReady ? 'Or ask about your training…' : 'AI connection needed'}
             value={text}
             maxLength={1000}
             disabled={!flow.aiReady}
@@ -127,7 +136,7 @@ export function CoachScreen() {
         <p className="text-[13px] text-text-2">
           {flow.aiReady
             ? 'Nothing is sent until you tap. You review every proposed change.'
-            : 'Suggestions above work on this device without AI.'}
+            : 'Suggested questions work without AI.'}
         </p>
       </Card>
 
@@ -167,9 +176,6 @@ export function CoachScreen() {
         </>
       ) : null}
 
-      <SectionTitle>What APEX remembers</SectionTitle>
-      <MemoryCard />
-
       <SectionTitle>On-device insights</SectionTitle>
       {!insights ? (
         <div className="space-y-3">
@@ -185,18 +191,21 @@ export function CoachScreen() {
                   <Icon name={KIND_ICON[i.kind]} size={20} />
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="font-semibold">{i.title}</p>
+                  <h3 className="text-[16px] font-semibold">{i.title}</h3>
                   <p className="mt-0.5 text-[14px] text-text-2">{i.body}</p>
                   {i.evidence.length ? (
-                    <p className="mt-1 text-[12px] text-text-3">
-                      Based on {i.evidence.length} logged record{i.evidence.length === 1 ? '' : 's'}
+                    <p className="mt-2 flex items-center gap-1.5 text-[13px] text-text-2">
+                      <Icon name="database" size={14} className="shrink-0" />
+                      {i.evidence.length} supporting log{i.evidence.length === 1 ? '' : 's'}
                     </p>
                   ) : null}
                   {i.action ? (
                     <div className="mt-2">
                       <Button
                         size="sm"
-                        variant="secondary"
+                        variant="quiet"
+                        className="-ml-3 min-h-11!"
+                        iconRight="chevronRight"
                         onClick={() => {
                           const a = i.action!
                           if (a.route === 'lift')
@@ -218,6 +227,8 @@ export function CoachScreen() {
           ))}
         </div>
       )}
+      <SectionTitle>What APEX remembers</SectionTitle>
+      <MemoryCard />
       <SectionTitle>AI</SectionTitle>
       <AiStatusCard />
       {flow.sheet}

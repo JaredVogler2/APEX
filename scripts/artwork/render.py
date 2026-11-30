@@ -50,16 +50,19 @@ def main():
     parser.add_argument('--width', type=int, default=760)
     parser.add_argument('--engine', choices=('cycles', 'eevee'), default='eevee')
     parser.add_argument('--check-reach', action='store_true', help='Report unreachable joint targets without rendering')
+    parser.add_argument('--alignment', action='store_true', help='Render the plank and push-up alignment illustrations')
     parser.add_argument('ids', nargs='*', help='Render only these IDs when provided')
     options = parser.parse_args(sys.argv[sys.argv.index('--') + 1:])
     recipe = {exercise: pose for pose, ids in RECIPES.items() for exercise in ids.split()}
     catalog = (ROOT / 'src/domain/catalog/seed.ts').read_text()
     default_ids = re.findall(r"\bid: '([a-z0-9-]+)',", catalog)
-    ids = options.ids or default_ids
+    ids = options.ids or (['plank', 'push-up'] if options.alignment else default_ids)
     if missing := set(ids) - recipe.keys():
         parser.error('Missing recipes for ' + ', '.join(sorted(missing)))
     options.out.mkdir(parents=True, exist_ok=True)
-    studio = Studio(options.model, (options.width, round(options.width * 0.74)), options.samples, options.engine)
+    if options.alignment and set(ids) - {'plank', 'push-up'}:
+        parser.error('Alignment marks are defined for plank and push-up.')
+    studio = Studio(options.model, (options.width, round(options.width * 0.74)), options.samples, options.engine, alignment=options.alignment)
     captions_file = options.out / 'captions.json'
     captions = json.loads(captions_file.read_text()) if captions_file.exists() else {}
     for exercise in ids:
@@ -68,6 +71,12 @@ def main():
         if options.check_reach:
             if studio.athlete.unreached:
                 print(exercise + ' ' + ', '.join(studio.athlete.unreached))
+            continue
+        if options.alignment:
+            joints = studio.athlete.transforms
+            marks = [(joints[f'{joint}_l'][0] + joints[f'{joint}_r'][0]) / 2
+                     for joint in ('upperarm', 'thigh', 'foot')]
+            studio.render(options.out / f'{exercise}-alignment.png', view, marks)
             continue
         studio.render(options.out / f'{exercise}.png', view)
         captions[exercise] = caption

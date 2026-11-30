@@ -59,8 +59,8 @@ def material(name, hex_color, roughness=0.42, metallic=0, weave=0):
     return mat
 
 
-def athlete_material():
-    skin = material('Athlete surface', '99715C', 0.54, weave=0.08)
+def athlete_material(skin_color):
+    skin = material('Athlete surface', skin_color, 0.54, weave=0.08)
     nodes = skin.node_tree.nodes
     links = skin.node_tree.links
     shader = nodes.get('Principled BSDF')
@@ -122,7 +122,7 @@ def athlete_material():
 
 
 class Athlete:
-    def __init__(self, directory):
+    def __init__(self, directory, skin_color='99715C'):
         source = json.loads((directory / 'rig.json').read_text())
         self.rest = {
             name: tuple(Vector(item[end]['default_position']) for end in ('head', 'tail'))
@@ -160,7 +160,7 @@ class Athlete:
         mesh.from_pydata(self.vertices.tolist(), [], faces)
         self.model = bpy.data.objects.new('APEX training athlete', mesh)
         bpy.context.collection.objects.link(self.model)
-        mesh.materials.append(athlete_material())
+        mesh.materials.append(athlete_material(skin_color))
         rest_position = mesh.attributes.new('rest_position', 'FLOAT_VECTOR', 'POINT')
         rest_position.data.foreach_set('vector', self.vertices.ravel())
         for face in mesh.polygons:
@@ -295,7 +295,7 @@ class Athlete:
 
 
 class Studio:
-    def __init__(self, directory, resolution, samples, engine):
+    def __init__(self, directory, resolution, samples, engine, alignment=False):
         bpy.ops.wm.read_factory_settings(use_empty=True)
         self.scene = bpy.context.scene
         self.scene.render.engine = 'BLENDER_EEVEE_NEXT' if engine == 'eevee' else 'CYCLES'
@@ -320,11 +320,11 @@ class Studio:
         self.blue = material('Cobalt equipment pads', '345e8e', 0.51, weave=0.12)
         self.accent = material('Blue adjusters and bands', '3676ba', 0.42)
         self.wood = material('Laminated platform', 'c3aa88', 0.52)
-        self.wall = material('Backdrop', 'dbe3ea', 0.63)
+        self.wall = material('Backdrop', '182431' if alignment else 'dbe3ea', 0.63)
         self.props = []
         self.box((0, 0, -0.035), (200, 200, 0.067), self.wall, bevel=0)
         self.props.clear()
-        self.athlete = Athlete(directory)
+        self.athlete = Athlete(directory, skin_color='d5e5ed' if alignment else '99715C')
         self.lights = [
             self.area('Key', (2, -3.8, 5), 590, 3.6, (1, 0.92, 0.83)),
             self.area('Fill', (-3.7, -1.2, 3.5), 340, 3.8, (0.74, 0.85, 1)),
@@ -448,7 +448,7 @@ class Studio:
             bpy.data.meshes.remove(mesh)
         self.props.clear()
 
-    def render(self, path, view):
+    def render(self, path, view, guide_points=()):
         vertices = self.athlete.update()
         bpy.context.view_layer.update()
         direction = Vector(view).normalized()
@@ -463,5 +463,17 @@ class Studio:
         self.camera.location = target + direction * 5.8
         self.camera.rotation_euler = rot.to_euler()
         self.camera.data.ortho_scale = float(max(np.ptp(horizontal), np.ptp(vertical) * aspect) * 1.14)
+        if guide_points:
+            # Moving along the orthographic view preserves each joint's projected location.
+            marks = [joint + direction * 0.55 for joint in guide_points]
+            mint = material('Alignment guide', '63f5b5', 0.48)
+            shader = mint.node_tree.nodes.get('Principled BSDF')
+            shader.inputs['Emission Color'].default_value = mint.diffuse_color
+            shader.inputs['Emission Strength'].default_value = 1.1
+            for first, last in zip(marks, marks[1:]):
+                self.rod(first, last, 0.005, mint, sides=16)
+            for mark in marks:
+                bpy.ops.mesh.primitive_uv_sphere_add(segments=24, ring_count=12, radius=0.014, location=mark)
+                self.register(mint)
         self.scene.render.filepath = str(path)
         bpy.ops.render.render(write_still=True)

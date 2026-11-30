@@ -29,6 +29,8 @@ python scripts/artwork/package_frames.py "$frames"
 
 Pass exercise IDs after the renderer options to update individual stills in an existing frame directory. Review at phone size, then run `npm run verify` and the artwork browser tests.
 
+Plank and push-up also have a Body alignment view. Add `--alignment` to render those two plates, then export the `*-alignment.png` files as WebP to `src/assets/exercises/`. The line follows the projected shoulder, hip, and ankle landmarks in the guide pose.
+
 ## Interactive anatomy atlas
 
 - `src/features/body/atlas/` contains the grayscale WebP plates and matching region paths. The left side of each 640 × 640 plate is the front view and the right side is the back view.

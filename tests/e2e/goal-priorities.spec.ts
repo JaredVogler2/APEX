@@ -146,6 +146,18 @@ test.describe('goal training priorities', () => {
     await expect(priorities).toContainText(/deadlift/i)
     await expect(priorities).toContainText('1,000 lb total')
     await expect(priorities).toContainText('315 lb bench')
+    const lifts = priorities.getByRole('group', { name: 'Lifts linked to this priority' })
+    await lifts.getByRole('button', { name: 'Squat', exact: true }).click()
+    await expect(lifts.getByRole('button', { name: 'Squat', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    await expect(priorities.getByText(/Squat had reported brace loss in 2 sessions/)).toBeVisible()
+    await expect(priorities.getByText(/Bench press had reported brace loss/)).toHaveCount(0)
+    await priorities.getByText('How APEX ranks weak spots', { exact: true }).click()
+    await expect(
+      priorities.getByText(/Each movement is measured against its own prior best/),
+    ).toBeVisible()
     await expect(priorities.getByRole('button', { name: 'Start 4-week focus' })).toBeVisible()
     await expectNoHorizontalOverflow(page)
 
@@ -177,7 +189,9 @@ test.describe('goal training priorities', () => {
     await expect(priorities.getByText(/sampled workouts with reported brace loss/)).toHaveCount(0)
     await seedSharedBraceLoss(page, [-8, -4], false)
     await page.reload()
-    await expect(priorities.getByText('2/2 → 0/2 sampled workouts with reported brace loss')).toHaveCount(3)
+    await expect(
+      priorities.getByText('2/2 → 0/2 sampled workouts with reported brace loss'),
+    ).toHaveCount(3)
     await priorities.getByRole('button', { name: 'Finish review' }).click()
     await expect(priorities.getByText('No clear bottleneck yet')).toBeVisible()
   })
