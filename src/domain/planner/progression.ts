@@ -64,7 +64,7 @@ export function topTarget(i: TargetInput): Target {
       repsMax,
       rir,
       source: 'none',
-      reasons: [...reasons, `No history on this lift yet: choose a weight you could lift for ${reps} with ${rir + 1} to spare. Your logged set sets the next target.`],
+      reasons: [...reasons, `No history on this lift yet. Choose a weight you could lift for ${reps} reps with ${rir} to spare. Your logged set sets the next target.`],
     }
   }
   const fromE1rm = loadForReps(e1rm, reps, rir)

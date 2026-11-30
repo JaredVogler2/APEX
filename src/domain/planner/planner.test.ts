@@ -88,11 +88,12 @@ describe('planner — time budgets', () => {
 })
 
 describe('planner — inputs and safety', () => {
-  it('unknown baseline: no invented loads, a clear instruction instead', () => {
-    const p = planSession(base({ lifts: {} }))
+  it.each(['normal', 'low'] as const)('unknown baseline with %s readiness matches the prescribed effort', (readiness) => {
+    const p = planSession(base({ lifts: {}, readiness }))
     const top = mainTop(p, 'bench-press')!
     expect(top.targetLoadKg).toBeNull()
-    expect(p.slots[0]!.rationale).toMatch(/No history on this lift yet/)
+    expect(top.targetRir).toBe(readiness === 'low' ? 3 : 2)
+    expect(p.slots[0]!.rationale).toContain(`for ${top.targetReps} reps with ${top.targetRir} to spare`)
     expect(p.slots[0]!.prescription.some((x) => x.setType === 'warmup')).toBe(false)
   })
 

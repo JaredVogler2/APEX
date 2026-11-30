@@ -341,6 +341,35 @@ describe('sessions', () => {
     expect((await sessionBundle(db, session.id))!.sets).toHaveLength(1)
   })
 
+  it('requires confirmation for the current sets and restores a discarded workout as finished', async () => {
+    const { ctx, clock, session, bundle, db } = await setup()
+    await logSet(ctx, benchSet(session.id, bundle.slots[0]!.id))
+    await pauseSession(ctx, session.id)
+    clock.advance(60_000)
+    await expect(deleteSession(ctx, session.id, { confirmedActiveSetCount: 0 })).rejects.toMatchObject({
+      code: 'conflict',
+    })
+    expect((await getActiveSession(db))?.id).toBe(session.id)
+    expect((await sessionBundle(db, session.id))?.sets).toHaveLength(1)
+
+    await deleteSession(ctx, session.id, { confirmedActiveSetCount: 1 })
+    expect(await getActiveSession(db)).toBeUndefined()
+    expect((await sessionBundle(db, session.id))?.sets).toEqual([])
+    await restoreSession(ctx, session.id)
+
+    const restored = (await sessionBundle(db, session.id))!
+    expect(restored.session).toMatchObject({
+      deletedAt: null,
+      status: 'completed',
+      endedAt: clock.now(),
+      activeSlotId: null,
+      pauses: [{ end: clock.now() }],
+    })
+    expect(restored.slots.map((slot) => slot.status)).toEqual(['done', 'skipped'])
+    expect(restored.sets).toHaveLength(1)
+    expect(await getActiveSession(db)).toBeUndefined()
+  })
+
   it('repeats a previous session from what was actually performed', async () => {
     const { ctx, clock, session, bundle } = await setup()
     await logSet(

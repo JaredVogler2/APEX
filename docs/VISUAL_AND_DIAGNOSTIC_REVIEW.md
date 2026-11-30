@@ -16,6 +16,12 @@ The most valuable artwork helps an athlete recognize a movement, check a positio
 
 Before expanding motion artwork, test one-handed use at 320 CSS pixels, text scaling, light and dark contrast, reduced motion, and recovery after opening a guide offline mid-set. Measure additional precache size for each art set.
 
+## Phone workflow review
+
+The iPhone WebKit walkthrough covered onboarding, Train and Plan, the two-position guides, logging a set and recovering a rest timer after reload, pausing and canceling, review and History, Progress anatomy, Coach evidence, dark theme, and backup restoration into a fresh browser.
+
+The walkthrough found two planning issues. Train now carries the chosen session time into Plan through browser history, and the weight cue uses the same reps-in-reserve target as the set prescription. The workout screen shows **Pause workout** and **Cancel workout** as separate actions. A paused workout can accept a waiting app update and resume with its saved sets.
+
 ## How shared weaknesses are ranked
 
 The evidence map represents four types of nodes. A logged observation or benchmark supports a **possible contributor**. The contributor connects to each **lift** for which there is qualifying evidence. Each lift connects to the **unfinished goals** that include it. The connections show what was observed and where it may matter. A plausible contributor can be a muscle group or a skill such as bracing.

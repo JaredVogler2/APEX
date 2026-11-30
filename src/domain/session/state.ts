@@ -81,7 +81,8 @@ export function activeElapsedSec(
   now: number,
   endedAt: number | null = null,
 ): number {
-  const end = endedAt ?? now
+  // A stored pause can arrive before the UI's next clock tick. Freeze at its recorded start.
+  const end = endedAt ?? pauses.find((pause) => pause.end === null)?.start ?? now
   const paused = pauses.reduce((t, p) => t + Math.max(0, Math.min(p.end ?? end, end) - p.start), 0)
   return Math.max(0, (end - startedAt - paused) / 1000)
 }

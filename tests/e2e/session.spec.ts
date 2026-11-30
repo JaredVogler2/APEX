@@ -130,13 +130,62 @@ test.describe('workout execution', () => {
     await expect(page.getByText(/Spanish squat hold|Every planned exercise/).first()).toBeVisible()
   })
 
-  test('repeat a finished workout from Train and see it in history', async ({ page }) => {
+  test('pause and resume separately from cancelling an empty workout', async ({ page }) => {
+    await onboardSkipping(page)
+    await page.setViewportSize({ width: 320, height: 568 })
+    await startBench(page)
+    const workoutUrl = page.url()
+    const controls = page.getByRole('group', { name: 'Workout controls' })
+    const pause = controls.getByRole('button', { name: 'Pause workout', exact: true })
+    const resume = controls.getByRole('button', { name: 'Resume workout', exact: true })
+    const cancelWorkout = controls.getByRole('button', { name: 'Cancel workout', exact: true })
+    for (const button of [pause, cancelWorkout]) {
+      await expect(button).toBeInViewport()
+      const bounds = (await button.boundingBox())!
+      expect(bounds.height).toBeGreaterThanOrEqual(44)
+      expect(bounds.width).toBeGreaterThanOrEqual(44)
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(320)
+    }
+    await pause.click()
+    await expect(page.getByText('Workout paused')).toBeVisible()
+    await expect(page).toHaveURL(workoutUrl)
+    await resume.click()
+    await expect(page.getByText('Workout paused')).toBeHidden()
+    await expect(page).toHaveURL(workoutUrl)
+    await pause.click()
+    const timer = page.getByText(/Paused · [\d:]+ active/)
+    await expect(timer).toBeVisible()
+    const pausedAt = await timer.textContent()
+    await cancelWorkout.click()
+    const cancel = page.getByRole('dialog', { name: 'Cancel workout?' })
+    await expect(cancel.getByText(/zero logged sets/)).toBeVisible()
+    await cancel.getByRole('button', { name: 'Keep workout open' }).click()
+    await expect(page.getByText('Workout paused')).toBeVisible()
+    await expect(timer).toHaveText(pausedAt!)
+    await cancelWorkout.click()
+    await cancel.getByRole('button', { name: 'Cancel workout', exact: true }).click()
+    await expect(page).toHaveURL(/\/train$/)
+    await page.goto('/train/history')
+    await expect(page.getByRole('heading', { name: 'History', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: /Bench session/ })).toHaveCount(0)
+    await startBench(page)
+  })
+
+  test('keep logged sets when cancelling, then repeat the workout from history', async ({
+    page,
+  }) => {
     await onboardSkipping(page)
     await startBench(page)
     await setWeight(page, '115')
     await page.getByTestId('log-set').click()
-    await page.getByRole('button', { name: 'Workout menu' }).click()
-    await page.getByRole('button', { name: /Finish workout/ }).click()
+    await page
+      .getByRole('group', { name: 'Workout controls' })
+      .getByRole('button', { name: 'Cancel workout', exact: true })
+      .click()
+    await page
+      .getByRole('dialog', { name: 'Cancel workout?' })
+      .getByRole('button', { name: 'Finish and keep sets' })
+      .click()
     await page.getByRole('button', { name: 'Out of time' }).click()
     await page.getByRole('button', { name: 'Finish and review' }).click()
     await expect(page.getByText(/Ended early: time/)).toBeVisible()

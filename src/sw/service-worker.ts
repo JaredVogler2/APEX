@@ -6,8 +6,7 @@
  * - Hashed assets are cache-first. Nothing else is cached.
  * - Never intercepts non-GET or cross-origin requests, so AI provider/gateway traffic and any
  *   credential-bearing request bypass the worker entirely and are never stored.
- * - Waits for an explicit SKIP_WAITING message (sent only when the user accepts an update and no
- *   workout is in progress).
+ * - Waits for explicit update acceptance from the app when a workout is paused or no workout is running.
  */
 declare const self: ServiceWorkerGlobalScope
 

@@ -8,7 +8,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { useNow } from './useNow'
 import { getActiveSession } from '../data/repositories/sessions'
 import type { SessionRecord } from '../data/records'
-import { activeElapsedSec } from '../domain/session/state'
+import { activeElapsedSec, isPaused } from '../domain/session/state'
 import { formatDuration } from '../domain/time/time'
 import { useApplyTheme } from './theme'
 import { useOnline } from './useOnline'
@@ -139,7 +139,7 @@ function Screen({ route }: { route: Route }): ReactNode {
     case 'lab':
       return <LabScreen />
     case 'plan':
-      return <PlanScreen />
+      return <PlanScreen key={route.budgetMin ?? 'default'} initialBudgetMin={route.budgetMin} />
     case 'exercises':
       return <ExercisesScreen />
     case 'exercise':
@@ -191,21 +191,33 @@ function Loading() {
   )
 }
 
-/** Offers an update only when no workout is in progress (never reloads mid-workout). */
-function UpdatePrompt({ workoutActive }: { workoutActive: boolean }) {
+function UpdatePrompt({ session }: { session: SessionRecord | null | undefined }) {
   const [state, setState] = useState<UpdateState>({ updateReady: false, offlineReady: false })
   useEffect(() => subscribeUpdate(setState), [])
-  if (!state.updateReady || workoutActive) return null
+  if (!state.updateReady || session === undefined) return null
+  const pauseRequired = session !== null && !isPaused(session.pauses)
   return (
-    <div className="fixed inset-x-0 top-0 z-50 px-3 pt-[max(0.5rem,env(safe-area-inset-top))]">
-      <div className="mx-auto flex max-w-xl items-center gap-3 rounded-2xl bg-text px-4 py-2.5 text-bg shadow-xl">
-        <Icon name="refreshCw" size={18} />
-        <span className="flex-1 text-[15px] font-medium">A new version of APEX is ready.</span>
-        <Button size="sm" variant="primary" onClick={applyUpdate}>
-          Update
-        </Button>
+    <aside
+      className="px-3 pt-[max(0.5rem,env(safe-area-inset-top))] lg:pl-64"
+      aria-label="APEX update"
+    >
+      <div className="mx-auto flex max-w-xl items-center gap-3 rounded-2xl border border-line bg-surface px-3 py-2.5 text-text">
+        <Icon name="refreshCw" size={18} className="shrink-0 text-accent-ink" />
+        <div className="min-w-0 flex-1 text-sm" role="status">
+          <p className="font-semibold">A new version of APEX is ready.</p>
+          {session ? (
+            <p className="text-text-2">
+              {pauseRequired ? 'Pause your workout to update.' : 'Your logged sets are saved.'}
+            </p>
+          ) : null}
+        </div>
+        {!pauseRequired ? (
+          <Button variant="primary" className="shrink-0" onClick={applyUpdate}>
+            Update
+          </Button>
+        ) : null}
       </div>
-    </div>
+    </aside>
   )
 }
 
@@ -237,7 +249,7 @@ function Shell() {
   const profile = useProfile()
   const { db, mode, connectionProblem, switchMode } = useDb()
   const online = useOnline()
-  const active = useLiveQuery(() => getActiveSession(db), [db])
+  const active = useLiveQuery(async () => (await getActiveSession(db)) ?? null, [db])
   const [theme] = useSetting(SETTINGS.theme)
   const [motion] = useSetting(SETTINGS.reducedMotion)
   useApplyTheme(theme, motion)
@@ -309,6 +321,7 @@ function Shell() {
           </Banner>
         </div>
       ) : null}
+      <UpdatePrompt session={active} />
       <main id="main" className={showNav ? 'lg:pl-64' : ''}>
         <ErrorBoundary key={route.name}>
           <Suspense fallback={<Loading />}>
@@ -324,7 +337,6 @@ function Shell() {
       {showNav && active ? <ActiveWorkoutBar session={active} /> : null}
       {showNav ? <BottomNav active={tab} /> : null}
       {showNav ? <Sidebar active={tab} routeName={route.name} /> : null}
-      <UpdatePrompt workoutActive={!!active} />
     </div>
   )
 }

@@ -4,15 +4,15 @@ APEX uses the same shaded front and back anatomy plates for Muscle Balance, Stre
 
 ## Exercise demonstrations
 
-The 87 built-in exercises each have a WebP still and a caption in `src/assets/exercises/`. The exercise library and plan use the still as a thumbnail. A user can see the movement, equipment, and cues on the exercise page or open the same guide from their plan or active workout. Vite hashes the assets and the app's service worker caches them for offline use.
+The 87 built-in exercises each have a WebP still and a caption in `src/assets/exercises/`. The library, plan, and workout use the same movement references. Back squat, bench press, and conventional deadlift each show two selectable positions. Plank and push-up also have a body-alignment view. Vite hashes the assets and the app's service worker caches them for offline use.
 
-The illustrations are original APEX renders authored with Codex in Blender. The human base mesh and rig are [MakeHuman MPFB assets released under CC0](https://github.com/makehumancommunity/mpfb2/blob/d9648f3257a0b9712281d466245f30d656250154/LICENSE.ASSETS.md). Joint targets, equipment, clothing, lighting, cameras, and movement captions are in `scripts/artwork/`. The source mesh and rig stay in the rendering workspace. See [third-party notices](../THIRD_PARTY_NOTICES.md).
+ChatGPT generated all 87 exercise photos and the three additional competition-lift photos in `src/assets/exercises/`. Codex authored the posed references in Blender and used them to guide and review the photo set. The base mesh, shape target, and rig are [MakeHuman MPFB assets released under CC0](https://github.com/makehumancommunity/mpfb2/blob/d9648f3257a0b9712281d466245f30d656250154/LICENSE.ASSETS.md). Joint targets, equipment, lighting, cameras, and captions are in `scripts/artwork/`. See [third-party notices](../THIRD_PARTY_NOTICES.md).
 
-To update the set, add or edit the recipe for the exercise ID from `src/domain/catalog/seed.ts`. Review the pose and equipment against the catalog cues. Keep words and timing instructions in the caption or catalog so they are readable without the image. A new built-in ID requires both a still and a caption, which the exercise artwork test checks.
+To update the set, add or edit the recipe for the exercise ID from `src/domain/catalog/seed.ts`. Review the grip, joint angles, and contact with the floor or equipment against the catalog cues. The pin press needs visible shaft support and the Spoto press needs a visible gap above the chest. Keep timing instructions in the caption. The artwork tests check catalog, photo, and phase coverage, and the browser tests decode the graphics in their exercise and workout routes.
 
 ### Rendering
 
-Use Blender 4.3 or later and Python with Pillow. Download the three CC0 inputs from the pinned MPFB revision into a rendering directory. Run the following from the repository root.
+Use Blender 4.3 or later and Python with Pillow and NumPy. Download the four CC0 inputs from the pinned MPFB revision into a rendering directory. Run the following from the repository root.
 
 ```bash
 revision=d9648f3257a0b9712281d466245f30d656250154
@@ -23,13 +23,15 @@ mkdir -p "$model" "$frames"
 curl -fsSL "$asset_root/3dobjs/base.obj" -o "$model/base.obj"
 curl -fsSL "$asset_root/rigs/standard/rig.game_engine.json" -o "$model/rig.json"
 curl -fsSL "$asset_root/rigs/standard/weights.game_engine.json" -o "$model/weights.json"
-blender -b --python-exit-code 1 -P scripts/artwork/render.py -- --model "$model" --out "$frames"
+curl -fsSL "$asset_root/targets/macrodetails/universal-male-young-maxmuscle-averageweight.target.gz" -o "$model/athletic-build.target.gz"
+blender -b --python-exit-code 1 -P scripts/artwork/render.py -- --model "$model" --out "$frames" --phase-views
+blender -b --python-exit-code 1 -P scripts/artwork/render.py -- --model "$model" --out "$frames" --alignment
 python scripts/artwork/package_frames.py "$frames"
 ```
 
-Pass exercise IDs after the renderer options to update individual stills in an existing frame directory. Review at phone size, then run `npm run verify` and the artwork browser tests.
+Pass exercise IDs after the renderer options to update individual stills in an existing frame directory. `--check-reach --phase-views` checks whether the rig can reach the wrist and ankle targets without rendering. Review floor, equipment, and grip contact separately at phone size and full size. Then run `npm run verify` and the artwork browser tests.
 
-Plank and push-up also have a Body alignment view. Add `--alignment` to render those two plates, then export the `*-alignment.png` files as WebP to `src/assets/exercises/`. The line follows the projected shoulder, hip, and ankle landmarks in the guide pose.
+For Blender builds with Open Image Denoise, add `--denoise` to the render commands. To use the standalone filter instead, pass `--denoiser /path/to/oidnDenoise` to the packaging command. `--photos /path/to/originals` packages generated PNGs named by exercise and phase. Rerendering the pose references preserves published photos unless you supply replacements. The body-alignment views draw a line through the projected shoulder, hip, and ankle landmarks of the illustrated pose.
 
 ## Interactive anatomy atlas
 

@@ -746,6 +746,32 @@ const END_TO_SKIP: Record<EndReason, SkipReason> = {
   other: 'other',
 }
 
+function finalSlotState(slot: Slot, sets: readonly SetLog[], reason: EndReason): Partial<Slot> {
+  const count = sets.filter((set) => set.slotId === slot.id).length
+  if (slot.status === 'pending' || (slot.status === 'active' && count < slot.prescription.length)) {
+    return count > 0
+      ? { status: 'done', skipReason: null }
+      : { status: 'skipped', skipReason: END_TO_SKIP[reason] }
+  }
+  return {}
+}
+
+function finalSessionState(
+  session: SessionRecord,
+  endReason: EndReason,
+  endedAt: number,
+  setCount: number,
+): Partial<SessionRecord> {
+  return {
+    status: setCount ? 'completed' : 'abandoned',
+    endedAt,
+    endReason,
+    restTimer: null,
+    activeSlotId: null,
+    pauses: session.pauses.map((p) => (p.end === null ? { ...p, end: endedAt } : p)),
+  }
+}
+
 export async function endSession(
   ctx: RepoCtx,
   sessionId: string,
@@ -762,28 +788,18 @@ export async function endSession(
       (x) => x.deletedAt === null,
     )
     for (const sl of slots) {
-      if (
-        sl.status === 'pending' ||
-        (sl.status === 'active' &&
-          sl.prescription.length > sets.filter((x) => x.slotId === sl.id).length)
-      ) {
-        const logged = sets.some((x) => x.slotId === sl.id)
+      const final = finalSlotState(sl, sets, opts.reason)
+      if (final.status) {
         await db.slots.put({
           ...sl,
-          status: logged ? 'done' : 'skipped',
-          skipReason: logged ? null : END_TO_SKIP[opts.reason],
+          ...final,
           rev: sl.rev + 1,
           updatedAt: now,
         })
       }
     }
     const next = await bumpSession(ctx, s, {
-      status: sets.length ? 'completed' : 'abandoned',
-      endedAt: now,
-      endReason: opts.reason,
-      restTimer: null,
-      activeSlotId: null,
-      pauses: s.pauses.map((p) => (p.end === null ? { ...p, end: now } : p)),
+      ...finalSessionState(s, opts.reason, now, sets.length),
       ...(opts.notes ? { notes: opts.notes } : {}),
       ...(opts.nextSessionNote ? { nextSessionNote: opts.nextSessionNote } : {}),
     })
@@ -814,11 +830,15 @@ export async function updateSessionInfo(
   })
 }
 
-/** Soft-deletes a session with its slots and sets (restorable with restoreSession). */
-export async function deleteSession(ctx: RepoCtx, sessionId: string): Promise<number> {
+/** Soft-deletes a session with its slots and sets. Active discards require confirming the set count. */
+export async function deleteSession(
+  ctx: RepoCtx,
+  sessionId: string,
+  opts?: { confirmedActiveSetCount: number },
+): Promise<number> {
   const { db } = ctx
   return tx(ctx, [db.sessions, db.slots, db.sets], async () => {
-    const s = await mustSession(db, sessionId)
+    const s = await mustSession(db, sessionId, { inProgress: opts !== undefined })
     const stamp = ctx.clock.now()
     const slots = (await db.slots.where('sessionId').equals(sessionId).toArray()).filter(
       (x) => x.deletedAt === null,
@@ -826,8 +846,17 @@ export async function deleteSession(ctx: RepoCtx, sessionId: string): Promise<nu
     const sets = (await db.sets.where('sessionId').equals(sessionId).toArray()).filter(
       (x) => x.deletedAt === null,
     )
-    for (const x of slots)
-      await db.slots.put({ ...x, deletedAt: stamp, rev: x.rev + 1, updatedAt: stamp })
+    if (opts && opts.confirmedActiveSetCount !== sets.length)
+      throw new RepoError('conflict', 'Your logged sets changed. Review the workout and try again.')
+    for (const x of slots) {
+      await db.slots.put({
+        ...x,
+        ...(opts ? finalSlotState(x, sets, 'other') : {}),
+        deletedAt: stamp,
+        rev: x.rev + 1,
+        updatedAt: stamp,
+      })
+    }
     for (const x of sets)
       await db.sets.put({ ...x, deletedAt: stamp, rev: x.rev + 1, updatedAt: stamp })
     await db.sessions.put({
@@ -835,6 +864,8 @@ export async function deleteSession(ctx: RepoCtx, sessionId: string): Promise<nu
       deletedAt: stamp,
       status: s.status === 'in-progress' ? 'abandoned' : s.status,
       restTimer: null,
+      // Undoing a discard returns the finished record without reopening an active workout.
+      ...(opts ? finalSessionState(s, 'other', stamp, sets.length) : {}),
       rev: s.rev + 1,
       updatedAt: stamp,
     })

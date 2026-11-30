@@ -1,5 +1,6 @@
 """Blender studio for the original APEX movement illustrations."""
 
+import gzip
 import json
 import math
 
@@ -49,11 +50,13 @@ def material(name, hex_color, roughness=0.42, metallic=0, weave=0):
     shader.inputs['Roughness'].default_value = roughness
     shader.inputs['Metallic'].default_value = metallic
     if weave:
+        coords = nodes.new('ShaderNodeTexCoord')
         noise = nodes.new('ShaderNodeTexNoise')
-        noise.inputs['Scale'].default_value = 195
+        noise.inputs['Scale'].default_value = 235
         bump = nodes.new('ShaderNodeBump')
         bump.inputs['Strength'].default_value = weave
-        bump.inputs['Distance'].default_value = 0.004
+        bump.inputs['Distance'].default_value = 0.0012
+        mat.node_tree.links.new(coords.outputs['Object'], noise.inputs['Vector'])
         mat.node_tree.links.new(noise.outputs['Fac'], bump.inputs['Height'])
         mat.node_tree.links.new(bump.outputs['Normal'], shader.inputs['Normal'])
     return mat
@@ -109,8 +112,13 @@ def athlete_material(skin_color):
     shorts = math_node('MULTIPLY', shorts, math_node('SUBTRACT', 1.0, taper(x, 0.235, 0.267)))
     hair_front = math_node('MULTIPLY', taper(math_node('ADD', z, math_node('MULTIPLY', y, 0.36)), 0.748, 0.755), taper(z, 0.685, 0.725))
     hair = math_node('MAXIMUM', hair_front, taper(z, 0.807, 0.819))
-    color = paint(shirt, skin.diffuse_color[:], (0.022, 0.056, 0.125, 1))
-    color = paint(shorts, color, (0.025, 0.037, 0.060, 1))
+    grain = nodes.new('ShaderNodeTexNoise')
+    grain.inputs['Scale'].default_value = 67
+    links.new(position.outputs['Vector'], grain.inputs['Vector'])
+    warm = tuple(channel * gain for channel, gain in zip(skin.diffuse_color[:], (1.10, 0.94, 0.89, 1)))
+    color = paint(grain.outputs['Fac'], skin.diffuse_color[:], warm)
+    color = paint(shirt, color, (0.018, 0.080, 0.084, 1))
+    color = paint(shorts, color, (0.024, 0.029, 0.035, 1))
     color = paint(hair, color, (0.016, 0.013, 0.013, 1))
     sock = math_node('SUBTRACT', 1.0, taper(z, -0.755, -0.751))
     color = paint(sock, color, (0.018, 0.027, 0.047, 1))
@@ -119,6 +127,24 @@ def athlete_material(skin_color):
     links.new(math_node('MAXIMUM', rough, 0.54), shader.inputs['Roughness'])
     shader.inputs['Subsurface Weight'].default_value = 0.035
     return skin
+
+
+def shape_athletic_surface(vertices, target):
+    # Volume changes belong to the body surface. The IK skeleton, soles and grip
+    # landmarks keep their measured positions across every exercise recipe.
+    with gzip.open(target, 'rt') as stream:
+        for line in stream:
+            row = line.split()
+            if not row or row[0].startswith('#'):
+                continue
+            index = int(row[0])
+            if index >= len(vertices):
+                continue
+            x, _, z = vertices[index]
+            strength = 0.88 * min(max((z + 0.76) / 0.15, 0), 1)
+            strength *= min(max((0.48 - abs(x)) / 0.12, 0), 1)
+            dx, dz, depth = map(float, row[1:4])
+            vertices[index] += np.array((dx, -depth, dz)) * (strength / 10)
 
 
 class Athlete:
@@ -143,6 +169,9 @@ class Athlete:
                 faces.append(tuple(int(token.split('/')[0]) - 1 for token in line.split()[1:]))
 
         self.vertices = np.array(vertices[:max(max(face) for face in faces) + 1])
+        shape = directory / 'athletic-build.target.gz'
+        if shape.is_file():
+            shape_athletic_surface(self.vertices, shape)
         total = np.zeros(len(self.vertices))
         data = json.loads((directory / 'weights.json').read_text())['weights']
         self.weights = {}
@@ -295,40 +324,46 @@ class Athlete:
 
 
 class Studio:
-    def __init__(self, directory, resolution, samples, engine, alignment=False):
+    def __init__(self, directory, resolution, samples, engine, alignment=False, denoise=False):
         bpy.ops.wm.read_factory_settings(use_empty=True)
         self.scene = bpy.context.scene
         self.scene.render.engine = 'BLENDER_EEVEE_NEXT' if engine == 'eevee' else 'CYCLES'
         self.scene.eevee.taa_render_samples = samples
         self.scene.cycles.samples = samples
-        self.scene.cycles.use_denoising = False
+        self.scene.cycles.use_denoising = denoise
         self.scene.cycles.max_bounces = 3
+        self.scene.cycles.diffuse_bounces = 1
+        self.scene.cycles.glossy_bounces = 2
+        self.scene.cycles.use_light_tree = False
         self.scene.render.threads_mode = 'FIXED'
-        self.scene.render.threads = 3
+        self.scene.render.threads = 2
         self.scene.render.resolution_x, self.scene.render.resolution_y = resolution
         self.scene.render.resolution_percentage = 100
         self.scene.render.image_settings.file_format = 'PNG'
         self.scene.view_settings.view_transform = 'AgX'
         self.scene.view_settings.look = 'AgX - Medium High Contrast'
+        self.scene.view_settings.exposure = 0.23
         self.scene.world = bpy.data.worlds.new('Studio fill')
         self.scene.world.use_nodes = True
-        self.scene.world.node_tree.nodes['Background'].inputs[0].default_value = (0.65, 0.75, 1, 1)
-        self.scene.world.node_tree.nodes['Background'].inputs[1].default_value = 0.45
-        self.steel = material('Powder-coated steel', '465568', 0.42, 0.48)
-        self.metal = material('Brushed steel', 'a1aebd', 0.31, 0.64)
-        self.rubber = material('Rubber', '253140', 0.63, weave=0.10)
-        self.blue = material('Cobalt equipment pads', '345e8e', 0.51, weave=0.12)
-        self.accent = material('Blue adjusters and bands', '3676ba', 0.42)
+        self.scene.world.node_tree.nodes['Background'].inputs[0].default_value = (0.72, 0.82, 1, 1)
+        self.scene.world.node_tree.nodes['Background'].inputs[1].default_value = 0.27
+        self.steel = material('Powder-coated steel', '343d45', 0.37, 0.44, weave=0.16)
+        self.metal = material('Brushed steel', 'b1bbc1', 0.28, 0.72, weave=0.09)
+        self.rubber = material('Rubber', '24292d', 0.66, weave=0.26)
+        self.blue = material('Slate equipment pads', '344853', 0.60, weave=0.22)
+        self.accent = material('Adjustment hardware and bands', '4fb5ab', 0.39)
+        self.plate_collar = material('Plate collars', '697377', 0.33, 0.66)
+        self.bar_grip = material('Knurled shaft', '97a3a6', 0.43, 0.65, weave=0.25)
         self.wood = material('Laminated platform', 'c3aa88', 0.52)
-        self.wall = material('Backdrop', '182431' if alignment else 'dbe3ea', 0.63)
+        self.wall = material('Studio floor', '222d35' if alignment else '303a43', 0.76, weave=0.26)
         self.props = []
         self.box((0, 0, -0.035), (200, 200, 0.067), self.wall, bevel=0)
         self.props.clear()
-        self.athlete = Athlete(directory, skin_color='d5e5ed' if alignment else '99715C')
+        self.athlete = Athlete(directory, skin_color='c8dce1' if alignment else 'a77a62')
         self.lights = [
-            self.area('Key', (2, -3.8, 5), 590, 3.6, (1, 0.92, 0.83)),
-            self.area('Fill', (-3.7, -1.2, 3.5), 340, 3.8, (0.74, 0.85, 1)),
-            self.area('Rim', (1, 4, 4.4), 540, 3.2, (0.82, 0.92, 1)),
+            self.area('Key', (1.9, -2.6, 3.9), 830, 2.25, (1, 0.91, 0.82)),
+            self.area('Fill', (-3.2, -0.9, 2.9), 245, 3.50, (0.77, 0.87, 1)),
+            self.area('Rim', (-0.5, 2.9, 3.6), 790, 2.65, (0.88, 0.94, 1)),
         ]
         camera_data = bpy.data.cameras.new('Orthographic view')
         camera_data.type = 'ORTHO'
@@ -392,10 +427,13 @@ class Studio:
                 self.rod(a, b, 0.017)
         else:
             self.rod(center - along * width / 2, center + along * width / 2, 0.015)
+            for inner, outer in [(-0.36, -0.20), (0.20, 0.36)]:
+                self.rod(center + along * width * inner, center + along * width * outer, 0.0153, self.bar_grip)
         for sign in (-1, 1):
             middle = center + along * ((width / 2 - 0.16) * sign)
-            self.rod(middle - along * 0.04, middle + along * 0.04, radius, self.rubber, 48)
-            self.rod(middle + along * 0.039 * sign, middle + along * 0.045 * sign, radius * 0.78, self.blue, 48)
+            self.rod(middle - along * 0.04, middle + along * 0.04, radius, self.rubber, 64)
+            self.rod(middle + along * 0.039 * sign, middle + along * 0.043 * sign, radius * 0.83, self.blue, 64)
+            self.rod(middle + along * 0.043 * sign, middle + along * 0.047 * sign, min(radius * 0.27, 0.048), self.plate_collar)
             self.rod(middle - along * 0.09, middle + along * 0.115, 0.026)
 
     def dumbbell(self, at, axis=(1, 0, 0), size=1):
@@ -408,12 +446,15 @@ class Studio:
 
     def bench(self, y=0.38, *, height=0.44, angle=0, length=1.11):
         back = self.box((0, y, height), (0.30, length, 0.075), self.blue, angle=angle)
-        for offset in (-0.30, 0.29):
+        spread = min(0.30, length * 0.33)
+        leg_offsets = []
+        for offset in (-spread, spread):
             leg_y = y + offset * math.cos(math.radians(angle))
             leg_z = height + offset * math.sin(math.radians(angle))
+            leg_offsets.append(leg_y)
             self.beam((0, leg_y, 0.03), (0, leg_y, leg_z - 0.04), 0.05)
             self.box((0, leg_y, 0.035), (0.43, 0.09, 0.07))
-        self.beam((0, y - 0.30, 0.125), (0, y + 0.29, 0.125), 0.043)
+        self.beam((0, leg_offsets[0], 0.125), (0, leg_offsets[1], 0.125), 0.043)
         return back
 
     def rack(self, y, *, width=1.17, height=1.94, pin=None):

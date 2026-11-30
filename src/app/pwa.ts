@@ -1,7 +1,6 @@
 /**
- * Service worker registration and update handshake. A new worker waits until the user accepts the
- * update; acceptance is blocked by the UI while a workout is in progress, and the page reloads
- * only after the new worker takes control.
+ * A new service worker waits for the user to accept the update. The UI offers installation when
+ * no workout is running or when it is paused. The page reloads when the new worker takes control.
  */
 type Listener = (state: UpdateState) => void
 export interface UpdateState {
@@ -68,6 +67,7 @@ export async function registerServiceWorker(): Promise<void> {
         void reg.update().catch(() => {})
     }
     document.addEventListener('visibilitychange', check)
+    window.addEventListener('online', check)
     setInterval(check, 60 * 60 * 1000)
   } catch {
     /* Registration can fail in private modes; the app still works online. */

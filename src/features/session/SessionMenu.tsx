@@ -3,8 +3,10 @@ import { useDb } from '../../app/db-context'
 import { navigate } from '../../app/router'
 import { RepoError } from '../../data/errors'
 import {
+  deleteSession,
   endSession,
   reorderSlots,
+  restoreSession,
   setTimeBudget,
   skipSlot,
   type EndReason,
@@ -17,6 +19,8 @@ import { Button, IconButton } from '../../ui/Button'
 import { Chip, Field, ListRow, TextArea } from '../../ui/primitives'
 import { Sheet } from '../../ui/Sheet'
 import { useToast } from '../../ui/Toast'
+
+type MenuView = 'main' | 'end' | 'cancel' | 'budget' | 'reorder' | 'skip'
 
 const END_REASONS: { value: EndReason; label: string }[] = [
   { value: 'completed', label: 'Done' },
@@ -43,23 +47,25 @@ export function SessionMenu({
   slots,
   sets,
   activeSlot,
+  canCancel,
   onPause,
   onResume,
   startView = 'main',
 }: {
   open: boolean
-  startView?: 'main' | 'end'
+  startView?: 'main' | 'end' | 'cancel'
   onClose: () => void
   session: SessionRecord
   slots: Slot[]
   sets: SetLog[]
   activeSlot: Slot | null
+  canCancel: boolean
   onPause: () => void
   onResume: () => void
 }) {
   const { ctx } = useDb()
   const toast = useToast()
-  const [view, setView] = useState<'main' | 'end' | 'budget' | 'reorder' | 'skip'>(startView)
+  const [view, setView] = useState<MenuView>(startView)
   useEffect(() => {
     if (open) setView(startView)
   }, [open, startView])
@@ -73,21 +79,49 @@ export function SessionMenu({
   }
   const paused = isPaused(session.pauses)
   const unfinished = slots.filter((s) => s.status === 'pending' || s.status === 'active').length
+  const hasSets = sets.length > 0
+
+  async function discardWorkout() {
+    setBusy(true)
+    try {
+      await deleteSession(ctx(), session.id, { confirmedActiveSetCount: sets.length })
+      close()
+      toast(
+        hasSets
+          ? {
+              message: 'Workout discarded.',
+              action: { label: 'Undo', run: () => restoreSession(ctx(), session.id) },
+            }
+          : { message: 'Workout cancelled.' },
+      )
+      navigate({ name: 'train' }, { replace: true })
+    } catch (e) {
+      toast({
+        message: e instanceof RepoError ? e.userMessage : 'Could not cancel the workout.',
+        tone: 'bad',
+      })
+    } finally {
+      setBusy(false)
+    }
+  }
 
   return (
     <Sheet
       open={open}
       onClose={close}
+      dismissible={!busy}
       title={
         view === 'end'
           ? 'Finish workout'
-          : view === 'budget'
-            ? 'Time budget'
-            : view === 'reorder'
-              ? 'Reorder exercises'
-              : view === 'skip'
-                ? 'Skip exercise'
-                : 'Workout'
+          : view === 'cancel'
+            ? 'Cancel workout?'
+            : view === 'budget'
+              ? 'Time budget'
+              : view === 'reorder'
+                ? 'Reorder exercises'
+                : view === 'skip'
+                  ? 'Skip exercise'
+                  : 'Workout'
       }
       size={view === 'reorder' ? 'tall' : 'auto'}
     >
@@ -131,6 +165,49 @@ export function SessionMenu({
             }
             onClick={() => setView('end')}
           />
+          {canCancel ? (
+            <ListRow
+              icon="x"
+              title="Cancel workout"
+              tone="bad"
+              onClick={() => setView('cancel')}
+            />
+          ) : null}
+        </div>
+      ) : null}
+
+      {view === 'cancel' ? (
+        <div className="space-y-2 pb-2">
+          <p className="pb-2 text-[15px] text-text-2">
+            {hasSets
+              ? `${sets.length} ${sets.length === 1 ? 'set is' : 'sets are'} logged. Finish to keep your work in history, or discard it.`
+              : 'This workout has zero logged sets. Cancelling clears it from Train.'}
+          </p>
+          {hasSets ? (
+            <Button
+              variant="primary"
+              block
+              disabled={busy || !canCancel}
+              onClick={() => {
+                setReason('other')
+                setView('end')
+              }}
+            >
+              Finish and keep sets
+            </Button>
+          ) : null}
+          <Button
+            variant="danger"
+            block
+            loading={busy}
+            disabled={!canCancel}
+            onClick={discardWorkout}
+          >
+            {hasSets ? 'Discard workout and sets' : 'Cancel workout'}
+          </Button>
+          <Button variant="ghost" block disabled={busy} onClick={close}>
+            Keep workout open
+          </Button>
         </div>
       ) : null}
 

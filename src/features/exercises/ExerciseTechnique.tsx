@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link } from '../../app/router'
 import captions from '../../assets/exercises/captions.json'
+import phases from '../../assets/exercises/phases.json'
 import { EQUIPMENT_LABEL, MODE_LABEL } from '../../domain/catalog/labels'
 import type { CatalogExercise } from '../../domain/catalog/types'
 import { cx } from '../../ui/cx'
@@ -12,6 +13,10 @@ const images = import.meta.glob<string>('../../assets/exercises/*.webp', {
   query: '?url',
   import: 'default',
 })
+
+const phaseViews: Readonly<
+  Record<string, { main: string; alternate: string; alternateFirst: boolean; caption: string } | undefined>
+> = phases
 
 export function exerciseArtwork(id: string) {
   return images[`../../assets/exercises/${id}.webp`]
@@ -34,40 +39,61 @@ export function ExerciseThumbnail({ id, className }: { id: string; className?: s
 }
 
 export function ExerciseTechnique({ exercise }: { exercise: CatalogExercise }) {
-  const [alignmentFor, setAlignmentFor] = useState<string | null>(null)
+  const [extraViewFor, setExtraViewFor] = useState<string | null>(null)
   const src = exerciseArtwork(exercise.id)
-  const alignment = exerciseArtwork(`${exercise.id}-alignment`)
-  const showingAlignment = !!alignment && alignmentFor === exercise.id
-  const caption = (captions as Record<string, string | undefined>)[exercise.id]
+  const phase = phaseViews[exercise.id]
+  const extraView = exerciseArtwork(`${exercise.id}-${phase ? 'alternate' : 'alignment'}`)
+  const showingExtra = !!extraView && extraViewFor === exercise.id
+  const caption = showingExtra
+    ? (phase?.caption ?? 'Follow the line from the shoulders through the hips to the ankles.')
+    : (captions as Record<string, string | undefined>)[exercise.id]
+  const alt = phase
+    ? `${exercise.name} — ${showingExtra ? phase.alternate : phase.main}`
+    : showingExtra
+      ? `${exercise.name} with a line connecting the shoulders, hips, and ankles`
+      : `Movement illustration for ${exercise.name}`
   const resilience = exercise.resilience
   return (
     <div className="space-y-3 text-[15px]">
       {src ? (
-        <figure className="overflow-hidden rounded-2xl bg-surface-2">
+        <figure className="overflow-hidden rounded-2xl border border-line bg-surface-2">
           <img
-            src={showingAlignment ? alignment : src}
-            alt={
-              showingAlignment
-                ? `${exercise.name} with a line connecting the shoulders, hips, and ankles`
-                : `Movement illustration for ${exercise.name}`
-            }
-            width={760}
-            height={562}
+            src={showingExtra ? extraView : src}
+            alt={alt}
+            width={900}
+            height={666}
             decoding="async"
             data-asset-slot={`exercise-${exercise.id}`}
             className="block h-auto w-full"
           />
-          {showingAlignment || caption || alignment ? (
-            <figcaption className="px-3.5 py-2.5 text-sm font-medium text-text">
-              {showingAlignment
-                ? 'Use the line to see how the shoulders, hips, and ankles align in this position.'
-                : caption}
-              {alignment ? (
+          {caption || extraView ? (
+            <figcaption className="space-y-2 px-3.5 py-3 text-sm font-medium text-text">
+              {caption ? <p>{caption}</p> : null}
+              {phase && extraView ? (
+                <div className="flex flex-wrap gap-2" role="group" aria-label="Movement positions">
+                  {(phase.alternateFirst ? [true, false] : [false, true]).map((alternate) => (
+                    <button
+                      key={alternate ? phase.alternate : phase.main}
+                      type="button"
+                      aria-pressed={showingExtra === alternate}
+                      onClick={() => setExtraViewFor(alternate ? exercise.id : null)}
+                      className={cx(
+                        'min-h-11 flex-1 rounded-xl border px-3 text-sm font-semibold',
+                        showingExtra === alternate
+                          ? 'border-accent-ink bg-accent-soft text-accent-ink'
+                          : 'border-line bg-surface text-text',
+                      )}
+                    >
+                      {alternate ? phase.alternate : phase.main}
+                    </button>
+                  ))}
+                </div>
+              ) : extraView ? (
                 <button
                   type="button"
-                  aria-pressed={showingAlignment}
-                  onClick={() => setAlignmentFor(showingAlignment ? null : exercise.id)}
-                  className="mt-1 flex min-h-11 items-center gap-2 rounded-lg text-sm font-semibold text-accent-ink"
+                  aria-pressed={showingExtra}
+                  onClick={() => setExtraViewFor(showingExtra ? null : exercise.id)}
+                  className="flex min-h-11 items-center gap-2 rounded-lg text-sm font-semibold text-accent-ink"
                 >
                   <Icon name="activity" size={16} /> Body alignment
                 </button>
