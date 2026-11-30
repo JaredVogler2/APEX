@@ -580,46 +580,60 @@ export function SessionRunner({ id }: { id: string }) {
           </Button>
         </div>
         {/* Exercise strip */}
-        <nav
-          aria-label="Exercises in this workout"
-          className="no-scrollbar -mx-1 mt-2 flex gap-1.5 overflow-x-auto px-1"
-        >
-          {slots.map((s) => {
-            const p = slotProgress(s, sets)
-            const e = getExercise(s.exerciseId)
-            const active = s.id === activeSlot?.id
-            return (
-              <button
-                key={s.id}
-                type="button"
-                disabled={readOnly}
-                aria-current={active ? 'step' : undefined}
-                onClick={() => void setActiveSlot(ctx(), session.id, s.id)}
-                className={cx(
-                  'flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border px-3 text-[13px] font-semibold',
-                  active ? 'border-text bg-text text-bg' : 'border-line bg-surface text-text-2',
-                  s.status === 'skipped' && 'line-through opacity-60',
-                )}
-              >
-                {p.complete ? <Icon name="check" size={14} strokeWidth={3} /> : null}
-                <span className="max-w-[9rem] truncate">{e?.name ?? 'Exercise'}</span>
-                {p.planned ? (
-                  <span className="num opacity-70">
-                    {p.logged}/{p.planned}
-                  </span>
-                ) : null}
-              </button>
-            )
-          })}
-          <button
-            type="button"
-            disabled={readOnly}
-            onClick={() => setSheet('add')}
-            className="flex min-h-10 shrink-0 items-center gap-1 rounded-full border border-dashed border-line px-3 text-[13px] font-semibold text-text-2"
+        <div className="-mx-1 mt-2 flex items-center gap-2 px-1">
+          <nav
+            aria-label="Exercises in this workout"
+            className="no-scrollbar flex min-w-0 flex-1 gap-1.5 overflow-x-auto"
           >
-            <Icon name="plus" size={14} /> Add
-          </button>
-        </nav>
+            {slots.map((s) => {
+              const p = slotProgress(s, sets)
+              const e = getExercise(s.exerciseId)
+              const active = s.id === activeSlot?.id
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  disabled={readOnly}
+                  aria-current={active ? 'step' : undefined}
+                  onClick={() => void setActiveSlot(ctx(), session.id, s.id)}
+                  className={cx(
+                    'flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border px-3 text-[13px] font-semibold',
+                    active ? 'border-text bg-text text-bg' : 'border-line bg-surface text-text-2',
+                    s.status === 'skipped' && 'line-through opacity-60',
+                  )}
+                >
+                  {p.complete ? <Icon name="check" size={14} strokeWidth={3} /> : null}
+                  <span className="max-w-[9rem] truncate">{e?.name ?? 'Exercise'}</span>
+                  {p.planned ? (
+                    <span className="num opacity-70">
+                      {p.logged}/{p.planned}
+                    </span>
+                  ) : null}
+                </button>
+              )
+            })}
+            <button
+              type="button"
+              disabled={readOnly}
+              onClick={() => setSheet('add')}
+              className="flex min-h-10 shrink-0 items-center gap-1 rounded-full border border-dashed border-line px-3 text-[13px] font-semibold text-text-2"
+            >
+              <Icon name="plus" size={14} /> Add
+            </button>
+          </nav>
+          {ex ? (
+            <button
+              type="button"
+              onClick={() => setSheet('guide')}
+              aria-label={`How to do ${ex.name}`}
+              aria-haspopup="dialog"
+              className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl bg-surface-2 pr-2.5 text-[13px] font-semibold text-accent-ink"
+            >
+              <ExerciseThumbnail id={ex.id} />
+              How to
+            </button>
+          ) : null}
+        </div>
       </header>
 
       {lock.state === 'elsewhere' || lock.state === 'lost' ? (
@@ -709,7 +723,6 @@ export function SessionRunner({ id }: { id: string }) {
             lastComparable={lastComparable}
             loading={loading}
             draftSource={draft?.source ?? 'none'}
-            onGuide={() => setSheet('guide')}
             onSwap={() => setSheet('swap')}
             onMachine={() => setSheet('machine')}
             standardLabel={
@@ -1086,7 +1099,6 @@ function ExerciseHeader({
   lastComparable,
   loading,
   draftSource,
-  onGuide,
   onSwap,
   onMachine,
   standardLabel,
@@ -1098,7 +1110,6 @@ function ExerciseHeader({
   lastComparable: SetLog | null
   loading: LoadingContext | null
   draftSource: string
-  onGuide: () => void
   onSwap: () => void
   onMachine: () => void
   standardLabel: string | null
@@ -1139,18 +1150,6 @@ function ExerciseHeader({
           />
         </div>
       </div>
-      <button
-        type="button"
-        onClick={onGuide}
-        aria-label={`How to do ${ex.name}`}
-        aria-haspopup="dialog"
-        className="mt-2 flex min-h-11 items-center gap-2 rounded-xl bg-surface-2 pr-3 text-sm font-semibold text-accent-ink"
-      >
-        <ExerciseThumbnail id={ex.id} />
-        <span className="flex items-center gap-1.5 pl-2">
-          <Icon name="bookOpen" size={16} /> How to
-        </span>
-      </button>
       {slot.rationale ? <p className="mt-1 text-[14px] text-text-2">{slot.rationale}</p> : null}
       <dl className="mt-3 space-y-1.5 text-[15px]">
         {target ? (
