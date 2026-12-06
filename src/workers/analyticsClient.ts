@@ -8,8 +8,6 @@ import {
   type Dashboard,
   type DashboardInput,
 } from '../domain/analytics/dashboard'
-import { allExercises } from '../domain/catalog/catalog'
-import type { CatalogExercise } from '../domain/catalog/types'
 import type { LoadedDashboardInput } from '../data/analyticsInput'
 
 let worker: Worker | null = null
@@ -27,6 +25,7 @@ export function revisionOf(input: DashboardInput): string {
     input.maxReps,
     input.dotsCategory,
     JSON.stringify(input.standards),
+    JSON.stringify(input.customExercises ?? []),
     input.sets.length,
     maxU(input.sets as never),
     input.sessions.length,
@@ -39,10 +38,6 @@ export function revisionOf(input: DashboardInput): string {
     maxU(input.baselines as never),
     input.sets.reduce((n, s) => n + (s.deletedAt ? 1 : 0), 0),
   ].join('|')
-}
-
-function customs(): CatalogExercise[] {
-  return allExercises({ includeDeprecated: true }).filter((e) => e.source === 'custom')
 }
 
 function getWorker(): Worker | null {
@@ -79,7 +74,7 @@ export async function computeDashboardAsync(input: LoadedDashboardInput): Promis
     ? await new Promise<Dashboard>((resolve) => {
         const id = ++seq
         pending.set(id, { resolve, input })
-        w.postMessage({ id, input, customExercises: customs() })
+        w.postMessage({ id, input })
       })
     : computeDashboard(input)
   cache = { database: input.databaseName, rev, result }

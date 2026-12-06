@@ -4,7 +4,7 @@
  * load is only summed within a comparable key (never across load conventions or machines).
  */
 import type { MuscleId } from '../catalog/types'
-import { isoWeekKey, weekStart, type LocalDate } from '../time/time'
+import { addDays, isoWeekKey, weekStart, type LocalDate } from '../time/time'
 import type { AnalyticsSet } from '../strength/series'
 
 export interface MuscleInfo {
@@ -107,6 +107,16 @@ export function weeklyMetrics(
       avgRir: _rir.length ? _rir.reduce((a, b) => a + b, 0) / _rir.length : null,
     }))
     .sort((a, b) => a.week.localeCompare(b.week))
+}
+
+/** Eight consecutive Mondays ending in the current week. A missing entry means no work logged. */
+export function recentTrainingWeeks(metrics: readonly WeekMetrics[], asOf: LocalDate) {
+  const byStart = new Map(metrics.map((week) => [week.start, week]))
+  const monday = weekStart(asOf)
+  return Array.from({ length: 8 }, (_, i) => {
+    const start = addDays(monday, (i - 7) * 7)
+    return { start, metrics: byStart.get(start) }
+  })
 }
 
 /** Consecutive ISO weeks (ending this week or last week) with at least one completed session. */

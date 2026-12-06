@@ -15,9 +15,9 @@ export async function loadDashboardInput(
 ): Promise<LoadedDashboardInput> {
   return db.transaction(
     'r',
-    [db.sets, db.sessions, db.bodyMetrics, db.goals, db.baselines, db.profiles, db.settings],
+    [db.sets, db.sessions, db.bodyMetrics, db.goals, db.baselines, db.profiles, db.settings, db.exercises],
     async () => {
-      const [sets, sessions, body, goals, baselines, profile, method, maxReps] = await Promise.all([
+      const [sets, sessions, body, goals, baselines, profile, method, maxReps, exercises] = await Promise.all([
         db.sets.toArray(),
         db.sessions.toArray(),
         db.bodyMetrics.toArray(),
@@ -26,9 +26,12 @@ export async function loadDashboardInput(
         db.profiles.get(PROFILE_ID),
         getSetting(db, SETTINGS.e1rmMethod),
         getSetting(db, SETTINGS.e1rmMaxReps),
+        db.exercises.toArray(),
       ])
       return {
         databaseName: db.name,
+        // Archived exercises still describe sets recorded before archival.
+        customExercises: exercises,
         sets,
         sessions,
         body: body.map((b) => ({

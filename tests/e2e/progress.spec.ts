@@ -31,6 +31,7 @@ test.describe('analytics and progress', () => {
     await expect(page.getByRole('heading', { name: 'Bench press', level: 1 })).toBeVisible()
     await expect(page.getByText('Estimated max (from sets)', { exact: true })).toBeVisible()
     await expect(page.getByText('Actual singles', { exact: true })).toBeVisible()
+    await expect(page.getByRole('link', { name: /View .*rep record workout/ }).first()).toBeVisible()
     await page.getByRole('button', { name: 'Show as table' }).click()
     await expect(page.getByRole('columnheader', { name: 'Est. max (lb)' })).toBeVisible()
     await expect(
@@ -49,6 +50,10 @@ test.describe('analytics and progress', () => {
   test('demo: goals separate rolling total, same-day total and estimate', async ({ page }) => {
     await demo(page)
     await page.goto('/progress')
+    const overview = page.getByRole('region', { name: 'Week to date' })
+    await expect(overview.getByText('Effort recorded')).toBeVisible()
+    await expect(overview.getByRole('link', { name: 'Workout history' })).toHaveAttribute('href', '/train/history')
+    await expect(page.getByRole('img', { name: /^Logged hard sets by week/ })).toBeVisible()
     await expect(page.getByRole('region', { name: 'Goal training priorities' })).toContainText('Core bracing')
     await expect(page.getByText(/Rolling best total/)).toBeVisible()
     await expect(page.getByText(/Best same-day total/)).toBeVisible()

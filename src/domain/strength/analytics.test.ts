@@ -9,7 +9,7 @@ import {
   type AthleteStandards,
   type GoalLike,
 } from './goals'
-import { weeklyMetrics, weekStreak } from '../load/metrics'
+import { recentTrainingWeeks, weeklyMetrics, weekStreak } from '../load/metrics'
 import { getExercise } from '../catalog/catalog'
 
 const LB = 0.45359237
@@ -300,4 +300,19 @@ describe('weekly metrics', () => {
     expect(weekStreak(['2026-11-24', '2026-11-17'], '2026-11-28')).toBe(2)
     expect(weekStreak([], '2026-11-28')).toBe(0)
   })
+})
+
+
+it('keeps missing calendar weeks and the current partial week visible across a year boundary', () => {
+  const metrics = weeklyMetrics([
+    S({ localDate: '2026-12-20', side: 'left' }),
+    S({ localDate: '2026-12-21', rir: null, rpe: null }),
+    S({ localDate: '2027-01-11' }),
+  ], () => undefined, () => null)
+  const weeks = recentTrainingWeeks(metrics, '2027-01-05')
+  expect(weeks).toHaveLength(8)
+  expect(weeks[4]).toMatchObject({ start: '2026-12-14', metrics: { hardSets: 0.5 } })
+  expect(weeks[5]).toMatchObject({ start: '2026-12-21', metrics: { hardSets: 0, effortUnknown: 1 } })
+  expect(weeks[6]).toEqual({ start: '2026-12-28', metrics: undefined })
+  expect(weeks[7]).toEqual({ start: '2027-01-04', metrics: undefined })
 })

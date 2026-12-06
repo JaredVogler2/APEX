@@ -2,7 +2,7 @@
  * Dashboard orchestrator: turns plain records into every derived number the UI, planner and coach
  * need, with evidence IDs. Pure and deterministic (runs in the analytics worker or main thread).
  */
-import { getExercise } from '../catalog/catalog'
+import { getExercise, seedExercises } from '../catalog/catalog'
 import type { CatalogExercise } from '../catalog/types'
 import { comparableKey, parseComparableKey, loadIncreasesDifficulty, type StandardLike } from '../lifts/comparable'
 import { bodyMassOn, bodyTrend, type BodyTrend } from '../body/trend'
@@ -75,6 +75,7 @@ export interface RawSession {
 }
 
 export interface DashboardInput {
+  customExercises?: readonly CatalogExercise[]
   sets: RawSet[]
   sessions: RawSession[]
   body: { id: string; at: number; localDate: LocalDate; kg: number; deletedAt: number | null }[]
@@ -143,8 +144,8 @@ export interface Dashboard {
   phaseObservations?: PhaseObservation[]
 }
 
-export function toAnalyticsSet(s: RawSet): AnalyticsSet | null {
-  const ex = getExercise(s.exerciseId)
+export function toAnalyticsSet(s: RawSet, lookup = getExercise): AnalyticsSet | null {
+  const ex = lookup(s.exerciseId)
   if (!ex) return null
   return {
     id: s.id,
@@ -208,12 +209,18 @@ export function canonicalKeys(lift: LiftGroup, st: AthleteStandards): string[] {
 }
 
 export function computeDashboard(input: DashboardInput): Dashboard {
+  // Seeded IDs take priority over imported definitions. Read metadata from the same database
+  // snapshot as the sets, including historical exercises hidden from the library.
+  const catalog = input.customExercises
+    ? new Map([...input.customExercises, ...seedExercises()].map((ex) => [ex.id, ex]))
+    : null
+  const lookup = catalog ? (id: string) => catalog.get(id) : getExercise
   const live = <T extends { deletedAt: number | null }>(x: T) => x.deletedAt === null
   const sessions = input.sessions.filter(live)
   const completedIds = new Set(sessions.filter((s) => s.status !== 'abandoned').map((s) => s.id))
   const sets = input.sets
     .filter((s) => live(s) && completedIds.has(s.sessionId))
-    .map(toAnalyticsSet)
+    .map((set) => toAnalyticsSet(set, lookup))
     .filter((x): x is AnalyticsSet => x !== null)
   const series = buildSeries(sets, { method: input.method, maxReps: input.maxReps })
   const goals = input.goals.filter((g) => live(g) && g.status !== 'archived')
@@ -261,7 +268,7 @@ export function computeDashboard(input: DashboardInput): Dashboard {
     let lastOther: number | null = null
     for (const [key, ps] of series) {
       if (canonical.has(key)) continue
-      const ex = getExercise(parseComparableKey(key).exerciseId)
+      const ex = lookup(parseComparableKey(key).exerciseId)
       if (!ex || ex.liftGroup !== lift || ex.category !== 'competition') continue
       for (const p of ps) {
         const d = dayNumber(p.localDate)
@@ -340,7 +347,7 @@ export function computeDashboard(input: DashboardInput): Dashboard {
     return m
   }
   const muscles = (id: string) => {
-    const e = getExercise(id)
+    const e = lookup(id)
     return e ? { primary: e.primary, secondary: e.secondary } : undefined
   }
   const since = addDays(asOf, -7 * 12)
@@ -367,8 +374,8 @@ export function computeDashboard(input: DashboardInput): Dashboard {
     body,
     dots: dotsScore,
     weeks,
-    benchmarks: benchmarkEvidence(finishedSets, asOf),
-    assessments: comparableAssessments(finishedSets, asOf),
+    benchmarks: benchmarkEvidence(finishedSets, asOf, lookup),
+    assessments: comparableAssessments(finishedSets, asOf, lookup),
     streakWeeks: weekStreak(
       done.map((s) => s.localDate),
       asOf,
@@ -383,9 +390,9 @@ export function computeDashboard(input: DashboardInput): Dashboard {
       ? durations.reduce((a, b) => a + b, 0) / durations.length
       : null,
     computedFromSets: sets.length,
-    sticking: stickingCounts(input.sets, completedIds, asOf),
-    braceObservations: braceObservations(input.sets, done, input.standards, asOf),
-    phaseObservations: phaseObservations(input.sets, doneIds, input.standards, asOf),
+    sticking: stickingCounts(input.sets, completedIds, asOf, lookup),
+    braceObservations: braceObservations(input.sets, done, input.standards, asOf, lookup),
+    phaseObservations: phaseObservations(input.sets, doneIds, input.standards, asOf, lookup),
   }
 }
 
@@ -394,6 +401,7 @@ function braceObservations(
   completedSessions: readonly RawSession[],
   standards: AthleteStandards,
   asOf: LocalDate,
+  lookup: typeof getExercise,
 ): BraceObservation[] {
   const end = dayNumber(asOf)
   const inWindow = (date: LocalDate) => {
@@ -413,7 +421,7 @@ function braceObservations(
       continue
     const session = sessions.get(set.sessionId)
     if (!session || !inWindow(set.localDate)) continue
-    const lift = getExercise(set.exerciseId)?.liftGroup
+    const lift = lookup(set.exerciseId)?.liftGroup
     if (!lift || !meetsStandard(lift, set.exerciseId, set.standard, standards)) continue
     observations.set(`${lift}:${session.id}`, {
       lift,
@@ -429,6 +437,7 @@ function phaseObservations(
   completedIds: ReadonlySet<string>,
   standards: AthleteStandards,
   asOf: LocalDate,
+  lookup: typeof getExercise,
 ): PhaseObservation[] {
   const end = dayNumber(asOf)
   const observations = new Map<string, PhaseObservation>()
@@ -444,7 +453,7 @@ function phaseObservations(
     ) continue
     const age = end - dayNumber(set.localDate)
     if (age < 0 || age >= 84) continue
-    const exercise = getExercise(set.exerciseId)
+    const exercise = lookup(set.exerciseId)
     const lift = exercise?.liftGroup
     if (!lift || !meetsStandard(lift, set.exerciseId, set.standard, standards)) continue
     const key = comparableKey(exercise, set)
@@ -473,6 +482,7 @@ export function stickingCounts(
   raw: readonly RawSet[],
   sessionIds: ReadonlySet<string>,
   asOf: LocalDate,
+  lookup = getExercise,
 ): Record<LiftGroup, Record<string, number>> {
   const out: Record<LiftGroup, Record<string, number>> = { bench: {}, squat: {}, deadlift: {} }
   const end = dayNumber(asOf)
@@ -480,7 +490,7 @@ export function stickingCounts(
     if (!s.stickingPoint || s.deletedAt !== null || !sessionIds.has(s.sessionId) || s.setType === 'warmup') continue
     const d = dayNumber(s.localDate)
     if (d > end || end - d > 56) continue
-    const lift = getExercise(s.exerciseId)?.liftGroup
+    const lift = lookup(s.exerciseId)?.liftGroup
     if (!lift) continue
     out[lift][s.stickingPoint] = (out[lift][s.stickingPoint] ?? 0) + 1
   }

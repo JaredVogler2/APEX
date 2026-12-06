@@ -23,8 +23,9 @@ export interface BenchmarkEvidence {
 export function benchmarkEvidence(
   sets: readonly AnalyticsSet[],
   asOf: LocalDate,
+  lookup = getExercise,
 ): BenchmarkEvidence[] {
-  return collectBenchmarks(sets, asOf, 'load').map(({ recentValue, previousValue, ...row }) => ({
+  return collectBenchmarks(sets, asOf, 'load', lookup).map(({ recentValue, previousValue, ...row }) => ({
     ...row,
     recentKg: recentValue,
     previousKg: previousValue,
@@ -40,10 +41,10 @@ export interface ComparableAssessment extends Omit<BenchmarkEvidence, 'recentKg'
 }
 
 /** Assessments compare strength at the same logged effort, or duration at the same external load. */
-export function comparableAssessments(sets: readonly AnalyticsSet[], asOf: LocalDate) {
+export function comparableAssessments(sets: readonly AnalyticsSet[], asOf: LocalDate, lookup = getExercise) {
   return {
-    load: collectBenchmarks(sets, asOf, 'effort-matched'),
-    duration: collectBenchmarks(sets, asOf, 'duration'),
+    load: collectBenchmarks(sets, asOf, 'effort-matched', lookup),
+    duration: collectBenchmarks(sets, asOf, 'duration', lookup),
   }
 }
 
@@ -53,13 +54,14 @@ function collectBenchmarks(
   sets: readonly AnalyticsSet[],
   asOf: LocalDate,
   mode: 'load' | 'effort-matched' | 'duration',
+  lookup: typeof getExercise,
 ): ComparableAssessment[] {
   const end = dayNumber(asOf)
   const loads = new Map<string, PendingBenchmark>()
   for (const set of sets) {
     const age = end - dayNumber(set.localDate)
     if (age < 0 || age >= 84 || set.setType === 'drop') continue
-    const exercise = getExercise(set.exerciseId)
+    const exercise = lookup(set.exerciseId)
     if (!exercise || exercise.loadConvention === 'bodyweight-plus') continue
     if (parseComparableKey(set.key).equipmentId === 'unspecified') continue
     const effort = set.rir ?? (set.rpe === null ? null : 10 - set.rpe)

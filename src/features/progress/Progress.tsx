@@ -9,7 +9,7 @@ import { fromKg, type MassUnit } from '../../domain/units/mass'
 import { BodyHeatMap } from '../body/BodyHeatMap'
 import { SETTINGS } from '../../data/settings'
 import { BODY_REGIONS, REGION_INFO } from '../../domain/body/muscleBalance'
-import { addDays, isoWeekKey } from '../../domain/time/time'
+import { recentTrainingWeeks } from '../../domain/load/metrics'
 import { BarChart, Sparkline } from '../../ui/charts'
 import { Icon } from '../../ui/Icon'
 import { usePlateau } from '../../app/usePlateau'
@@ -39,7 +39,7 @@ export function Progress() {
     <div className="mx-auto max-w-5xl px-4 pb-10">
       <PageHeader
         title="Progress"
-        subtitle="Actual lifts and estimates are always shown separately."
+        subtitle="Your training history, strength goals and weekly workload."
         actions={
           <AskApex
             intents={screenIntents('progress', {
@@ -51,6 +51,7 @@ export function Progress() {
           />
         }
       />
+      {dash && (dash.totalSessions > 0 || dash.weeks.length > 0) ? <WeekOverview dash={dash} /> : null}
       <Link
         to={{ name: 'muscle-map' }}
         className="card mt-2 flex min-h-14 items-center gap-3 p-3.5"
@@ -76,7 +77,7 @@ export function Progress() {
               {dash.goals.length === 0 ? (
                 <Card>
                   <EmptyState icon="target" title="No goals">
-                    Add one in Settings → Goals.
+                    <Link to={{ name: 'settings-section', section: 'goals' }} className="font-semibold text-accent-ink underline">Set a training goal</Link> to track it here.
                   </EmptyState>
                 </Card>
               ) : null}
@@ -293,13 +294,47 @@ function GoalCard({
   )
 }
 
+function WeekOverview({ dash }: { dash: Dashboard }) {
+  const { start, metrics } = recentTrainingWeeks(dash.weeks, dash.asOf)[7]!
+  const workSets = metrics?.workSets ?? 0
+  const rated = workSets - (metrics?.effortUnknown ?? 0)
+  return (
+    <Card className="my-3" aria-label="Week to date">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <h2 className="font-semibold">Week to date</h2>
+        <span className="num text-[13px] text-text-2">{formatLocalDate(start)} – {formatLocalDate(dash.asOf)}</span>
+      </div>
+      <dl className="my-3 grid grid-cols-3 divide-x divide-line">
+        {[
+          ['Sessions finished', dash.sessionsThisWeek],
+          ['Work sets logged', workSets],
+          ['Effort recorded', workSets ? `${Math.round((rated / workSets) * 100)}%` : '—'],
+        ].map(([label, value]) => (
+          <div key={label} className="flex min-w-0 flex-col-reverse justify-end gap-0.5 px-2 first:pl-0 sm:px-4">
+            <dt className="text-[13px] leading-tight text-text-2">{label}</dt>
+            <dd className="num text-2xl font-bold">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      {rated < workSets ? (
+        <p className="mb-1 text-[13px] text-text-2">
+          {rated} of {workSets} work sets have an effort rating. Log reps in reserve or perceived exertion to track hard sets.
+        </p>
+      ) : null}
+      <Link to={{ name: 'history' }} className="inline-flex min-h-11 items-center gap-1 text-[14px] font-semibold text-accent-ink">
+        Workout history <Icon name="chevronRight" size={15} />
+      </Link>
+    </Card>
+  )
+}
+
 function TrainingLoad({ dash }: { dash: Dashboard }) {
-  const weeks = dash.weeks.slice(-8)
+  const weeks = recentTrainingWeeks(dash.weeks, dash.asOf)
+  const current = weeks[7]!.metrics
   const [figurePref] = useSetting(SETTINGS.bodyFigure)
   const profile = useProfile()
   const figure = figurePref === 'auto' ? (profile?.dotsCategory === 'female' ? 'female' : 'male') : figurePref
-  const fullWeeks = new Set([1, 2, 3, 4].map((offset) => isoWeekKey(addDays(dash.asOf, -offset * 7))))
-  const last4 = dash.weeks.filter((week) => fullWeeks.has(week.week))
+  const last4 = weeks.slice(-5, -1).flatMap((week) => week.metrics ? [week.metrics] : [])
   const muscleTotals: Partial<Record<MuscleId, number>> = {}
   for (const w of last4)
     for (const [m, v] of Object.entries(w.muscleSets) as [MuscleId, number][])
@@ -318,53 +353,53 @@ function TrainingLoad({ dash }: { dash: Dashboard }) {
   return (
     <>
       <SectionTitle>Training load</SectionTitle>
-      {weeks.length === 0 ? (
+      {!dash.weeks.length && !dash.totalSessions ? (
         <Card>
           <EmptyState icon="chartColumn" title="No training logged yet">
-            Weekly sets, muscle exposure and intensity appear after your first sessions.
+            <Link to={{ name: 'train' }} className="font-semibold text-accent-ink underline">Log a workout</Link> to see weekly sets, muscle exposure and intensity.
           </EmptyState>
         </Card>
       ) : (
         <div className="space-y-3">
           <Card>
-            <p className="text-[14px] font-semibold text-text-2">Hard sets per week by lift</p>
+            <h3 className="font-semibold">Weekly hard sets</h3>
+            <p className="text-[13px] text-text-2">All exercises · 8 calendar weeks through {formatLocalDate(dash.asOf)}</p>
             <div className="mt-3">
               <BarChart
-                bars={weeks.map((w) => ({
-                  label: w.week.slice(6),
-                  value:
-                    Math.round(
-                      (w.hardSetsByLift.bench +
-                        w.hardSetsByLift.squat +
-                        w.hardSetsByLift.deadlift) *
-                        10,
-                    ) / 10,
+                bars={weeks.map(({ start, metrics }, i) => ({
+                  label: i === 7 ? 'Now' : formatLocalDate(start),
+                  value: metrics?.hardSets ?? 0,
+                  tone: i === 7 ? 'accent' : 'muted',
                 }))}
-                ariaLabel={`Competition-lift hard sets per week: ${weeks.map((w) => `week ${w.week.slice(6)} ${w.hardSetsByLift.bench + w.hardSetsByLift.squat + w.hardSetsByLift.deadlift}`).join(', ')}`}
+                format={String}
+                ariaLabel={`Logged hard sets by week. ${weeks.map(({ start, metrics }) =>
+                  `${formatLocalDate(start)}: ${metrics?.hardSets ?? 0}`,
+                ).join(', ')}`}
               />
             </div>
             <table className="mt-3 w-full text-[13px]">
-              <caption className="sr-only">Hard sets in the latest week</caption>
+              <caption className="pb-2 text-left font-semibold">This week by lift</caption>
               <tbody>
                 {(['bench', 'squat', 'deadlift', 'other'] as const).map((k) => (
                   <tr key={k} className="border-t border-line">
                     <td className="py-1 capitalize text-text-2">{k}</td>
                     <td className="num py-1 text-right font-semibold">
-                      {weeks[weeks.length - 1]!.hardSetsByLift[k].toFixed(1).replace(/\.0$/, '')}
+                      {current?.hardSetsByLift[k] ?? 0}
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
             <p className="mt-2 text-[12px] text-text-3">
-              Hard set = RIR ≤ 3 (or RPE ≥ 7). Latest week: {weeks[weeks.length - 1]!.effortUnknown}{' '}
-              set(s) without effort recorded.
+              A hard set has 3 or fewer reps in reserve, or an exertion rating of at least 7/10.
+              Unrated sets are excluded. Each side of a unilateral exercise counts as half a set.
             </p>
           </Card>
           <Card data-testid="muscle-exposure">
             <p className="text-[14px] font-semibold text-text-2">
-              Muscle exposure, last 4 weeks <span className="font-normal text-text-3">(proxy)</span>
+              Muscle exposure, last 4 full weeks <span className="font-normal text-text-3">(proxy)</span>
             </p>
+            {!last4.length ? <p className="mt-2 text-[14px] text-text-2">No work sets logged in this period.</p> : null}
             <BodyHeatMap figure={figure} mode="heat" heat={Object.fromEntries(
               BODY_REGIONS.map((region) => [region,
                 Math.max(0, ...REGION_INFO[region].muscles.map((muscle) => muscleTotals[muscle] ?? 0)) / maxM,
@@ -395,9 +430,14 @@ function TrainingLoad({ dash }: { dash: Dashboard }) {
           </Card>
           <Card>
             <p className="text-[14px] font-semibold text-text-2">
-              Intensity, last 4 weeks{' '}
+              Intensity, last 4 full weeks{' '}
               <span className="font-normal text-text-3">(% of recent est. max)</span>
             </p>
+            {totalInt > 0 ? (
+              <p className="mt-1 text-[13px] text-text-2">
+                {totalInt} of {totalInt + last4.reduce((n, w) => n + w.intensity.unknown, 0)} loaded sets have a comparable reference.
+              </p>
+            ) : null}
             {totalInt === 0 ? (
               <p className="mt-2 text-[14px] text-text-2">
                 Needs comparable estimated maxes first.

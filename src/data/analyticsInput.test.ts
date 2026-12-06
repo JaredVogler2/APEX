@@ -6,6 +6,8 @@ import { computeDashboard } from '../domain/analytics/dashboard'
 import { computeDashboardAsync, revisionOf } from '../workers/analyticsClient'
 import { updateSet } from './repositories/sessions'
 import { ctxFor } from './repo'
+import { getExercise } from '../domain/catalog/catalog'
+import { CustomExerciseSchema } from './schema'
 
 const NOW = Date.UTC(2026, 10, 28, 12)
 
@@ -49,6 +51,37 @@ describe('dashboard over demo history', () => {
     expect(a.goals.find((g) => g.kind === 'lift')!.lines[0]!.best).not.toBeNull()
     expect(b.goals.find((g) => g.kind === 'lift')!.lines[0]!.best).toBeNull()
   }, 60_000)
+
+  it('retains load and muscle history for archived custom exercises after a cold start', async () => {
+    const db = testDb('demo')
+    await seedDemo(db, NOW, 1)
+    const source = (await db.sets.toArray()).find((s) => s.setType === 'working' && s.completed)!
+    const exercise = CustomExerciseSchema.parse({
+      ...getExercise('bench-press'),
+      id: 'custom-push',
+      source: 'custom',
+      createdAt: NOW,
+      updatedAt: NOW,
+      deletedAt: NOW,
+      deprecated: true,
+      rev: 2,
+      primary: ['triceps'],
+      secondary: [],
+    })
+    await db.exercises.put(exercise)
+    await db.sets.update(source.id, { exerciseId: exercise.id, side: 'both' })
+    const first = await loadDashboardInput(db, NOW, 'UTC')
+    const a = await computeDashboardAsync(first)
+    await db.exercises.update(exercise.id, { primary: ['lats'], rev: 3 })
+    const next = await loadDashboardInput(db, NOW, 'UTC')
+    expect(revisionOf(next)).not.toBe(revisionOf(first))
+    const b = await computeDashboardAsync(next)
+    const sum = (dashboard: typeof a, muscle: 'lats' | 'triceps') =>
+      dashboard.weeks.reduce((n, w) => n + (w.muscleSets[muscle] ?? 0), 0)
+    expect(sum(a, 'triceps') - sum(b, 'triceps')).toBe(1)
+    expect(sum(b, 'lats') - sum(a, 'lats')).toBe(1)
+    expect(b.computedFromSets).toBe(a.computedFromSets)
+  })
 
   it('isolates cached evidence between databases with the same revision', async () => {
     const first = testDb('demo')

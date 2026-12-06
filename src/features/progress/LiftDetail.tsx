@@ -1,11 +1,10 @@
 import { useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useDb, useProfile } from '../../app/db-context'
-import { back, navigate } from '../../app/router'
+import { useDb, useProfile, useSetting } from '../../app/db-context'
+import { back, Link, navigate } from '../../app/router'
 import { useDashboard } from '../../app/useDashboard'
-import { toAnalyticsSet } from '../../domain/analytics/dashboard'
+import { SETTINGS } from '../../data/settings'
 import { estimate1rm } from '../../domain/strength/e1rm'
-import { isWorkSet } from '../../domain/strength/series'
 import { dayNumber, formatLocalDate, fromDayNumber } from '../../domain/time/time'
 import { fromKg, type MassUnit } from '../../domain/units/mass'
 import { LineChart } from '../../ui/charts'
@@ -27,39 +26,26 @@ export function LiftDetail({ liftKey }: { liftKey: string }) {
   const profile = useProfile()
   const dash = useDashboard()
   const plateau = usePlateau()
+  const [method] = useSetting(SETTINGS.e1rmMethod)
+  const [maxReps] = useSetting(SETTINGS.e1rmMaxReps)
   const unit: MassUnit = profile?.unitSystem ?? 'lb'
   const [range, setRange] = useState<Range>('6m')
   const lift = dash?.lifts.find((l) => l.lift === liftKey)
-  const exerciseIds = lift
-    ? lift.lift === 'deadlift'
-      ? ['deadlift', 'sumo-deadlift']
-      : lift.lift === 'bench'
-        ? ['bench-press']
-        : ['back-squat']
-    : []
-  const sets = useLiveQuery(
-    async () =>
-      exerciseIds.length
-        ? (await db.sets.where('exerciseId').anyOf(exerciseIds).toArray()).filter(
-            (s) => s.deletedAt === null,
-          )
-        : [],
-    [db, exerciseIds.join(',')],
-  )
-  const keySet = useMemo(() => new Set(lift?.keys ?? []), [lift])
+  // Use the exact evidence behind this lift so deleted or abandoned sessions cannot supply a PR.
+  const evidenceIds = useMemo(() => lift?.points.flatMap((point) => point.setIds) ?? [], [lift])
+  const sets = useLiveQuery(() => db.sets.bulkGet(evidenceIds), [db, evidenceIds])
   const prByReps = useMemo(() => {
-    const best = new Map<number, { kg: number; date: string; id: string; sessionId: string }>()
-    for (const raw of sets ?? []) {
-      const s = toAnalyticsSet(raw)
-      if (!s || !keySet.has(s.key) || !isWorkSet(s) || s.reps! > 12) continue
-      const cur = best.get(s.reps!)
-      if (!cur || s.loadKg! > cur.kg)
-        best.set(s.reps!, { kg: s.loadKg!, date: s.localDate, id: s.id, sessionId: s.sessionId })
+    const best = new Map<number, { kg: number; date: string; sessionId: string }>()
+    for (const set of sets ?? []) {
+      if (!set || set.deletedAt !== null || set.loadKg === null || set.reps === null || set.reps > 12) continue
+      const current = best.get(set.reps)
+      if (!current || set.loadKg > current.kg)
+        best.set(set.reps, { kg: set.loadKg, date: set.localDate, sessionId: set.sessionId })
     }
     return [...best.entries()].sort((a, b) => a[0] - b[0])
-  }, [sets, keySet])
+  }, [sets])
 
-  if (!dash) return null
+  if (!dash) return <p className="mx-auto max-w-3xl p-4 text-text-2" role="status">Loading lift history…</p>
   if (!lift) {
     return (
       <div className="mx-auto max-w-xl px-4 pt-6">
@@ -126,7 +112,7 @@ export function LiftDetail({ liftKey }: { liftKey: string }) {
       </div>
 
       <Card className="mt-3">
-        {est.length || singles.length ? (
+        {est.length || rir.length || singles.length ? (
           <LineChart
             ariaLabel={`${NAME[lift.lift]}: estimated max ${est.length ? `from ${Math.round(est[0]!.y)} to ${Math.round(est[est.length - 1]!.y)} ${unit}` : 'not available'}; ${singles.length} sessions with actual singles`}
             series={[
@@ -176,6 +162,7 @@ export function LiftDetail({ liftKey }: { liftKey: string }) {
                 'Date',
                 `Est. max (${unit})`,
                 `Best single (${unit})`,
+                ...(rir.length ? [`RIR-adjusted (${unit})`] : []),
                 'Work sets',
                 'Avg RIR',
               ],
@@ -183,6 +170,7 @@ export function LiftDetail({ liftKey }: { liftKey: string }) {
                 formatLocalDate(p.localDate, { withYear: true }),
                 p.e1rm !== null ? fmt(p.e1rm, unit, 1) : '—',
                 p.bestSingle !== null ? fmt(p.bestSingle, unit) : '—',
+                ...(rir.length ? [fmt(p.rirE1rm, unit, 1)] : []),
                 p.workSets,
                 p.avgRir !== null ? p.avgRir.toFixed(1) : '—',
               ]),
@@ -194,8 +182,8 @@ export function LiftDetail({ liftKey }: { liftKey: string }) {
           </EmptyState>
         )}
         <p className="mt-2 text-[12px] text-text-3">
-          Estimates use Epley within 2–{8} reps and are labelled as estimates; singles are your
-          actual lifts.
+          Estimates use {method === 'mean' ? 'the mean of Epley and Brzycki' : method === 'brzycki' ? 'Brzycki' : 'Epley'} for
+          sets of 2–{maxReps} reps. Singles show the weight lifted.
         </p>
       </Card>
 
@@ -261,21 +249,19 @@ export function LiftDetail({ liftKey }: { liftKey: string }) {
             </thead>
             <tbody>
               {prByReps.map(([reps, b]) => (
-                <tr
-                  key={reps}
-                  className="cursor-pointer border-t border-line hover:bg-surface-2"
-                  onClick={() => navigate({ name: 'session-review', id: b.sessionId })}
-                >
+                <tr key={reps} className="border-t border-line">
                   <td className="num py-1.5">{reps}</td>
                   <td className="num py-1.5 text-right font-semibold">{fmt(b.kg, unit)}</td>
                   <td className="num py-1.5 text-right text-text-2">
-                    {reps === 1
-                      ? 'actual'
-                      : estimate1rm(b.kg, reps, 'epley', 12) !== null
-                        ? fmt(estimate1rm(b.kg, reps, 'epley', 12), unit)
-                        : '—'}
+                    {reps === 1 ? 'actual' : fmt(estimate1rm(b.kg, reps, method, maxReps), unit)}
                   </td>
-                  <td className="py-1.5 text-right text-text-2">{formatLocalDate(b.date)}</td>
+                  <td className="text-right">
+                    <Link to={{ name: 'session-review', id: b.sessionId }}
+                      className="inline-flex min-h-11 items-center font-semibold text-accent-ink underline"
+                      aria-label={`View ${reps}-rep record workout on ${formatLocalDate(b.date, { withYear: true })}`}>
+                      {formatLocalDate(b.date)}
+                    </Link>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -291,7 +277,7 @@ export function LiftDetail({ liftKey }: { liftKey: string }) {
           .reverse()
           .slice(0, 8)
           .map((p) => (
-            <li key={p.sessionId}>
+            <li key={`${p.sessionId}-${p.key}`}>
               <button
                 type="button"
                 onClick={() => navigate({ name: 'session-review', id: p.sessionId })}
