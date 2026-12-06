@@ -26,7 +26,7 @@ test.describe('analytics and progress', () => {
   }) => {
     await demo(page)
     await expect(page.getByText('Best confirmed single')).toBeVisible()
-    await expect(page.getByText(/marker; an estimate, not a lift/)).toBeVisible()
+    await expect(page.getByText(/^Estimated max [\d,.]+ lb \(vertical marker\)$/)).toBeVisible()
     await page.goto('/progress/lift/bench')
     await expect(page.getByRole('heading', { name: 'Bench press', level: 1 })).toBeVisible()
     await expect(page.getByText('Estimated max (from sets)', { exact: true })).toBeVisible()

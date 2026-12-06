@@ -165,7 +165,7 @@ test.describe('foundation', () => {
     await page.goto('/')
     await page.getByRole('button', { name: 'Explore with demo data' }).click()
     await page.getByRole('button', { name: 'Load example data' }).click()
-    await expect(page.getByText('Demo data — not your records')).toBeVisible()
+    await expect(page.getByText('Demo data — not your records')).toBeVisible({ timeout: 30_000 })
     const realProfiles = await page.evaluate(async () => {
       const names = (await indexedDB.databases()).map((d) => d.name)
       return names

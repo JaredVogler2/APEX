@@ -11,6 +11,7 @@ The [JaredVogler.com launch route](https://jaredvogler.com/apex-fitness) opens t
 - The public portfolio includes APEX in its catalog, explorer and sitemap. Vercel accepted the preferred custom hostname. External DNS configuration is tracked separately from the app release.
 - The new regression checks exercise baseline units and dates, workout control across tabs, timed carries, equipment-specific history, calendar windows, custom exercise analytics, restoring encrypted backups into a fresh browser, and service-worker readiness.
 - A 375-pixel Chromium sweep found no horizontal overflow or automated WCAG A/AA violations on 15 main routes. Welcome and Today were checked separately at 320, 375, 390 and desktop widths. The screenshot in the review uses the isolated demo database.
+- The full log → reload during rest → finish → review journey passed in Linux WebKit with iPhone 15 and desktop Safari profiles. Four additional iPhone-sized WebKit checks covered JSON and encrypted restores, passphrase retry, and storage status.
 - The production dependency audit reported no known vulnerabilities. Provider responses in the transport tests are simulated. Physical iPhone background behavior, installation, and VoiceOver require device testing.
 
 [Release branch CI](https://github.com/JaredVogler2/APEX/actions/workflows/ci.yml?query=branch%3Areview%2Ffitness-site-20261206)
