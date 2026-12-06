@@ -2,11 +2,13 @@
 
 Reviewed December 6, 2026, starting from `260ae58`. The review followed two athletes through the app. One began with an empty profile and skipped optional inputs. The other used the isolated demo history to inspect training decisions, charts and saved evidence.
 
+![APEX desktop welcome and Today on a phone with labeled demo history](screenshots/welcome-and-today.webp)
+
 ## What changed for an athlete
 
 | Journey | Finding | Shipped change |
 | --- | --- | --- |
-| First visit and navigation | The workout action competed with dashboard content. Moving from a summary to its supporting records took extra navigation. | Welcome pairs the existing lifting photograph with setup, demo and restore actions. Today puts Start or Resume first. Bench, effort and session summaries link to the corresponding views. A keyboard skip link reaches the main content. |
+| First visit and navigation | The workout action competed with dashboard content. Moving from a summary to its supporting records took extra navigation. | Welcome pairs the existing lifting photograph with setup, demo and restore actions. Today puts Start or Resume first. Body weight, bench and consistency summaries link to the corresponding views. A keyboard skip link reaches the main content. |
 | Setup | Returning to setup and switching between pounds and kilograms could silently reinterpret a weight. Starting lifts could have no performance date. | Changing units converts existing entries. An optional date on each starting set lets APEX evaluate it against a rolling goal. Setup validates input at the relevant step. Stronger verification requirements exclude self-reported baselines. |
 | Logging and correction | A carry required resistance but hid the control. A prescribed hold could become the recorded duration without timing the set. Editing symptoms after advancing a slot could affect the wrong movement. | The logger captures resistance and actual time together. A set can be timed or entered manually. Corrections preserve the measurement source, and a pain stop is associated with the exercise that prompted it. |
 | Exercise history | A short numeric summary omitted load units and could mislabel an assisted or timed lift. The athlete had to scroll through reference material to find previous work. | Recent work appears above the technique guide, grouped by session and linked to the workout. The same notation follows a set from the runner to review. It distinguishes assistance, band, machine, added load and load per hand. |
