@@ -173,7 +173,9 @@ export function SettingsGoals() {
 
       <SectionTitle>Body weight</SectionTitle>
       <Card className="space-y-2">
-        <p className="text-sm text-text-2">Set a bodyweight goal and match your daily fueling to your training.</p>
+        <p className="text-sm text-text-2">
+          Set a bodyweight goal and match your daily fueling to your training.
+        </p>
         <Link
           className="inline-flex min-h-11 items-center font-semibold text-accent-ink"
           to={`${href({ name: 'body' })}?tab=fueling`}
@@ -270,12 +272,15 @@ export function SettingsGoals() {
                 ]}
               />
             </Field>
-            <Toggle
-              label="Include self-reported starting lifts"
-              description="Off by default. When on, singles you entered during setup can count."
-              checked={draft.includeBaselines}
-              onChange={(v) => setDraft({ ...draft, includeBaselines: v })}
-            />
+            {draft.windowKind === 'rolling-days' &&
+              ['none', 'self-confirmed'].includes(draft.minVerification) && (
+                <Toggle
+                  label="Include self-reported starting lifts"
+                  description="Count dated singles entered during setup if they fall within this window."
+                  checked={draft.includeBaselines}
+                  onChange={(v) => setDraft({ ...draft, includeBaselines: v })}
+                />
+              )}
             {error ? (
               <Banner tone="bad" role="alert">
                 {error}

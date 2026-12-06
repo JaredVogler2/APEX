@@ -151,11 +151,15 @@ export function qualifyingSingles(
       standard: s.standard,
     })
   }
-  if (goal.includeBaselines) {
+  if (
+    goal.includeBaselines &&
+    goal.window.kind === 'rolling-days' &&
+    VERIFY_RANK[goal.minVerification] <= VERIFY_RANK['self-confirmed']
+  ) {
     for (const b of baselines) {
       if (!goal.lifts.includes(b.liftGroup) || b.reps !== 1) continue
       if (!meetsStandard(b.liftGroup, b.exerciseId, b.standard, standards)) continue
-      if (b.performedOn !== null && !inWindow(b.performedOn)) continue
+      if (!inWindow(b.performedOn)) continue
       out.push({
         lift: b.liftGroup,
         kg: b.loadKg,
