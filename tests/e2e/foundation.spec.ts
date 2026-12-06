@@ -76,6 +76,40 @@ test.describe('foundation', () => {
     await expect(page.getByText('315 lb goal')).toBeVisible()
   })
 
+  test('moves an encrypted backup into a fresh browser and retries a mistyped passphrase', async ({
+    page, browser, baseURL,
+  }) => {
+    await onboardWithLifts(page)
+    await page.goto('/settings/data')
+    await page.getByRole('button', { name: 'Encrypted backup (recommended)' }).click()
+    await page.getByLabel('Passphrase', { exact: true }).fill('test-only training file')
+    await page.getByLabel('Repeat passphrase').fill('test-only training file')
+    const download = page.waitForEvent('download')
+    await page.getByRole('button', { name: 'Create backup' }).click()
+    const path = await (await download).path()
+
+    const destination = await browser.newContext({ baseURL })
+    try {
+      const fresh = await destination.newPage()
+      await fresh.goto('/')
+      await fresh.getByRole('button', { name: 'Restore from a backup' }).click()
+      await expect(fresh.getByRole('heading', { name: 'Restore your training' })).toBeVisible()
+      await fresh.getByTestId('import-file').setInputFiles(path!)
+      await fresh.getByLabel('Backup passphrase').fill('mistyped passphrase')
+      await fresh.getByRole('button', { name: 'Decrypt and preview' }).click()
+      await expect(fresh.getByRole('alert')).toContainText('Could not decrypt')
+      await fresh.getByLabel('Backup passphrase').fill('test-only training file')
+      await fresh.getByRole('button', { name: 'Decrypt and preview' }).click()
+      await expect(fresh.getByTestId('import-preview')).toContainText('Baseline lifts')
+      await fresh.getByRole('button', { name: 'Import', exact: true }).click()
+      await expect(fresh.getByRole('heading', { name: "Today's training" })).toBeVisible()
+      await fresh.reload()
+      await expect(fresh.getByText('315 lb goal')).toBeVisible()
+    } finally {
+      await destination.close()
+    }
+  })
+
   test('a corrupted import is rejected and changes nothing', async ({ page }) => {
     await onboardSkipping(page)
     await page.goto('/settings/data')

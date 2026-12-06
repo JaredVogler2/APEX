@@ -4,6 +4,7 @@
  * prototype-pollution keys, migrated by pure functions and validated record by record. Any failure
  * leaves the database untouched (single transaction).
  */
+import Dexie from 'dexie'
 import { z } from 'zod'
 import { fromKg, type MassUnit } from '../domain/units/mass'
 import { CURRENT_SCHEMA_VERSION, DATA_TABLES, upgradeProfileV3, type ApexDB, type DataTable } from './db'
@@ -95,7 +96,7 @@ const ExportEnvelopeSchema = z.object({
   formatVersion: z.literal(1),
   schemaVersion: z.number().int().min(1).max(1000),
   appVersion: z.string().max(40),
-  exportedAt: z.number().int(),
+  exportedAt: z.number().int().min(0).max(8_640_000_000_000_000),
   mode: z.enum(['real', 'demo']),
   counts: z.record(z.string(), z.number().int().min(0)),
   tables: z.record(z.string(), z.array(z.unknown()).max(MAX_RECORDS_PER_TABLE)),
@@ -321,10 +322,13 @@ export interface TablePreview {
   identical: number
   updated: number
   keptExisting: number
+  localOnly: number
+  localChecksum: string | null
 }
 
 export interface ImportPreview {
   ok: true
+  complete: boolean
   fileMode: 'real' | 'demo'
   exportedAt: number
   appVersion: string
@@ -336,6 +340,7 @@ export interface ImportPreview {
     updated: number
     identical: number
     keptExisting: number
+    localOnly: number
   }
   /** Records grouped by table, validated and migrated, ready to apply. */
   readonly records: Partial<Record<DataTable, Record<string, unknown>[]>>
@@ -383,6 +388,10 @@ export async function previewImport(db: ApexDB, data: unknown): Promise<ImportPr
     if (!(DATA_TABLES as readonly string[]).includes(name))
       throw new RepoError('validation', `Unknown table "${name.slice(0, 40)}" in file.`)
   }
+  for (const name of new Set([...Object.keys(tablesRaw), ...Object.keys(e.counts)])) {
+    if (tablesRaw[name]?.length !== e.counts[name])
+      throw new RepoError('validation', 'The record counts do not match the contents of this backup.')
+  }
   const checksum = await sha256Hex(canonicalJson(tablesRaw))
   if (checksum !== e.checksum)
     throw new RepoError('validation', 'Checksum mismatch: the file is damaged or was modified.')
@@ -411,7 +420,8 @@ export async function previewImport(db: ApexDB, data: unknown): Promise<ImportPr
       const rec = r.data as Record<string, unknown>
       if (table === 'settings' && SECRET_KEY_RE.test(String(rec['key']))) continue
       const k = keyOf(table, rec)
-      if (seen.has(k)) continue // duplicate inside the file
+      if (seen.has(k))
+        throw new RepoError('validation', `The file contains duplicate records in "${table}".`)
       seen.add(k)
       valid.push(rec)
     }
@@ -419,16 +429,20 @@ export async function previewImport(db: ApexDB, data: unknown): Promise<ImportPr
     let identical = 0
     let updated = 0
     let keptExisting = 0
-    const existing = await db.table(table).bulkGet(valid.map((r) => keyOf(table, r)))
-    valid.forEach((rec, i) => {
-      const cur = existing[i] as Record<string, unknown> | undefined
+    // Primary-key order is stable across reads. A replace must still match the data reviewed here.
+    const local = await db.table(table).toArray() as Record<string, unknown>[]
+    const localChecksum = local.length ? await sha256Hex(canonicalJson(local)) : null
+    const existing = new Map(local.map((row) => [keyOf(table, row), row]))
+    valid.forEach((rec) => {
+      const cur = existing.get(keyOf(table, rec))
       if (!cur) added++
       else if (canonicalJson(cur) === canonicalJson(rec)) identical++
       else if (updatedAtOf(rec) > updatedAtOf(cur)) updated++
       else keptExisting++
     })
     records[table] = valid
-    previews.push({ table, incoming: valid.length, added, identical, updated, keptExisting })
+    const localOnly = local.length - (valid.length - added)
+    previews.push({ table, incoming: valid.length, added, identical, updated, keptExisting, localOnly, localChecksum })
   }
   const totals = previews.reduce(
     (acc, p) => ({
@@ -437,11 +451,13 @@ export async function previewImport(db: ApexDB, data: unknown): Promise<ImportPr
       updated: acc.updated + p.updated,
       identical: acc.identical + p.identical,
       keptExisting: acc.keptExisting + p.keptExisting,
+      localOnly: acc.localOnly + p.localOnly,
     }),
-    { incoming: 0, added: 0, updated: 0, identical: 0, keptExisting: 0 },
+    { incoming: 0, added: 0, updated: 0, identical: 0, keptExisting: 0, localOnly: 0 },
   )
   return {
     ok: true,
+    complete: DATA_TABLES.every((table) => Array.isArray(migrated[table])),
     fileMode: e.mode,
     exportedAt: e.exportedAt,
     appVersion: e.appVersion,
@@ -457,21 +473,24 @@ export type ImportStrategy = 'merge' | 'replace'
 /**
  * Applies a preview in one transaction. merge: add new, overwrite only when the incoming record is
  * newer (updatedAt), skip identical; replace: clear every data table first. Sets are also
- * deduplicated by their idempotency key (opId). Demo files are refused in real mode unless allowed.
+ * deduplicated by their idempotency key (opId). Demo and personal records remain in separate databases.
  */
 export async function applyImport(
   ctx: RepoCtx,
   preview: ImportPreview,
   strategy: ImportStrategy,
-  opts: { allowDemoIntoReal?: boolean } = {},
 ): Promise<{ written: number }> {
   const { db } = ctx
-  if (preview.fileMode === 'demo' && db.mode === 'real' && !opts.allowDemoIntoReal) {
+  if (preview.fileMode !== db.mode) {
     throw new RepoError(
       'state',
-      'This file contains demo data. Demo data cannot be imported into your real records.',
+      preview.fileMode === 'demo'
+        ? 'Switch to demo mode to restore this demo backup.'
+        : 'Exit demo mode to restore your personal backup.',
     )
   }
+  if (strategy === 'replace' && !preview.complete)
+    throw new RepoError('validation', 'This backup contains only some tables. Choose Merge to restore its records.')
   let written = 0
   try {
     await db.transaction(
@@ -479,7 +498,13 @@ export async function applyImport(
       DATA_TABLES.map((t) => db.table(t)),
       async () => {
         if (strategy === 'replace') {
-          for (const t of DATA_TABLES) await db.table(t).clear()
+          for (const { table, localChecksum } of preview.tables) {
+            const local = await db.table(table).toArray()
+            const checksum = local.length ? await Dexie.waitFor(sha256Hex(canonicalJson(local))) : null
+            if (checksum !== localChecksum)
+              throw new RepoError('conflict', 'Your local records changed during review. Choose the file again to review those changes.')
+            await db.table(table).clear()
+          }
         }
         for (const table of DATA_TABLES) {
           const rows = preview.records[table] ?? []
@@ -515,6 +540,9 @@ export async function applyImport(
           if (toPut.length) await db.table(table).bulkPut(toPut)
           written += toPut.length
         }
+        const activeSessions = await db.sessions.where('status').equals('in-progress').filter((s) => s.deletedAt === null).count()
+        if (activeSessions > 1)
+          throw new RepoError('state', 'This import would leave two workouts in progress. Finish the current workout and try again.')
         const openFocuses = await db.trainingFocuses.where('status').anyOf(['active', 'paused']).count()
         if (openFocuses > 1)
           throw new RepoError('state', 'This import would leave two training focuses open. Close your active focus before merging.')

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { useLiveQuery } from 'dexie-react-hooks'
-import { useDb, useSetting } from '../../app/db-context'
+import { useDb, useProfile, useSetting } from '../../app/db-context'
 import { navigate } from '../../app/router'
+import type { DataTable } from '../../data/db'
 import { RepoError } from '../../data/errors'
 import {
   MAX_IMPORT_BYTES,
@@ -46,15 +46,15 @@ export function SettingsData() {
   const [busy, setBusy] = useState<string | null>(null)
   const [backupOpen, setBackupOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
-  const profile = useLiveQuery(() => db.profiles.get('primary'), [db])
+  const profile = useProfile()
   const unit = profile?.unitSystem ?? 'lb'
 
   useEffect(() => {
     void getStorageHealth().then(setHealth)
   }, [])
 
-  async function markExported() {
-    await setSetting(ctx('system'), SETTINGS.lastExportAt, Date.now())
+  async function markExported(snapshotStartedAt: number) {
+    await setSetting(ctx('system'), SETTINGS.lastExportAt, snapshotStartedAt)
   }
 
   async function exportJson() {
@@ -66,7 +66,7 @@ export function SettingsData() {
         JSON.stringify(data, null, 1),
         'application/json',
       )
-      await markExported()
+      await markExported(data.exportedAt)
       toast({
         message: 'Export saved. It is not encrypted — store it somewhere private.',
         tone: 'good',
@@ -100,15 +100,28 @@ export function SettingsData() {
     }
   }
 
+  const firstRestore = profile === null && mode === 'real'
+
   return (
     <SettingsPage
       title="Data & backup"
-      subtitle="Everything is stored in this browser on this device."
+      subtitle="Your training is saved in this browser at this web address."
     >
       {mode === 'demo' ? (
         <Banner tone="warn" title="You are in demo mode">
           Exports and imports here affect the demo database only.
         </Banner>
+      ) : null}
+
+      {firstRestore ? (
+        <>
+          <SectionTitle>Restore your training</SectionTitle>
+          <ImportCard />
+          <p className="mt-3 text-sm text-text-2">
+            Moving from another device or web address? Open APEX there, go to Settings → Data &amp;
+            backup and save an encrypted backup. Choose that file here.
+          </p>
+        </>
       ) : null}
 
       <SectionTitle>Storage</SectionTitle>
@@ -210,8 +223,12 @@ export function SettingsData() {
         </p>
       </Card>
 
-      <SectionTitle>Restore</SectionTitle>
-      <ImportCard />
+      {profile !== undefined && !firstRestore ? (
+        <>
+          <SectionTitle>Restore</SectionTitle>
+          <ImportCard />
+        </>
+      ) : null}
 
       <SectionTitle>Delete</SectionTitle>
       <Card className="space-y-3">
@@ -224,11 +241,9 @@ export function SettingsData() {
         </Button>
       </Card>
 
-      <BackupSheet
-        open={backupOpen}
-        onClose={() => setBackupOpen(false)}
-        onDone={() => void markExported()}
-      />
+      {backupOpen ? (
+        <BackupSheet open={backupOpen} onClose={() => setBackupOpen(false)} onDone={markExported} />
+      ) : null}
       <DeleteAllSheet open={deleteOpen} onClose={() => setDeleteOpen(false)} />
     </SettingsPage>
   )
@@ -241,7 +256,7 @@ function BackupSheet({
 }: {
   open: boolean
   onClose: () => void
-  onDone: () => void
+  onDone: (snapshotStartedAt: number) => Promise<void>
 }) {
   const { db, mode } = useDb()
   const toast = useToast()
@@ -251,7 +266,7 @@ function BackupSheet({
   const tooShort = pass.length > 0 && pass.length < 10
   const mismatch = confirm.length > 0 && pass !== confirm
   return (
-    <Sheet open={open} onClose={onClose} title="Encrypted backup">
+    <Sheet open={open} onClose={onClose} title="Encrypted backup" dismissible={!busy}>
       <div className="space-y-4">
         <p className="text-[15px] text-text-2">
           The backup is encrypted on this device with AES-256 using a key derived from your
@@ -294,13 +309,14 @@ function BackupSheet({
           onClick={async () => {
             setBusy(true)
             try {
+              const snapshotStartedAt = Date.now()
               const env = await buildEncryptedBackup(db, __APP_VERSION__, pass)
               await saveFile(
                 `apex-backup-${mode === 'demo' ? 'DEMO-' : ''}${dateStamp()}.apexbackup`,
                 JSON.stringify(env),
                 'application/octet-stream',
               )
-              onDone()
+              await onDone(snapshotStartedAt)
               toast({ message: 'Encrypted backup saved.', tone: 'good' })
               setPass('')
               setConfirm('')
@@ -319,6 +335,33 @@ function BackupSheet({
   )
 }
 
+const TABLE_LABELS: Record<DataTable, string> = {
+  profiles: 'Profiles',
+  goals: 'Goals',
+  baselines: 'Baseline lifts',
+  exercises: 'Custom exercises',
+  exercisePrefs: 'Exercise preferences',
+  equipment: 'Equipment',
+  sessions: 'Workouts',
+  slots: 'Workout exercises',
+  sets: 'Sets',
+  bodyMetrics: 'Body measurements',
+  readiness: 'Readiness check-ins',
+  symptoms: 'Symptoms',
+  restrictions: 'Restrictions',
+  auditEvents: 'Change history',
+  settings: 'Settings & intake logs',
+  templates: 'Templates',
+  bodyComps: 'Body composition',
+  interventions: 'Interventions',
+  programs: 'Programs',
+  coachThreads: 'Coach conversations',
+  coachMessages: 'Coach messages',
+  coachMemories: 'Coach memories',
+  experiments: 'Experiments',
+  trainingFocuses: 'Training focuses',
+}
+
 function ImportCard() {
   const { db, ctx, mode } = useDb()
   const toast = useToast()
@@ -332,7 +375,11 @@ function ImportCard() {
 
   async function onFile(file: File) {
     setError(null)
+    setBusy(true)
     setPreview(null)
+    setStrategy('merge')
+    setPass('')
+    setNeedPass(null)
     try {
       const text = await readFileText(file, MAX_IMPORT_BYTES)
       const parsed = parseImportText(text)
@@ -349,17 +396,19 @@ function ImportCard() {
             ? e.message
             : 'Could not read the file.',
       )
+    } finally {
+      setBusy(false)
     }
   }
 
   return (
     <Card className="space-y-3">
       <p className="text-[15px] text-text-2">
-        Import a JSON export or an encrypted backup. You'll see exactly what changes before anything
-        is written, and a failed import changes nothing.
+        Choose an encrypted APEX backup or a full JSON export to review its contents.
       </p>
       <input
         ref={input}
+        disabled={busy}
         type="file"
         accept=".json,.apexbackup,application/json,application/octet-stream"
         className="sr-only"
@@ -371,10 +420,16 @@ function ImportCard() {
           if (f) void onFile(f)
         }}
       />
-      <Button variant="secondary" block icon="upload" onClick={() => input.current?.click()}>
+      <Button
+        variant="secondary"
+        block
+        disabled={busy}
+        icon="upload"
+        onClick={() => input.current?.click()}
+      >
         Choose file…
       </Button>
-      {error ? (
+      {error && !needPass ? (
         <Banner tone="bad" role="alert" title="Import rejected">
           {error}
         </Banner>
@@ -385,10 +440,17 @@ function ImportCard() {
         onClose={() => {
           setNeedPass(null)
           setPass('')
+          setError(null)
         }}
+        dismissible={!busy}
         title="Unlock backup"
       >
         <div className="space-y-3">
+          {error ? (
+            <Banner tone="bad" role="alert">
+              {error}
+            </Banner>
+          ) : null}
           <Field label="Backup passphrase" htmlFor="imp-pass">
             <TextInput
               id="imp-pass"
@@ -407,9 +469,10 @@ function ImportCard() {
               setBusy(true)
               try {
                 const data = await decryptBackup(needPass, pass)
+                setPreview(await previewImport(db, data))
+                setError(null)
                 setNeedPass(null)
                 setPass('')
-                setPreview(await previewImport(db, data))
               } catch (e) {
                 setError(
                   e instanceof DecryptError
@@ -418,7 +481,7 @@ function ImportCard() {
                       ? e.userMessage
                       : 'Could not open the backup.',
                 )
-                setNeedPass(null)
+                if (!(e instanceof DecryptError)) setNeedPass(null)
                 setPass('')
               } finally {
                 setBusy(false)
@@ -433,14 +496,20 @@ function ImportCard() {
       <Sheet
         open={preview !== null}
         onClose={() => setPreview(null)}
+        dismissible={!busy}
         title="Review import"
         size="tall"
       >
         {preview ? (
           <div className="space-y-4" data-testid="import-preview">
-            {preview.fileMode === 'demo' && mode === 'real' ? (
-              <Banner tone="bad" title="This file contains demo data">
-                Demo data can't be imported into your real records.
+            {preview.fileMode !== mode ? (
+              <Banner
+                tone="warn"
+                title={preview.fileMode === 'demo' ? 'Demo backup' : 'Personal backup'}
+              >
+                {preview.fileMode === 'demo'
+                  ? 'Open demo mode in Settings to restore this file.'
+                  : 'Exit demo mode in Settings to restore this file to your personal history.'}
               </Banner>
             ) : null}
             <p className="text-[15px] text-text-2">
@@ -450,29 +519,6 @@ function ImportCard() {
               })}{' '}
               · APEX {preview.appVersion} · {preview.totals.incoming} records
             </p>
-            <table className="w-full text-[14px]">
-              <caption className="sr-only">Changes by table</caption>
-              <thead>
-                <tr className="text-left text-text-2">
-                  <th className="py-1 font-semibold">Data</th>
-                  <th className="py-1 text-right font-semibold">New</th>
-                  <th className="py-1 text-right font-semibold">Newer</th>
-                  <th className="py-1 text-right font-semibold">Same</th>
-                </tr>
-              </thead>
-              <tbody>
-                {preview.tables
-                  .filter((t) => t.incoming > 0)
-                  .map((t) => (
-                    <tr key={t.table} className="border-t border-line">
-                      <td className="py-1.5">{t.table}</td>
-                      <td className="num py-1.5 text-right">{t.added}</td>
-                      <td className="num py-1.5 text-right">{t.updated}</td>
-                      <td className="num py-1.5 text-right">{t.identical}</td>
-                    </tr>
-                  ))}
-              </tbody>
-            </table>
             <Segmented
               label="Import mode"
               value={strategy}
@@ -482,17 +528,51 @@ function ImportCard() {
                 { value: 'replace', label: 'Replace all' },
               ]}
             />
-            <p className="text-[13px] text-text-2">
-              {strategy === 'merge'
-                ? 'Adds new records and updates ones that are newer in the file. Nothing is deleted.'
-                : 'Deletes everything currently on this device, then restores the file exactly.'}
-            </p>
+            {strategy === 'replace' ? (
+              <Banner tone="warn" title="Replace local records">
+                {preview.complete
+                  ? `This removes ${preview.totals.localOnly} local-only records and overwrites ${preview.totals.keptExisting + preview.totals.updated} changed records with the versions in this file.`
+                  : 'This file contains only some tables. Choose Merge to restore its records.'}
+              </Banner>
+            ) : (
+              <p className="text-sm text-text-2">
+                Add {preview.totals.added} records and update {preview.totals.updated} from the
+                file. Keep {preview.totals.localOnly} local-only records and{' '}
+                {preview.totals.keptExisting} local versions where the file has an older or equally
+                dated change.
+              </p>
+            )}
+            <table className="w-full text-[14px]">
+              <caption className="sr-only">Changes by table</caption>
+              <thead>
+                <tr className="text-left text-text-2">
+                  <th className="py-1 font-semibold">Data</th>
+                  <th className="py-1 text-right font-semibold">In file</th>
+                  <th className="py-1 text-right font-semibold">New</th>
+                  <th className="py-1 text-right font-semibold">Newer</th>
+                  <th className="py-1 text-right font-semibold">Local only</th>
+                </tr>
+              </thead>
+              <tbody>
+                {preview.tables
+                  .filter((t) => t.incoming > 0 || t.localOnly > 0)
+                  .map((t) => (
+                    <tr key={t.table} className="border-t border-line">
+                      <td className="py-1.5">{TABLE_LABELS[t.table]}</td>
+                      <td className="num py-1.5 text-right">{t.incoming}</td>
+                      <td className="num py-1.5 text-right">{t.added}</td>
+                      <td className="num py-1.5 text-right">{t.updated}</td>
+                      <td className="num py-1.5 text-right">{t.localOnly}</td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
             <Button
               variant={strategy === 'replace' ? 'danger' : 'primary'}
               block
               size="lg"
               loading={busy}
-              disabled={preview.fileMode === 'demo' && mode === 'real'}
+              disabled={preview.fileMode !== mode || (strategy === 'replace' && !preview.complete)}
               onClick={async () => {
                 setBusy(true)
                 try {
@@ -500,7 +580,10 @@ function ImportCard() {
                   toast({ message: `Imported ${r.written} records.`, tone: 'good' })
                   setPreview(null)
                   const p = await db.profiles.get('primary')
-                  if (p?.onboardingCompletedAt) navigate({ name: 'home' }, { replace: true })
+                  if (p?.onboardingCompletedAt) {
+                    if (mode === 'real') void requestPersistence()
+                    navigate({ name: 'home' }, { replace: true })
+                  }
                 } catch (e) {
                   setError(
                     e instanceof RepoError ? e.userMessage : 'Import failed; nothing was changed.',

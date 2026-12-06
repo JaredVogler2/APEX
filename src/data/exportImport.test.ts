@@ -12,7 +12,8 @@ import {
   parseImportText,
   previewImport,
 } from './exportImport'
-import { DecryptError } from './crypto'
+import { canonicalJson, DecryptError, sha256Hex } from './crypto'
+import { startSession, type StartSessionInput } from './repositories/sessions'
 import { DATA_TABLES, type ApexDB } from './db'
 
 async function snapshot(db: ApexDB) {
@@ -67,7 +68,6 @@ describe('export / import', () => {
     const exp = await buildExport(db, 'test')
     ;(exp.tables.goals![0] as { targetKg: unknown }).targetKg = 'heavy'
     // Recompute checksum so validation (not checksum) is what fails.
-    const { canonicalJson, sha256Hex } = await import('./crypto')
     exp.checksum = await sha256Hex(canonicalJson(exp.tables))
     const target = testDb()
     await addBodyMass(testCtx(target), { entered: { value: 90, unit: 'kg' } })
@@ -96,6 +96,61 @@ describe('export / import', () => {
       code: 'state',
     })
     expect(await real.bodyMetrics.count()).toBe(0)
+  })
+
+  it('keeps personal backups out of the demo database', async () => {
+    const { db } = await onboardedDb()
+    const demo = testDb('demo')
+    const preview = await previewImport(demo, await buildExport(db, 'test'))
+    const before = await snapshot(demo)
+    await expect(applyImport(testCtx(demo), preview, 'merge')).rejects.toThrow(/Exit demo/)
+    expect(await snapshot(demo)).toEqual(before)
+  })
+
+  it('counts local-only records and rejects a replace if any changed after review', async () => {
+    const { db, ctx } = await onboardedDb()
+    const preview = await previewImport(db, await buildExport(testDb(), 'test'))
+    expect(preview.tables.find((table) => table.table === 'bodyMetrics')?.localOnly).toBe(1)
+    await db.settings.put({ key: 'ui.theme', value: 'light', updatedAt: 1 })
+    const before = await snapshot(db)
+    await expect(applyImport(ctx, preview, 'replace')).rejects.toMatchObject({ code: 'conflict' })
+    expect(await snapshot(db)).toEqual(before)
+  })
+
+  it('allows a partial legacy backup to merge and prevents using it to replace local history', async () => {
+    const { db, ctx } = await onboardedDb()
+    const partial = await buildExport(db, 'test')
+    delete partial.tables.sets
+    delete partial.counts.sets
+    partial.checksum = await sha256Hex(canonicalJson(partial.tables))
+    const preview = await previewImport(db, partial)
+    expect(preview.complete).toBe(false)
+    await expect(applyImport(ctx, preview, 'replace')).rejects.toThrow(/only some tables/)
+    await expect(applyImport(ctx, preview, 'merge')).resolves.toEqual({ written: 0 })
+  })
+
+  it('rejects a file whose header reports missing records', async () => {
+    const { db } = await onboardedDb()
+    const file = await buildExport(db, 'test')
+    file.counts.sets = 1
+    await expect(previewImport(db, file)).rejects.toThrow(/counts/)
+  })
+
+  it('rolls back a merge that would hide an unfinished workout', async () => {
+    const { db, ctx } = await onboardedDb()
+    const other = testDb()
+    const draft: StartSessionInput = {
+      kind: 'freeform',
+      title: 'Workout',
+      timeBudgetMin: 30,
+      slots: [],
+    }
+    await startSession(ctx, draft)
+    await startSession(testCtx(other), draft)
+    const preview = await previewImport(db, await buildExport(other, 'test'))
+    const before = await snapshot(db)
+    await expect(applyImport(ctx, preview, 'merge')).rejects.toThrow(/two workouts/)
+    expect(await snapshot(db)).toEqual(before)
   })
 
   it('replace strategy clears existing data first', async () => {
