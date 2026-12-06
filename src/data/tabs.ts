@@ -6,7 +6,8 @@
 export type TabMessage =
   | { type: 'mode-changed'; mode: 'real' | 'demo' }
   | { type: 'data-reset' }
-  | { type: 'workout-claimed'; tabId: string; sessionId: string }
+  | { type: 'workout-probe' | 'workout-claimed'; tabId: string; sessionId: string }
+  | { type: 'workout-busy'; tabId: string; requester: string }
 
 const CHANNEL = 'apex'
 export const TAB_ID = (() => {
@@ -20,7 +21,11 @@ export const TAB_ID = (() => {
 let channel: BroadcastChannel | null = null
 function getChannel(): BroadcastChannel | null {
   if (typeof BroadcastChannel === 'undefined') return null
-  if (!channel) channel = new BroadcastChannel(CHANNEL)
+  try {
+    if (!channel) channel = new BroadcastChannel(CHANNEL)
+  } catch {
+    return null
+  }
   return channel
 }
 
@@ -47,44 +52,87 @@ export interface WorkoutLock {
 
 const LOCK_NAME = 'apex-active-workout'
 
+interface LockRequest {
+  steal?: boolean
+  signal?: AbortSignal
+  onLost?: () => void
+}
+
+// BroadcastChannel has no atomic lock operation. Let a responding holder reject an
+// ordinary request, and break simultaneous probes deterministically by tab ID.
+function acquireBroadcastLock(sessionId: string, opts: LockRequest): Promise<WorkoutLock | null> {
+  return new Promise((resolve) => {
+    let held = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    function release() {
+      clearTimeout(timer)
+      off()
+      opts.signal?.removeEventListener('abort', release)
+      resolve(null)
+    }
+    const off = onTabMessage((m) => {
+      if (m.type === 'workout-probe' && m.tabId !== TAB_ID && (held || TAB_ID < m.tabId)) {
+        postTabMessage({ type: 'workout-busy', tabId: TAB_ID, requester: m.tabId })
+      } else if (!held && m.type === 'workout-busy' && m.requester === TAB_ID) {
+        release()
+      } else if (m.type === 'workout-claimed' && m.tabId !== TAB_ID) {
+        release()
+        if (held) opts.onLost?.()
+      }
+    })
+    function claim() {
+      held = true
+      postTabMessage({ type: 'workout-claimed', tabId: TAB_ID, sessionId })
+      resolve({ sessionId, release })
+    }
+    opts.signal?.addEventListener('abort', release, { once: true })
+    if (opts.steal || !getChannel()) claim()
+    else {
+      postTabMessage({ type: 'workout-probe', tabId: TAB_ID, sessionId })
+      timer = setTimeout(claim, 200)
+    }
+  })
+}
+
 /**
- * Acquire exclusive control of the active workout. `steal` takes it from another tab, which is
- * notified through `onLost`. Returns null when another tab holds it and steal is false.
+ * Acquire exclusive control of the active workout. Aborting the signal disposes both a
+ * pending request and an acquired lock. Only an explicit takeover displaces a holder.
  */
 export async function acquireWorkoutLock(
   sessionId: string,
-  opts: { steal?: boolean; onLost?: () => void } = {},
+  opts: LockRequest = {},
 ): Promise<WorkoutLock | null> {
+  if (opts.signal?.aborted) return null
   const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined
-  if (!locks) {
-    postTabMessage({ type: 'workout-claimed', tabId: TAB_ID, sessionId })
-    const off = onTabMessage((m) => {
-      if (m.type === 'workout-claimed' && m.tabId !== TAB_ID) {
-        off()
-        opts.onLost?.()
-      }
-    })
-    return { sessionId, release: off }
-  }
+  if (!locks) return acquireBroadcastLock(sessionId, opts)
   return new Promise<WorkoutLock | null>((resolve) => {
-    let releaseFn: () => void = () => {}
-    const held = new Promise<void>((r) => {
-      releaseFn = r
+    let acquired = false
+    let finish: () => void
+    const held = new Promise<void>((done) => {
+      finish = done
     })
+    function release() {
+      acquired = false
+      opts.signal?.removeEventListener('abort', release)
+      finish()
+      resolve(null)
+    }
+    opts.signal?.addEventListener('abort', release, { once: true })
     const options: LockOptions = opts.steal ? { steal: true } : { ifAvailable: true }
     locks
-      .request(LOCK_NAME, options, async (lock) => {
-        if (!lock) {
-          resolve(null)
+      .request(LOCK_NAME, options, (lock) => {
+        if (!lock || opts.signal?.aborted) {
+          release()
           return
         }
+        acquired = true
         postTabMessage({ type: 'workout-claimed', tabId: TAB_ID, sessionId })
-        resolve({ sessionId, release: releaseFn })
-        await held
+        resolve({ sessionId, release })
+        return held
       })
       .catch(() => {
-        // AbortError: another tab stole the lock.
-        opts.onLost?.()
+        if (acquired) opts.onLost?.()
+        release()
       })
   })
 }
