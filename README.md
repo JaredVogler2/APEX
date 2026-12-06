@@ -9,9 +9,9 @@ tracks actual lifts separately from estimates, watches tendon load and symptoms 
 diagnoses plateaus with evidence, and can optionally use an AI coach that only sees what you
 allow. No account. Your training data stays in this browser.
 
-> Status: core release candidate (stages 00–09, 13, validated in 12). Optional stages 10–11 are
-> behind flags (Settings → Labs). Not deployed. See [docs/BUILD_STATUS.md](docs/BUILD_STATUS.md)
-> for what is implemented, how it was tested, and known limitations.
+[Open APEX Fitness](https://jaredvogler.com/apex-fitness) · [Project overview](https://jaredvogler.com/side-quests/apex-fitness) · [Product review](docs/PRODUCT_REVIEW.md)
+
+Optional features are available in **Settings → Labs**.
 
 ## What it does
 - **Train**: plan a session for the minutes you have (20/30/50/75/custom); warm-up ramps, plate
