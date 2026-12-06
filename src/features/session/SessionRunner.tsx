@@ -30,6 +30,7 @@ import { substitutes } from '../../domain/catalog/graph'
 import type { CatalogExercise } from '../../domain/catalog/types'
 import { comparableKey, LOAD_CONVENTION_LABEL } from '../../domain/lifts/comparable'
 import { newId } from '../../domain/ids/ids'
+import { formatLoggedSet } from '../../domain/session/formatLoggedSet'
 import { defaultPrescription, roleFor } from '../../domain/session/drafts'
 import {
   activeElapsedSec,
@@ -138,6 +139,12 @@ export function SessionRunner({ id }: { id: string }) {
   >(null)
   const [voiceFlag] = useFlag('voice')
   const [detailsSet, setDetailsSet] = useState<SetLog | null>(null)
+  useEffect(() => {
+    if (lock.state === 'elsewhere' || lock.state === 'lost') {
+      setSheet(null)
+      setDetailsSet(null)
+    }
+  }, [lock.state])
   const unitPref = profile?.unitSystem ?? 'lb'
 
   const session = bundle?.session
@@ -209,8 +216,9 @@ export function SessionRunner({ id }: { id: string }) {
         standard: currentStandard,
       })
     : ''
+  const lastLoggedSet = sets.at(-1)
   const lastInSession = activeSlot
-    ? ([...sets].reverse().find((s) => s.slotId === activeSlot.id) ?? null)
+    ? ([...sets].reverse().find((s) => s.slotId === activeSlot.id && keyOf(s) === currentKey) ?? null)
     : null
   const lastComparable = useMemo(
     () => (history && ex ? lastComparableSet(history, ex, currentKey, id) : null),
@@ -226,11 +234,14 @@ export function SessionRunner({ id }: { id: string }) {
   }, [ex, baselines])
 
   const draftKey = activeSlot
-    ? `${activeSlot.id}:${progress?.logged ?? 0}:${planned?.setType ?? 'x'}:${planned?.side ?? 'b'}`
+    ? `${activeSlot.id}:${progress?.logged ?? 0}:${planned?.setType ?? 'x'}:${planned?.side ?? 'b'}:${currentKey}:${loading?.unit}`
     : ''
-  const [draft, setDraft] = useState<Draft | null>(null)
+  const [storedDraft, setDraft] = useState<Draft | null>(null)
+  const draft = storedDraft?.key === draftKey ? storedDraft : null
   useEffect(() => {
-    if (!activeSlot || !ex || !loading || !historyReady || draft?.key === draftKey) return
+    if (!activeSlot || !ex || !loading || !equipment || !profile || !baselines || !historyReady)
+      return
+    if (draft?.key === draftKey) return
     const init = initialDraft({
       planned,
       lastInSession,
@@ -244,7 +255,7 @@ export function SessionRunner({ id }: { id: string }) {
       opId: newId(),
       load: ex.loadConvention === 'bodyweight-plus' ? (init.load ?? 0) : init.load,
       reps: init.reps ?? (ex.tracking === 'reps' ? ex.typical.repRange[0] : null),
-      hold: { sec: init.durationSec ?? planned?.targetDurationSec ?? null, measured: false },
+      hold: { sec: null, measured: false },
       rir: null,
       setType:
         planned?.setType ??
@@ -276,6 +287,9 @@ export function SessionRunner({ id }: { id: string }) {
     lastInSession,
     lastComparable,
     baseline,
+    baselines,
+    equipment,
+    profile,
     historyReady,
     draft?.key,
   ])
@@ -369,7 +383,7 @@ export function SessionRunner({ id }: { id: string }) {
   }
 
   async function doLog(d: Draft | null = draft) {
-    if (!activeSlot || !ex || !d || !loading || !session) return
+    if (!activeSlot || !ex || !d || d.key !== draftKey || !loading || !session || readOnly || paused || busy) return
     primeAudio()
     const timed = d.setType === 'timed'
     if (!timed && (d.reps === null || d.reps < 0))
@@ -381,6 +395,8 @@ export function SessionRunner({ id }: { id: string }) {
       ex.loadConvention === 'per-hand' ||
       ex.loadConvention === 'stack' ||
       ex.loadConvention === 'plate-loaded'
+    if (ex.loadConvention === 'assistance' && d.assistance === null)
+      return toast({ message: 'Enter the assistance weight (0 if unassisted).', tone: 'warn' })
     if (needsLoad && (d.load === null || d.load <= 0))
       return toast({ message: 'Enter the weight.', tone: 'warn' })
     const isLastPlanned =
@@ -435,6 +451,7 @@ export function SessionRunner({ id }: { id: string }) {
           action: {
             label: 'Undo',
             run: async () => {
+              if (!lock.isOwner()) return
               await deleteSet(ctx(), r.set.id)
               toast({ message: 'Set removed.' })
             },
@@ -551,7 +568,7 @@ export function SessionRunner({ id }: { id: string }) {
               minutesLeft: overBudget ? Math.max(5, (budgetSec - elapsed) / 60) : undefined,
             })}
           />
-          <IconButton icon="ellipsis" label="Workout menu" onClick={() => setSheet('menu')} />
+          <IconButton icon="ellipsis" label="Workout menu" disabled={readOnly} onClick={() => setSheet('menu')} />
         </div>
         <div
           role="group"
@@ -656,6 +673,7 @@ export function SessionRunner({ id }: { id: string }) {
         </div>
       ) : null}
 
+      <fieldset disabled={readOnly} className="contents" aria-label="Active workout">
       <div className="flex-1 px-4 pb-4 pt-4">
         {paused ? (
           <Banner tone="info" title="Workout paused">
@@ -682,6 +700,19 @@ export function SessionRunner({ id }: { id: string }) {
                 >
                   Add exercise
                 </Button>
+                {lastLoggedSet ? (
+                  <Button
+                    variant="ghost"
+                    icon="notebookPen"
+                    disabled={readOnly}
+                    onClick={() => {
+                      setDetailsSet(lastLoggedSet)
+                      setSheet('details')
+                    }}
+                  >
+                    Details for last set
+                  </Button>
+                ) : null}
                 {lastDoneSlot ? (
                   <Button
                     variant="ghost"
@@ -797,7 +828,7 @@ export function SessionRunner({ id }: { id: string }) {
       {activeSlot && ex && draft && loading ? (
         <section
           aria-label="Log a set"
-          className="safe-bottom sticky bottom-0 z-10 space-y-3 border-t border-line bg-surface px-4 pb-4 pt-3 shadow-[0_-8px_24px_rgb(0_0_0/0.06)]"
+          className="safe-bottom [@media(min-height:850px)]:sticky bottom-0 z-10 space-y-3 border-t border-line bg-surface px-4 pb-4 pt-3 shadow-[0_-8px_24px_rgb(0_0_0/0.06)]"
         >
           {session.restTimer && !paused ? (
             <RestPanel
@@ -847,15 +878,16 @@ export function SessionRunner({ id }: { id: string }) {
             </span>
           </div>
 
+          <LoadControl ex={ex} loading={loading} draft={draft} setDraft={setDraft} />
           {draft.setType === 'timed' ? (
             <HoldTimer
+              key={draft.key}
               target={planned?.targetDurationSec ?? ex.resilience?.holdSec ?? null}
               value={draft.hold}
               onChange={(hold) => setDraft({ ...draft, hold })}
             />
           ) : (
             <>
-              <LoadControl ex={ex} loading={loading} draft={draft} setDraft={setDraft} />
               <div>
                 <Stepper
                   value={draft.reps}
@@ -878,8 +910,8 @@ export function SessionRunner({ id }: { id: string }) {
                 role="group"
                 aria-label="Reps in reserve (optional)"
               >
-                <span className="w-10 shrink-0 text-[12px] font-semibold uppercase text-text-2">
-                  RIR
+                <span className="w-12 shrink-0 text-[12px] font-semibold leading-tight text-text-2">
+                  Reps left
                 </span>
                 {[0, 1, 2, 3, 4, 5].map((r) => (
                   <button
@@ -906,10 +938,10 @@ export function SessionRunner({ id }: { id: string }) {
               size="xl"
               className="shrink-0 px-4"
               aria-label="Details for last set"
-              disabled={!lastInSession || readOnly}
+              disabled={!lastLoggedSet || readOnly}
               onClick={() => {
-                if (lastInSession) {
-                  setDetailsSet(lastInSession)
+                if (lastLoggedSet) {
+                  setDetailsSet(lastLoggedSet)
                   setSheet('details')
                 }
               }}
@@ -933,7 +965,7 @@ export function SessionRunner({ id }: { id: string }) {
               size="xl"
               block
               loading={busy}
-              disabled={readOnly || paused}
+              disabled={readOnly || paused || (draft.setType === 'timed' && !draft.hold.sec)}
               onClick={() => void doLog()}
               data-testid="log-set"
             >
@@ -944,6 +976,8 @@ export function SessionRunner({ id }: { id: string }) {
           </div>
         </section>
       ) : null}
+
+      </fieldset>
 
       {voiceFlag && ex && draft && loading ? (
         <SetEntrySheet
@@ -1079,13 +1113,13 @@ export function SessionRunner({ id }: { id: string }) {
 
       <SetDetailsSheet
         open={sheet === 'details' && detailsSet !== null}
-        set={detailsSet ? (sets.find((s) => s.id === detailsSet.id) ?? detailsSet) : null}
+        set={detailsSet}
         unit={loading?.unit ?? unitPref}
         onClose={() => {
           setSheet(null)
           setDetailsSet(null)
         }}
-        slotId={activeSlot?.id ?? null}
+        slotId={detailsSet?.slotId ?? null}
       />
     </div>
   )
@@ -1170,7 +1204,7 @@ function ExerciseHeader({
           <dt className="w-20 shrink-0 text-text-2">Last time</dt>
           <dd className="num">
             {lastComparable ? (
-              `${lastComparable.setType === 'timed' ? `${Math.round(lastComparable.durationSec ?? 0)} s` : `${lastComparable.loadKg !== null ? formatMass(lastComparable.loadKg, unit, { entered: lastComparable.entered }) : 'BW'} × ${lastComparable.reps}`}${lastComparable.rir != null ? ` @ RIR ${lastComparable.rir}` : ''} · ${formatLocalDate(lastComparable.localDate)}`
+              `${formatLoggedSet(lastComparable, unit)}${lastComparable.rir != null ? ` @ RIR ${lastComparable.rir}` : lastComparable.rpe != null ? ` @ RPE ${lastComparable.rpe}` : ''} · ${formatLocalDate(lastComparable.localDate)}`
             ) : (
               <span className="text-text-2">No comparable sets yet</span>
             )}

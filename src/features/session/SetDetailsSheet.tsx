@@ -5,7 +5,8 @@ import { skipSlot, updateSet, type SetPatch } from '../../data/repositories/sess
 import type { SetLog } from '../../data/records'
 import { REGION_IDS, REGION_LABEL, type RegionId } from '../../domain/body/regions'
 import { getExercise } from '../../domain/catalog/catalog'
-import { formatMass, type MassUnit } from '../../domain/units/mass'
+import { formatLoggedSet } from '../../domain/session/formatLoggedSet'
+import { displayMass, type MassUnit } from '../../domain/units/mass'
 import { Button } from '../../ui/Button'
 import { cx } from '../../ui/cx'
 import { Banner, Field, Select, Segmented, TextInput } from '../../ui/primitives'
@@ -63,6 +64,10 @@ export function SetDetailsSheet({
   const [rir, setRir] = useState<number | null>(null)
   const [rpe, setRpe] = useState<number | null>(null)
   const [reps, setReps] = useState<number | null>(null)
+  const [seconds, setSeconds] = useState<number | null>(null)
+  const [assistance, setAssistance] = useState<number | null>(null)
+  const [band, setBand] = useState('')
+  const [misses, setMisses] = useState<number | null>(null)
   const [load, setLoad] = useState<number | null>(null)
   const [phase, setPhase] = useState<PhaseAssessment['phase'] | null>(null)
   const [phaseOutcome, setPhaseOutcome] = useState<PhaseAssessment['outcome']>('limited')
@@ -83,6 +88,10 @@ export function SetDetailsSheet({
     setRir(set.rir)
     setRpe(set.rpe)
     setReps(set.reps)
+    setSeconds(set.durationSec)
+    setMisses(set.failedReps)
+    setAssistance(set.assistanceKg === null ? null : displayMass(set.assistanceKg, unit))
+    setBand(set.bandLabel ?? '')
     setLoad(set.entered?.value ?? null)
     setPhase(set.phaseAssessment?.phase ?? set.stickingPoint)
     setPhaseOutcome(set.phaseAssessment?.outcome ?? 'limited')
@@ -96,12 +105,12 @@ export function SetDetailsSheet({
     setNote(set.note ?? '')
     setVerified(set.verification !== 'none')
     setSafety(false)
-  }, [set])
+  }, [set, unit])
 
   if (!set) return null
   const ex = getExercise(set.exerciseId)
   const phases = [...STICKING[ex?.liftGroup ?? 'other']!, { value: 'general' as const, label: 'Overall lift' }]
-  const single = set.reps === 1 && set.completed && !!ex?.liftGroup && set.setType !== 'warmup'
+  const single = reps === 1 && !!ex?.liftGroup && set.setType !== 'warmup' && set.setType !== 'timed'
   const canReportBraceLoss =
     ex?.category === 'competition' && set.setType !== 'warmup' && set.setType !== 'timed'
 
@@ -117,7 +126,9 @@ export function SetDetailsSheet({
       painScore: painOn ? pain : null,
       painRegion: painOn && region ? region : null,
       note: note.trim() || null,
-      ...(single ? { verification: verified ? 'self-confirmed' : 'none' } : {}),
+      verification: single && verified
+        ? set.verification === 'none' ? 'self-confirmed' : set.verification
+        : 'none',
     }
     if (canReportBraceLoss) {
       patch.braceAssessment = brace === 'unobserved' ? null : brace
@@ -129,6 +140,18 @@ export function SetDetailsSheet({
       patch.reps = reps
       patch.completed = reps > 0
     }
+    if (set.setType === 'timed' && seconds !== set.durationSec) {
+      if (seconds === null || seconds <= 0)
+        return toast({ message: 'Enter the time in seconds.', tone: 'warn' })
+      patch.durationSec = seconds
+    }
+    if (set.setType !== 'timed' && (misses !== set.failedReps || reps !== set.reps))
+      patch.failedReps = reps === 0 ? Math.max(1, misses ?? 0) : misses
+    if (set.loadConvention === 'assistance' && assistance !== null &&
+        (set.assistanceKg === null || assistance !== displayMass(set.assistanceKg, unit)))
+      patch.assistanceEntered = { value: assistance, unit }
+    if (set.loadConvention === 'band' && band !== (set.bandLabel ?? ''))
+      patch.bandLabel = band.trim() || null
     if (load !== null && set.entered && load !== set.entered.value)
       patch.entered = { value: load, unit: set.entered.unit }
     try {
@@ -195,9 +218,7 @@ export function SetDetailsSheet({
       <div className="space-y-5 pb-2">
         <p className="num text-[15px] text-text-2">
           {ex?.name} ·{' '}
-          {set.setType === 'timed'
-            ? `${Math.round(set.durationSec ?? 0)} s`
-            : `${set.loadKg !== null ? formatMass(set.loadKg, unit, { entered: set.entered }) : 'BW'} × ${set.reps}`}
+          {formatLoggedSet(set, unit)}
         </p>
         {single ? (
           <div
@@ -228,33 +249,37 @@ export function SetDetailsSheet({
             </label>
           </div>
         ) : null}
-        {set.setType !== 'timed' ? (
-          <div className="grid grid-cols-2 gap-3">
-            {set.entered ? (
-              <Field label={`Weight (${set.entered.unit})`}>
-                <Stepper
-                  value={load}
-                  onChange={setLoad}
-                  step={set.entered.unit === 'kg' ? 2.5 : 5}
-                  label="Weight"
-                  size="md"
-                />
-              </Field>
-            ) : (
-              <div />
-            )}
-            <Field label="Reps">
-              <Stepper
-                value={reps}
-                onChange={setReps}
-                step={1}
-                label="Reps"
-                decimals={0}
-                size="md"
-              />
+        <div className="space-y-3">
+          {set.entered ? (
+            <Field label={`Weight (${set.entered.unit}${set.loadConvention === 'per-hand' ? ' per hand' : ''})`}>
+              <Stepper value={load} onChange={setLoad} step={set.entered.unit === 'kg' ? 2.5 : 5} label="Weight" size="md" />
             </Field>
-          </div>
-        ) : null}
+          ) : null}
+          {set.loadConvention === 'assistance' ? (
+            <Field label={`Assistance (${unit})`}>
+              <Stepper value={assistance} onChange={setAssistance} step={unit === 'kg' ? 2.5 : 5} label="Assistance" size="md" />
+            </Field>
+          ) : null}
+          {set.loadConvention === 'band' ? (
+            <Field label="Band resistance" htmlFor="sd-band">
+              <TextInput id="sd-band" value={band} onChange={(event) => setBand(event.target.value)} maxLength={120} />
+            </Field>
+          ) : null}
+          {set.setType === 'timed' ? (
+            <Field label="Duration (seconds)">
+              <Stepper value={seconds} onChange={setSeconds} step={1} min={0.1} max={3600} label="Duration in seconds" size="md" />
+            </Field>
+          ) : (
+            <>
+              <Field label="Completed reps">
+                <Stepper value={reps} onChange={setReps} step={1} max={200} label="Reps" decimals={0} size="md" />
+              </Field>
+              <Field label="Missed reps (optional)">
+                <Stepper value={misses} onChange={setMisses} step={1} max={50} label="Missed reps" decimals={0} size="md" allowNull />
+              </Field>
+            </>
+          )}
+        </div>
         <Field label="Effort (optional)">
           <Segmented
             size="sm"

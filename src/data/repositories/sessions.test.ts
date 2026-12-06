@@ -228,6 +228,10 @@ describe('sessions', () => {
       side: 'left',
       loadConvention: 'none',
     })
+    const noted = await updateSet(ctx, r.set.id, { note: 'Confirmed time' }, r.set.rev)
+    expect(noted.durationMeasured).toBe(true)
+    const corrected = await updateSet(ctx, r.set.id, { durationSec: 21.5 }, noted.rev)
+    expect(corrected).toMatchObject({ durationSec: 21.5, durationMeasured: false })
   })
 
   it('validates impossible input (RIR vs RPE conflict, timed set without duration)', async () => {

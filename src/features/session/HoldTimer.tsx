@@ -66,8 +66,10 @@ export function HoldTimer({
           onClick={() => {
             primeAudio()
             signalled.current = false
-            setTick(Date.now())
-            setRunning(Date.now())
+            const start = Date.now()
+            onChange({ sec: null, measured: false })
+            setTick(start)
+            setRunning(start)
           }}
           className="min-h-14 w-full rounded-2xl bg-text text-[17px] font-bold text-bg"
         >
@@ -92,14 +94,14 @@ export function HoldTimer({
       {running === null ? (
         <div className="w-full">
           <p className="mb-1 text-center text-[13px] text-text-2">
-            {value.measured ? 'Timed by APEX' : 'Or enter seconds'}
+            {value.measured ? 'Timed by APEX' : 'Time the hold or enter your seconds'}
           </p>
           <Stepper
             value={value.sec}
             onChange={(v) => onChange({ sec: v, measured: false })}
             step={5}
             min={0}
-            max={600}
+            max={3600}
             label="Hold seconds"
             unit="sec"
             decimals={1}

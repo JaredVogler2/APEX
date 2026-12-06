@@ -20,6 +20,7 @@ import { getExercise } from '../../domain/catalog/catalog'
 import { estimateLoggedEnergy, formatEnergyRange } from '../../domain/energy/workout'
 import { comparableKey, loadIncreasesDifficulty } from '../../domain/lifts/comparable'
 import { durationBreakdown, workSummary, type ReviewSet } from '../../domain/session/review'
+import { formatLoggedSet } from '../../domain/session/formatLoggedSet'
 import { activeElapsedSec } from '../../domain/session/state'
 import { detectPRs, PR_LABEL, type PR } from '../../domain/strength/prs'
 import { formatLocalDate, formatMinutes } from '../../domain/time/time'
@@ -337,12 +338,12 @@ export function SessionReview({ id }: { id: string }) {
                         type="button"
                         className="num min-w-0 flex-1 text-left text-[15px]"
                         onClick={() => setEditing(s)}
-                        aria-label={`Edit set ${i + 1}`}
+                        aria-label={`Edit set ${i + 1}, ${ex?.name ?? 'Exercise'}, ${formatLoggedSet(s, unit)}`}
                       >
-                        {s.setType === 'timed'
-                          ? `${Math.round(s.durationSec ?? 0)} s${s.durationMeasured ? '' : ' (entered)'}`
-                          : `${s.loadKg !== null ? formatMass(s.loadKg, unit, { entered: s.entered }) : s.assistanceKg !== null ? `−${formatMass(s.assistanceKg, unit)} assist` : 'BW'} × ${s.reps}`}
+                        {formatLoggedSet(s, unit)}
+                        {s.setType === 'timed' ? (s.durationMeasured ? ' (timed)' : ' (entered)') : ''}
                         {s.side !== 'both' ? ` · ${s.side}` : ''}
+                        {s.failedReps ? ` · ${s.failedReps} missed` : ''}
                         {s.rir !== null
                           ? ` · RIR ${s.rir}`
                           : s.rpe !== null
@@ -478,7 +479,7 @@ export function SessionReview({ id }: { id: string }) {
 
       <SetDetailsSheet
         open={editing !== null}
-        set={editing ? (sets.find((s) => s.id === editing.id) ?? editing) : null}
+        set={editing}
         unit={unit}
         slotId={null}
         onClose={() => setEditing(null)}

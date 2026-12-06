@@ -608,6 +608,7 @@ export async function updateSet(
       {
         ...cur,
         ...rest,
+        ...(rest.durationSec !== undefined && rest.durationSec !== cur.durationSec ? { durationMeasured: false } : {}),
         ...(rest.braceAssessment !== undefined ? { braceLoss: rest.braceAssessment === 'lost' } : {}),
         ...(entered !== undefined && !unloaded
           ? { entered, loadKg: entered ? enteredToKg(entered) : 0 }
