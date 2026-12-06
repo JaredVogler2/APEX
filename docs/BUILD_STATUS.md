@@ -4,6 +4,17 @@ Resume instructions for a fresh session: read `CLAUDE.md`, this file, then the n
 prompt in `prompts/`. Run `npx -y npm@11.6.2 ci` (npm 10 cannot install this lockfile — see
 ADR 0010), then `npm run verify` and `npm run e2e`.
 
+## Public fitness site and product review (2026-12-06)
+
+The [JaredVogler.com launch route](https://jaredvogler.com/apex-fitness) opens the production APEX project. [The product review](PRODUCT_REVIEW.md) tracks findings, changes, graphics, and storage behavior across the main journeys.
+
+- The public portfolio includes APEX in its catalog, explorer and sitemap. Vercel accepted the preferred custom hostname. External DNS configuration is tracked separately from the app release.
+- The new regression checks exercise baseline units and dates, workout control across tabs, timed carries, equipment-specific history, calendar windows, custom exercise analytics, restoring encrypted backups into a fresh browser, and service-worker readiness.
+- A 375-pixel Chromium sweep found no horizontal overflow or automated WCAG A/AA violations on 15 main routes. Welcome and Today were checked separately at 320, 375, 390 and desktop widths. The screenshot in the review uses the isolated demo database.
+- The production dependency audit reported no known vulnerabilities. Provider responses in the transport tests are simulated. Physical iPhone background behavior, installation, and VoiceOver require device testing.
+
+[Release branch CI](https://github.com/JaredVogler2/APEX/actions/workflows/ci.yml?query=branch%3Areview%2Ffitness-site-20261206)
+
 ## Exposure and strength comparisons (2026-11-28)
 
 - Progress reuses the shaded atlas for muscle exposure over four completed weeks.
