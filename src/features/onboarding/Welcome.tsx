@@ -20,6 +20,9 @@ export function Welcome({
   return (
     <section className={styles.landing} aria-labelledby="welcome-heading">
       <div className={styles.frame}>
+        <header className={styles.brand}>
+          <BrandLockup />
+        </header>
         <div className={styles.visual}>
           {heroUrl ? (
             <img
@@ -33,34 +36,33 @@ export function Welcome({
             />
           ) : null}
         </div>
-
-        <header className={styles.brand}>
-          <BrandLockup tone="light" />
-        </header>
-
         <div className={styles.intro}>
           <div className={styles.copy}>
+            <p className={styles.category}>Strength training</p>
             <h1 id="welcome-heading" className={styles.title}>
               Get stronger. <span>On your time.</span>
             </h1>
-            <p>Build your plan, log each lift, and see what to train next.</p>
-          </div>
-          <div className={styles.actions}>
-            <Button variant="primary" block className={styles.start} onClick={onStart}>
-              Get started
-              <Icon name="arrowRight" size={21} />
-            </Button>
-            <Button variant="secondary" block onClick={onDemo} loading={exploring}>
-              Explore with demo data
-            </Button>
-            <Button variant="ghost" block icon="upload" onClick={onRestore}>
-              Restore from a backup
-            </Button>
-            <p className={styles.privacy}>
-              <Icon name="lock" size={14} /> No account needed. Works offline.
+            <p className={styles.description}>
+              Plan a session around the time you have. Log your lifts and see where your strength is
+              growing.
             </p>
           </div>
+          <div className={styles.actions}>
+            <Button variant="primary" className={styles.start} onClick={onStart}>
+              Get started
+              <Icon name="arrowRight" size={19} />
+            </Button>
+            <Button variant="secondary" onClick={onDemo} loading={exploring}>
+              Explore with demo data
+            </Button>
+          </div>
+          <Button variant="ghost" icon="upload" className={styles.restore} onClick={onRestore}>
+            Restore from a backup
+          </Button>
         </div>
+        <p className={styles.privacy}>
+          <Icon name="lock" size={15} /> Your training log stays in this browser. Works offline.
+        </p>
       </div>
     </section>
   )

@@ -1,0 +1,154 @@
+.hero {
+  isolation: isolate;
+  position: relative;
+  overflow: hidden;
+  display: grid;
+  align-items: end;
+  min-height: 12rem;
+  margin-top: 1rem;
+  border-radius: 1rem 2.75rem 1rem 1rem;
+  background: #101c2b;
+  color: white;
+}
+
+.photo {
+  position: absolute;
+  inset: 0 0 0 auto;
+  z-index: -2;
+  width: 68%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 65% 53%;
+}
+
+.hero::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(
+    90deg,
+    #101c2b 17%,
+    rgb(16 28 43 / 96%) 33%,
+    rgb(16 28 43 / 70%) 56%,
+    rgb(16 28 43 / 12%) 90%
+  );
+}
+
+.heroContent {
+  padding: clamp(1.15rem, 3vw, 2.3rem);
+}
+
+.date {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: #d3e4ff;
+  font-size: 0.8rem;
+  font-weight: 650;
+}
+
+.heading {
+  margin-block: 0.45rem 1.2rem;
+  font-weight: 740;
+  font-size: clamp(2rem, 4.3vw, 3.6rem);
+  letter-spacing: -0.055em;
+  line-height: 1.08;
+}
+
+.actions,
+.budget,
+.resume {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.start,
+.resume {
+  background: #e9f2ff;
+  color: #102749;
+  border-radius: 0.7rem;
+  min-height: 2.75rem;
+  box-shadow: none;
+}
+
+.resume {
+  gap: 0.75rem;
+  width: fit-content;
+  padding: 0.6rem 0.875rem;
+}
+
+.budget {
+  min-height: 2.75rem;
+  border-radius: 0.7rem;
+  padding-inline: 0.6rem;
+  background: #172638;
+  color: #e0eaf9;
+  font-size: 0.875rem;
+}
+
+.budget:hover,
+.resume:hover {
+  text-decoration: underline;
+}
+
+.hero :focus-visible {
+  outline-color: #9bc8ff;
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  container-type: inline-size;
+}
+
+.stat {
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 0.125rem;
+  padding: 0.875rem;
+}
+
+.stat + .stat {
+  border-inline-start: 1px solid var(--line);
+}
+
+.stat:hover .statLabel {
+  text-decoration: underline;
+}
+
+.statLabel {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  color: var(--accent-ink);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.statLabel svg {
+  flex-shrink: 0;
+}
+
+@container (max-width: 24rem) {
+  .stat {
+    padding-inline: 0.55rem;
+  }
+  .statLabel {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 0.35rem;
+  }
+}
+
+@media (min-width: 64rem) {
+  .hero {
+    min-height: 14rem;
+    margin-top: 2rem;
+    border-top-right-radius: 4rem;
+  }
+}

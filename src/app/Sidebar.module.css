@@ -1,0 +1,48 @@
+.sidebar {
+  padding: 1.75rem 1rem max(1.25rem, env(safe-area-inset-bottom));
+  background: #13202d;
+  color: #ebf2fa;
+  overflow-y: auto;
+  --focus: #a3ceff;
+}
+
+.brand {
+  margin: 0 0.5rem 1.25rem;
+  padding-bottom: 1.25rem;
+  border-bottom: 1px solid #3d4c59;
+}
+
+.nav {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: 0.3rem;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  padding: 0.65rem 0.875rem;
+  min-height: 2.875rem;
+  border-radius: 0.625rem;
+  color: #d1dce7;
+  font-size: 0.9375rem;
+  font-weight: 550;
+}
+
+.item:hover {
+  background: #263746;
+  color: white;
+}
+
+.current,
+.current:hover {
+  background: #dceaff;
+  color: #122e55;
+  font-weight: 700;
+}
+
+.settings {
+  margin-top: auto;
+}

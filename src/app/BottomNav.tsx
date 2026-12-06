@@ -59,13 +59,13 @@ export function BottomNav({ active }: { active: Tab | null }) {
                 aria-current={on ? 'page' : undefined}
                 className={cx(
                   'flex h-full flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition-colors',
-                  on ? 'text-text' : 'text-text-3 hover:text-text-2',
+                  on ? 'text-accent-ink' : 'text-text-3 hover:text-text-2',
                 )}
               >
                 <span
                   className={cx(
-                    'flex h-8 w-14 items-center justify-center rounded-full transition-colors',
-                    on && 'bg-accent-soft text-accent-ink',
+                    'flex h-8 w-12 items-center justify-center rounded-[10px] transition-colors',
+                    on && 'bg-accent-soft text-accent-ink ring-1 ring-inset ring-accent-ink/20',
                   )}
                 >
                   <Icon name={t.icon} size={22} strokeWidth={on ? 2.4 : 2} />

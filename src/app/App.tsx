@@ -322,7 +322,7 @@ function Shell() {
         </div>
       ) : null}
       <UpdatePrompt session={active} />
-      <main id="main" className={showNav ? 'lg:pl-64' : ''}>
+      <main id="main" tabIndex={-1} className={showNav ? 'lg:pl-64' : ''}>
         <ErrorBoundary key={route.name}>
           <Suspense fallback={<Loading />}>
             {profile === undefined ? <Loading /> : <Screen route={route} />}
@@ -330,7 +330,7 @@ function Shell() {
         </ErrorBoundary>
       </main>
       {showNav ? (
-        <footer className="mx-auto hidden max-w-xl px-4 pb-6 pt-2 text-center text-[12px] text-text-3 lg:block lg:pl-64">
+        <footer className="hidden px-4 pb-6 pt-2 text-center text-[12px] text-text-3 lg:ml-64 lg:block">
           APEX — by <CreatorLink />
         </footer>
       ) : null}
