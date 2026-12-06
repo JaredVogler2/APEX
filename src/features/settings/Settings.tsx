@@ -1,3 +1,10 @@
+import { useSyncExternalStore } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { getUpdateState, subscribeUpdate } from '../../app/pwa'
+import { useNow } from '../../app/useNow'
+import { getSetting } from '../../data/repositories/settings'
+import { SETTINGS } from '../../data/settings'
+import { daysBetween, localDateOf } from '../../domain/time/time'
 import { useDb, useProfile } from '../../app/db-context'
 import { navigate, type SettingsSection } from '../../app/router'
 import type { IconName } from '../../ui/Icon'
@@ -10,7 +17,7 @@ const SECTIONS: {
   icon: IconName
   title: string
   subtitle: string
-  group: 'training' | 'app' | 'data'
+  group: 'device' | 'training' | 'app' | 'data'
 }[] = [
   {
     section: 'profile',
@@ -65,8 +72,8 @@ const SECTIONS: {
     section: 'data',
     icon: 'database',
     title: 'Data & backup',
-    subtitle: 'Export, encrypted backup, restore, delete',
-    group: 'data',
+    subtitle: '',
+    group: 'device',
   },
   {
     section: 'privacy',
@@ -98,10 +105,24 @@ export const AVAILABLE_SECTIONS = new Set<SettingsSection>([
   'about',
 ])
 
+function backupStatus(exportedAt: number | null | undefined, now: number) {
+  if (exportedAt === undefined) return 'Checking backup history…'
+  if (exportedAt === null) return 'No full backup yet'
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
+  const days = daysBetween(localDateOf(exportedAt, tz), localDateOf(now, tz))
+  if (days <= 0) return 'Last full export today'
+  if (days === 1) return 'Last full export yesterday'
+  return `Last full export ${days} days ago`
+}
+
 export function Settings() {
   const profile = useProfile()
-  const { mode, switchMode } = useDb()
-  const groups: { key: 'training' | 'app' | 'data'; title: string }[] = [
+  const { db, mode, switchMode } = useDb()
+  const lastExport = useLiveQuery(() => getSetting(db, SETTINGS.lastExportAt), [db])
+  const { offlineReady } = useSyncExternalStore(subscribeUpdate, getUpdateState)
+  const now = useNow(60_000)
+  const groups: { key: 'device' | 'training' | 'app' | 'data'; title: string }[] = [
+    { key: 'device', title: mode === 'demo' ? 'Demo on this device' : 'On this device' },
     { key: 'training', title: 'Training' },
     { key: 'app', title: 'App' },
     { key: 'data', title: 'Data & privacy' },
@@ -119,12 +140,25 @@ export function Settings() {
           <div key={g.key}>
             <SectionTitle>{g.title}</SectionTitle>
             <List>
+              {g.key === 'device' ? (
+                <ListRow
+                  icon="wifiOff"
+                  title="Offline workouts"
+                  subtitle={
+                    offlineReady === null
+                      ? 'Offline storage unavailable in this browser'
+                      : offlineReady
+                        ? 'Ready for offline use'
+                        : 'Preparing for offline use…'
+                  }
+                />
+              ) : null}
               {items.map((s) => (
                 <ListRow
                   key={s.section}
                   icon={s.icon}
                   title={s.title}
-                  subtitle={s.subtitle}
+                  subtitle={s.section === 'data' ? backupStatus(lastExport, now) : s.subtitle}
                   onClick={() => navigate({ name: 'settings-section', section: s.section })}
                 />
               ))}

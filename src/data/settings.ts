@@ -48,7 +48,7 @@ export const SETTINGS = {
   wakeLock: def('timer.wakeLock', z.boolean(), false),
   e1rmMethod: def('analytics.e1rmMethod', z.enum(['epley', 'brzycki', 'mean']), 'epley'),
   e1rmMaxReps: def('analytics.e1rmMaxReps', z.number().int().min(2).max(12), 8),
-  lastExportAt: def('storage.lastExportAt', z.number().int().nullable(), null),
+  lastExportAt: def('storage.lastExportAt', z.number().int().min(0).max(8_640_000_000_000_000).nullable(), null),
   persistRequested: def('storage.persistRequested', z.boolean(), false),
   flags: def('flags', z.record(z.string(), z.boolean()), {} as Record<string, boolean>),
   retentionDays: def('storage.softDeleteRetentionDays', z.number().int().min(1).max(3650), 30),

@@ -110,6 +110,29 @@ test.describe('foundation', () => {
     }
   })
 
+  test('settings shows offline readiness and full backup recency', async ({ page }) => {
+    await onboardSkipping(page)
+    await page.goto('/settings')
+    await expect(page.getByText('Ready for offline use')).toBeVisible()
+    await page.getByRole('button', { name: /Data & backup.*No full backup yet/ }).click()
+    const download = page.waitForEvent('download')
+    await page.getByRole('button', { name: 'Export all data (JSON)' }).click()
+    await download
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    await expect(page.getByRole('button', { name: /Data & backup.*Last full export today/ })).toBeVisible()
+  })
+
+  test('settings reports when the browser blocks offline storage', async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'serviceWorker', {
+        get() { throw new DOMException('Storage blocked', 'SecurityError') },
+      })
+    })
+    await onboardSkipping(page)
+    await page.goto('/settings')
+    await expect(page.getByText('Offline storage unavailable in this browser')).toBeVisible()
+  })
+
   test('a corrupted import is rejected and changes nothing', async ({ page }) => {
     await onboardSkipping(page)
     await page.goto('/settings/data')

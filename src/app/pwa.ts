@@ -5,7 +5,8 @@
 type Listener = (state: UpdateState) => void
 export interface UpdateState {
   updateReady: boolean
-  offlineReady: boolean
+  /** False while the shell is being prepared, null when offline storage is unavailable. */
+  offlineReady: boolean | null
 }
 
 let state: UpdateState = { updateReady: false, offlineReady: false }
@@ -35,13 +36,19 @@ export function applyUpdate(): void {
 }
 
 export async function registerServiceWorker(): Promise<void> {
-  if (!import.meta.env.PROD || typeof navigator === 'undefined' || !('serviceWorker' in navigator))
+  if (
+    !import.meta.env.PROD ||
+    typeof navigator === 'undefined' ||
+    !('serviceWorker' in navigator)
+  ) {
+    set({ offlineReady: null })
     return
+  }
   try {
     const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' })
     const track = (sw: ServiceWorker | null) => {
       if (!sw) return
-      sw.addEventListener('statechange', () => {
+      const sync = () => {
         if (sw.state === 'installed') {
           if (navigator.serviceWorker.controller) {
             waiting = reg.waiting ?? sw
@@ -50,16 +57,20 @@ export async function registerServiceWorker(): Promise<void> {
             set({ offlineReady: true })
           }
         }
-      })
+        if (sw.state === 'redundant' && !reg.active) set({ offlineReady: null })
+      }
+      sw.addEventListener('statechange', sync)
+      sync()
     }
     if (reg.waiting && navigator.serviceWorker.controller) {
       waiting = reg.waiting
       set({ updateReady: true })
     }
-    if (reg.active && !reg.waiting && !reg.installing) set({ offlineReady: true })
+    if (reg.active) set({ offlineReady: true })
     track(reg.installing)
     reg.addEventListener('updatefound', () => track(reg.installing))
     navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (navigator.serviceWorker.controller) set({ offlineReady: true })
       if (reloadOnControllerChange) window.location.reload()
     })
     const check = () => {
@@ -70,6 +81,6 @@ export async function registerServiceWorker(): Promise<void> {
     window.addEventListener('online', check)
     setInterval(check, 60 * 60 * 1000)
   } catch {
-    /* Registration can fail in private modes; the app still works online. */
+    set({ offlineReady: null })
   }
 }
