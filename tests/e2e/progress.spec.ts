@@ -14,7 +14,7 @@ async function demo(page: Page) {
 test.describe('analytics and progress', () => {
   test('new athlete sees honest empty states, never invented numbers', async ({ page }) => {
     await onboardSkipping(page)
-    await expect(page.getByText('Log bench sets to see an estimated max.')).toBeVisible()
+    await expect(page.getByText('Log bench press sets to see an estimated max.')).toBeVisible()
     await page.goto('/progress')
     await expect(page.getByText('No training logged yet')).toBeVisible()
     await page.goto('/coach')
