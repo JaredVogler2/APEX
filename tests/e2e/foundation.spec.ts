@@ -214,3 +214,37 @@ test.describe('foundation', () => {
     expect(blocked).toBe(true)
   })
 })
+
+test('changing setup units converts entries and preserves a dated baseline', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Get started' }).click()
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await page.getByLabel('Body weight (lb)').fill('200')
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await page.getByLabel('Weight (lb)').nth(1).fill('100')
+  await page.getByLabel('Reps', { exact: true }).nth(1).fill('5')
+  await page.getByLabel('Date of bench press set').fill('2025-05-01')
+  await page.getByRole('button', { name: 'Back', exact: true }).click()
+  await page.getByRole('button', { name: 'Back', exact: true }).click()
+  await page.getByRole('radio', { name: 'Kilograms (kg)' }).click()
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page.getByLabel('Body weight (kg)')).toHaveValue('90.718')
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page.getByLabel('Weight (kg)').nth(1)).toHaveValue('45.359')
+  await expect(page.getByLabel('Date of bench press set')).toHaveValue('2025-05-01')
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await page.getByRole('button', { name: 'Start training' }).click()
+  await expect(page.getByRole('heading', { name: "Today's training" })).toBeVisible()
+  const baseline = await page.evaluate(() => new Promise((resolve, reject) => {
+    const open = indexedDB.open('apex')
+    open.onerror = () => reject(open.error)
+    open.onsuccess = () => {
+      const db = open.result
+      const all = db.transaction('baselines').objectStore('baselines').getAll()
+      all.onsuccess = () => { db.close(); resolve(all.result[0]) }
+      all.onerror = () => reject(all.error)
+    }
+  }))
+  expect(baseline).toMatchObject({ performedOn: '2025-05-01', loadKg: 45.359 })
+})

@@ -9,6 +9,7 @@ import {
 } from '../../data/repositories/profile'
 import type { LiftGroup, LiftStandards } from '../../data/records'
 import { PRESET_LABEL, type PresetId } from '../../domain/equipment/presets'
+import { currentTimeZone, isLocalDate, localDateOf } from '../../domain/time/time'
 import { formatMass, toKg, type EnteredMass, type MassUnit } from '../../domain/units/mass'
 import { Button } from '../../ui/Button'
 import { cx } from '../../ui/cx'
@@ -26,6 +27,7 @@ const STEPS: Step[] = ['goal', 'about', 'lifts', 'equipment', 'ready']
 interface LiftEntry {
   weight: string
   reps: string
+  performedOn: string
 }
 
 const LIFT_EXERCISE: Record<LiftGroup, string> = {
@@ -59,9 +61,9 @@ export function Onboarding() {
   const [minutes, setMinutes] = useState(50)
   const [standards, setStandards] = useState<LiftStandards>(COMPETITION_STANDARDS)
   const [lifts, setLifts] = useState<Record<LiftGroup, LiftEntry>>({
-    squat: { weight: '', reps: '' },
-    bench: { weight: '', reps: '' },
-    deadlift: { weight: '', reps: '' },
+    squat: { weight: '', reps: '', performedOn: '' },
+    bench: { weight: '', reps: '', performedOn: '' },
+    deadlift: { weight: '', reps: '', performedOn: '' },
   })
   const [preset, setPreset] = useState<PresetId | null>('commercial-lb')
   const [busy, setBusy] = useState(false)
@@ -76,13 +78,37 @@ export function Onboarding() {
   const next = () => go(STEPS[Math.min(STEPS.length - 1, idx + 1)]!)
   const prev = () => (idx <= 0 ? go('welcome') : go(STEPS[idx - 1]!))
 
+  function changeUnit(nextUnit: MassUnit) {
+    if (nextUnit === unit) return
+    const convert = (text: string) => {
+      const value = parsePositive(text)
+      return value === null ? text : formatMass(toKg(value, unit), nextUnit, { withUnit: false, decimals: 3 })
+    }
+    setCustomBench(convert(customBench))
+    setCustomTotal(convert(customTotal))
+    setBodyMass(convert(bodyMass))
+    setLifts({
+      squat: { ...lifts.squat, weight: convert(lifts.squat.weight) },
+      bench: { ...lifts.bench, weight: convert(lifts.bench.weight) },
+      deadlift: { ...lifts.deadlift, weight: convert(lifts.deadlift.weight) },
+    })
+    setPreset((p) => (p ? (p.replace(/-(lb|kg)$/, `-${nextUnit}`) as PresetId) : p))
+    setUnit(nextUnit)
+  }
+
+  const today = localDateOf(Date.now(), currentTimeZone())
+  const bodyKg = toKg(parsePositive(bodyMass) ?? 0, unit)
+  const invalidBodyMass = bodyMass.trim() !== '' && (bodyKg < 20 || bodyKg > 400)
+  const invalidTargets = goalPreset === 'custom' && [customTotal, customBench].some(
+    (t) => t.trim() !== '' && (parsePositive(t) === null || toKg(Number(t.replace(',', '.')), unit) > 2000),
+  )
   const liftErrors = (Object.keys(lifts) as LiftGroup[]).filter((k) => {
     const e = lifts[k]
     const w = e.weight.trim()
     const r = e.reps.trim()
-    if (!w && !r) return false
+    if (!w && !r && !e.performedOn) return false
     const reps = Number(r)
-    return parsePositive(w) === null || !Number.isInteger(reps) || reps < 1 || reps > 20
+    return (e.performedOn !== '' && (!isLocalDate(e.performedOn) || e.performedOn > today)) || parsePositive(w) === null || toKg(parsePositive(w) ?? 0, unit) > 1500 || !Number.isInteger(reps) || reps < 1 || reps > 20
   })
 
   function buildInput(): OnboardingInput {
@@ -122,7 +148,7 @@ export function Onboarding() {
             entered: entered(w),
             reps: r,
             rir: null,
-            performedOn: null,
+            performedOn: lifts[k].performedOn || null,
           },
         ]
       }),
@@ -205,10 +231,7 @@ export function Onboarding() {
             <Segmented
               label="Units"
               value={unit}
-              onChange={(u) => {
-                setUnit(u)
-                setPreset((p) => (p ? (p.replace(/-(lb|kg)$/, `-${u}`) as PresetId) : p))
-              }}
+              onChange={changeUnit}
               options={[
                 { value: 'lb', label: 'Pounds (lb)' },
                 { value: 'kg', label: 'Kilograms (kg)' },
@@ -237,6 +260,7 @@ export function Onboarding() {
                 subtitle="Set your own total and bench targets."
               />
             </div>
+            {invalidTargets && <p role="alert" className="mt-2 text-sm text-bad">Enter a positive target up to {formatMass(2000, unit)}, or leave it empty.</p>}
             {goalPreset === 'custom' && (
               <div className="mt-4 grid grid-cols-2 gap-3">
                 <Field label={`Total (${unit})`} htmlFor="goal-total">
@@ -280,6 +304,7 @@ export function Onboarding() {
                 placeholder="e.g. 200"
               />
             </Field>
+            {invalidBodyMass && <p role="alert" className="text-sm text-bad">Enter a weight between {formatMass(20, unit)} and {formatMass(400, unit)}, or leave it empty.</p>}
             <HeightField valueCm={heightCm} system={unit === 'lb' ? 'imperial' : 'metric'} onChange={setHeightCm} label="Height (optional, for FFMI)" />
             <Group label="Lifting experience">
               {(
@@ -390,9 +415,17 @@ export function Onboarding() {
                       />
                     </Field>
                   </div>
+                  {(lifts[k].weight || lifts[k].reps || lifts[k].performedOn) && (
+                    <div className="mt-3">
+                      <Field label={`Date of ${LIFT_LABEL[k].toLowerCase()} set (optional)`} htmlFor={`date-${k}`}>
+                        <TextInput id={`date-${k}`} type="date" max={today} value={lifts[k].performedOn}
+                          onChange={(e) => setLifts({ ...lifts, [k]: { ...lifts[k], performedOn: e.target.value } })} />
+                      </Field>
+                    </div>
+                  )}
                   {liftErrors.includes(k) ? (
                     <p className="mt-2 text-[13px] font-medium text-bad">
-                      Enter a weight and 1–20 reps, or leave both empty.
+                      Enter a weight up to {formatMass(1500, unit)} and 1–20 reps. Any date must be today or earlier.
                     </p>
                   ) : null}
                 </div>
@@ -513,13 +546,13 @@ export function Onboarding() {
             size="xl"
             block
             onClick={next}
-            disabled={step === 'lifts' && liftErrors.length > 0}
+            disabled={(step === 'lifts' && liftErrors.length > 0) || (step === 'about' && invalidBodyMass) || (step === 'goal' && invalidTargets)}
             iconRight="arrowRight"
           >
             Continue
           </Button>
         )}
-        {step === 'about' || step === 'lifts' ? (
+        {(step === 'about' && !bodyMass && heightCm === null) || (step === 'lifts' && Object.values(lifts).every((lift) => !lift.weight && !lift.reps && !lift.performedOn)) ? (
           <Button variant="ghost" block onClick={next}>
             Skip for now
           </Button>

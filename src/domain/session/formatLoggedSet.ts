@@ -44,7 +44,7 @@ export function formatLoggedSet(set: LoggedWork, unit: MassUnit): string {
       break
   }
   if (set.setType === 'timed') {
-    const hold = set.durationSec === null ? 'Time unrecorded' : `${Math.round(set.durationSec)} s`
+    const hold = set.durationSec === null ? 'Time unrecorded' : `${Math.round(set.durationSec * 10) / 10} s`
     return set.loadConvention === 'none' ? hold : `${resistance} · ${hold}`
   }
   return `${resistance} × ${set.reps ?? '—'}`
