@@ -154,6 +154,8 @@ export function ExerciseDetail({ id }: { id: string }) {
         </div>
       ) : null}
 
+      <ExerciseHistory exerciseId={e.id} />
+
       <SectionTitle>How to</SectionTitle>
       <Card className="p-3">
         <ExerciseTechnique exercise={e} />
@@ -271,7 +273,6 @@ export function ExerciseDetail({ id }: { id: string }) {
         </a>
       </Card>
 
-      <ExerciseHistory exerciseId={e.id} />
 
       {supporters.length ? (
         <>

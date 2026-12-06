@@ -2,7 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { useDb, useProfile } from '../../app/db-context'
 import { navigate } from '../../app/router'
 import { formatLocalDate } from '../../domain/time/time'
-import { formatMass } from '../../domain/units/mass'
+import { formatLoggedSet } from '../../domain/session/formatLoggedSet'
 import { SectionTitle } from '../../ui/primitives'
 import type { SetLog } from '../../data/records'
 
@@ -34,22 +34,31 @@ export function ExerciseHistory({ exerciseId }: { exerciseId: string }) {
           <li key={sessionId}>
             <button
               type="button"
-              className="flex w-full items-baseline justify-between gap-3 px-4 py-3 text-left hover:bg-surface-2"
+              className="w-full px-4 py-3 text-left hover:bg-surface-2"
               onClick={() => navigate({ name: 'session-review', id: sessionId })}
             >
-              <span className="text-[14px] text-text-2">
-                {formatLocalDate(list[0]!.localDate, { withYear: true })}
+              <span className="flex items-baseline justify-between gap-2 text-sm">
+                <span className="font-semibold">
+                  {formatLocalDate(list[0]!.localDate, { withYear: true })}
+                </span>
+                <span className="text-text-2">
+                  {list.length} {list.length === 1 ? 'set' : 'sets'}
+                </span>
               </span>
-              <span className="num text-right text-[15px] font-semibold">
+              <span className="mt-2 flex flex-wrap gap-1.5">
                 {list
                   .slice()
                   .reverse()
-                  .map((s) =>
-                    s.setType === 'timed'
-                      ? `${Math.round(s.durationSec ?? 0)}s`
-                      : `${s.loadKg !== null && s.loadConvention !== 'none' ? formatMass(s.loadKg, unit, { entered: s.entered, withUnit: false }) : 'BW'}×${s.reps ?? 0}`,
-                  )
-                  .join(', ')}
+                  .map((s) => (
+                    <span
+                      key={s.id}
+                      className="num max-w-full break-words rounded-lg bg-surface-2 px-2 py-1 text-sm"
+                    >
+                      {formatLoggedSet(s, unit)}
+                      {s.side !== 'both' && ` · ${s.side}`}
+                      {s.rir !== null && ` · RIR ${s.rir}`}
+                    </span>
+                  ))}
               </span>
             </button>
           </li>
