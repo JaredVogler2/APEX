@@ -2,7 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { useDb, useProfile } from '../../app/db-context'
 import { navigate } from '../../app/router'
 import { formatLocalDate } from '../../domain/time/time'
-import { formatLoggedSet } from '../../domain/session/formatLoggedSet'
+import { formatLoggedSet } from '../../ui/formatLoggedSet'
 import { SectionTitle } from '../../ui/primitives'
 import type { SetLog } from '../../data/records'
 

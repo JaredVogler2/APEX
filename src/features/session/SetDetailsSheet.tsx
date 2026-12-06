@@ -5,7 +5,7 @@ import { skipSlot, updateSet, type SetPatch } from '../../data/repositories/sess
 import type { SetLog } from '../../data/records'
 import { REGION_IDS, REGION_LABEL, type RegionId } from '../../domain/body/regions'
 import { getExercise } from '../../domain/catalog/catalog'
-import { formatLoggedSet } from '../../domain/session/formatLoggedSet'
+import { formatLoggedSet } from '../../ui/formatLoggedSet'
 import { displayMass, type MassUnit } from '../../domain/units/mass'
 import { Button } from '../../ui/Button'
 import { cx } from '../../ui/cx'

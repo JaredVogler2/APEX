@@ -1,5 +1,5 @@
-import type { SetLog } from '../../data/records'
-import { formatMass, type MassUnit } from '../units/mass'
+import type { SetLog } from '../data/records'
+import { formatMass, type MassUnit } from '../domain/units/mass'
 
 type LoggedWork = Pick<
   SetLog,

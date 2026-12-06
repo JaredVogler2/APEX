@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { navigate } from '../../app/router'
+import { useNow } from '../../app/useNow'
 import { useDb } from '../../app/db-context'
 import { requestPersistence } from '../../data/storage'
 import {
@@ -98,7 +99,7 @@ export function Onboarding() {
     setUnit(nextUnit)
   }
 
-  const today = localDateOf(Date.now(), currentTimeZone())
+  const today = localDateOf(useNow(60_000), currentTimeZone())
   const bodyKg = toKg(parsePositive(bodyMass) ?? 0, unit)
   const invalidBodyMass = bodyMass.trim() !== '' && (bodyKg < 20 || bodyKg > 400)
   const invalidTargets =

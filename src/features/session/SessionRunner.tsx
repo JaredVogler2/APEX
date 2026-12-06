@@ -30,7 +30,7 @@ import { substitutes } from '../../domain/catalog/graph'
 import type { CatalogExercise } from '../../domain/catalog/types'
 import { comparableKey, LOAD_CONVENTION_LABEL } from '../../domain/lifts/comparable'
 import { newId } from '../../domain/ids/ids'
-import { formatLoggedSet } from '../../domain/session/formatLoggedSet'
+import { formatLoggedSet } from '../../ui/formatLoggedSet'
 import { defaultPrescription, roleFor } from '../../domain/session/drafts'
 import {
   activeElapsedSec,
