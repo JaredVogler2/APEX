@@ -27,34 +27,38 @@ export function ExerciseHistory({ exerciseId }: { exerciseId: string }) {
   }
   const recent = [...bySession.entries()].slice(0, 5)
   const rows = recent.map(([sessionId, list]) => (
-          <li key={sessionId}>
-            <button
-              type="button"
-              className="w-full px-4 py-3 text-left hover:bg-surface-2"
-              onClick={() => navigate({ name: 'session-review', id: sessionId })}
-            >
-              <span className="flex items-baseline justify-between gap-2 text-sm">
-                <span className="font-semibold">
-                  {formatLocalDate(list[0]!.localDate, { withYear: true })}
-                </span>
-                <span className="text-text-2">
-                  {list.length} {list.length === 1 ? 'set' : 'sets'}
-                </span>
+    <li key={sessionId}>
+      <button
+        type="button"
+        className="w-full px-4 py-3 text-left hover:bg-surface-2"
+        onClick={() => navigate({ name: 'session-review', id: sessionId })}
+      >
+        <span className="flex items-baseline justify-between gap-2 text-sm">
+          <span className="font-semibold">
+            {formatLocalDate(list[0]!.localDate, { withYear: true })}
+          </span>
+          <span className="text-text-2">
+            {list.length} {list.length === 1 ? 'set' : 'sets'}
+          </span>
+        </span>
+        <span className="mt-2 flex flex-wrap gap-1.5">
+          {list
+            .slice()
+            .reverse()
+            .map((s) => (
+              <span
+                key={s.id}
+                className="num max-w-full break-words rounded-lg bg-surface-2 px-2 py-1 text-sm"
+              >
+                {formatLoggedSet(s, unit)}
+                {s.side !== 'both' && ` · ${s.side}`}
+                {s.rir !== null ? ` · RIR ${s.rir}` : s.rpe !== null ? ` · RPE ${s.rpe}` : ''}
               </span>
-              <span className="mt-2 flex flex-wrap gap-1.5">
-                {list
-                  .slice()
-                  .reverse()
-                  .map((s) => (
-                    <span
-                      key={s.id}
-                      className="num max-w-full break-words rounded-lg bg-surface-2 px-2 py-1 text-sm"
-                    >
-                      {formatLoggedSet(s, unit)}
-                      {s.side !== 'both' && ` · ${s.side}`}
-                      {s.rir !== null ? ` · RIR ${s.rir}` : s.rpe !== null ? ` · RPE ${s.rpe}` : ''}
-                    </span>
-            ))
+            ))}
+        </span>
+      </button>
+    </li>
+  ))
   return (
     <>
       <SectionTitle>Your recent sets</SectionTitle>
