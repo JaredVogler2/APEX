@@ -26,11 +26,7 @@ export function ExerciseHistory({ exerciseId }: { exerciseId: string }) {
     bySession.set(s.sessionId, list)
   }
   const recent = [...bySession.entries()].slice(0, 5)
-  return (
-    <>
-      <SectionTitle>Your recent sets</SectionTitle>
-      <ul className="card divide-y divide-[var(--line)] p-0">
-        {recent.map(([sessionId, list]) => (
+  const rows = recent.map(([sessionId, list]) => (
           <li key={sessionId}>
             <button
               type="button"
@@ -56,14 +52,23 @@ export function ExerciseHistory({ exerciseId }: { exerciseId: string }) {
                     >
                       {formatLoggedSet(s, unit)}
                       {s.side !== 'both' && ` · ${s.side}`}
-                      {s.rir !== null && ` · RIR ${s.rir}`}
+                      {s.rir !== null ? ` · RIR ${s.rir}` : s.rpe !== null ? ` · RPE ${s.rpe}` : ''}
                     </span>
-                  ))}
-              </span>
-            </button>
-          </li>
-        ))}
-      </ul>
+            ))
+  return (
+    <>
+      <SectionTitle>Your recent sets</SectionTitle>
+      <div className="card p-0">
+        <ul>{rows[0]}</ul>
+        {rows.length > 1 && (
+          <details className="border-t border-line">
+            <summary className="min-h-11 cursor-pointer px-4 py-3 text-sm font-semibold text-accent-ink">
+              {rows.length - 1} earlier {rows.length === 2 ? 'workout' : 'workouts'}
+            </summary>
+            <ul className="divide-y divide-[var(--line)]">{rows.slice(1)}</ul>
+          </details>
+        )}
+      </div>
     </>
   )
 }
