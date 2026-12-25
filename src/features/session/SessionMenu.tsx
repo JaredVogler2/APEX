@@ -306,7 +306,7 @@ export function SessionMenu({
               maxLength={2000}
             />
           </Field>
-          <Field label="Note for next session (optional)" htmlFor="end-next">
+          <Field label="Note for next time (optional)" htmlFor="end-next">
             <TextArea
               id="end-next"
               value={nextNote}

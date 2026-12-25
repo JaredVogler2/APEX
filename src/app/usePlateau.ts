@@ -195,6 +195,8 @@ export function plateauState(
         lighterWeeks: lighter,
         symptoms,
         formatKg,
+        formatMax: (kg) => formatEstimate(kg, unit),
+        trendPerWeekKg: l.trend.slopePerWeek,
       },
       safety: check.mode,
       rejected,

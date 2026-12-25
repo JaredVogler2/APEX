@@ -62,7 +62,7 @@ test.describe('workout execution', () => {
 
     await page.getByRole('button', { name: 'Finish workout' }).click()
     await page.getByRole('button', { name: 'Finish and review' }).click()
-    await expect(page.getByRole('heading', { name: 'Bench session', level: 1 })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Bench workout', level: 1 })).toBeVisible()
     await expect(page.getByText('Where the time went')).toBeVisible()
     await expect(page.getByRole('button', { name: /Edit set 3/ })).toContainText('RIR 1')
     // First exposure is never a PR.
@@ -216,7 +216,7 @@ test.describe('workout execution', () => {
     await expect(page).toHaveURL(/\/train$/)
     await page.goto('/train/history')
     await expect(page.getByRole('heading', { name: 'History', exact: true })).toBeVisible()
-    await expect(page.getByRole('button', { name: /Bench session/ })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: /Bench workout/ })).toHaveCount(0)
     await startBench(page)
   })
 
@@ -239,7 +239,7 @@ test.describe('workout execution', () => {
     await page.getByRole('button', { name: 'Finish and review' }).click()
     await expect(page.getByText(/Ended early: time/)).toBeVisible()
     await page.goto('/train/history')
-    await expect(page.getByRole('button', { name: /Bench session/ })).toBeVisible()
+    await expect(page.getByRole('button', { name: /Bench workout/ })).toBeVisible()
     await page.goto('/train')
     await page.getByRole('button', { name: /Repeat last workout/ }).click()
     await expect(page.getByRole('heading', { name: 'Bench press', level: 1 })).toBeVisible()
@@ -292,7 +292,7 @@ test.describe('workout execution', () => {
     await page.getByRole('button', { name: 'Workout menu' }).click()
     await page.getByRole('button', { name: /Finish workout/ }).click()
     await page.getByRole('button', { name: 'Finish and review' }).click()
-    await expect(page.getByRole('heading', { name: 'Bench session', level: 1 })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Bench workout', level: 1 })).toBeVisible()
     await context.setOffline(false)
   })
 

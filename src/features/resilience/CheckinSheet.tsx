@@ -20,7 +20,7 @@ const FLAGS: { key: keyof RedFlags; label: string }[] = [
   { key: 'lossOfFunction', label: "Can't use it normally" },
   { key: 'numbness', label: 'Numbness or tingling' },
   { key: 'rapidSwelling', label: 'Rapid swelling or bruising' },
-  { key: 'worsening', label: 'Getting worse each session' },
+  { key: 'worsening', label: 'Getting worse each workout' },
   { key: 'systemic', label: 'Chest pain, fainting or trouble breathing' },
 ]
 

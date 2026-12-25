@@ -105,7 +105,7 @@ export function AnalysisSummary({
       <div className="flex flex-wrap items-center gap-2">
         <Badge tone={VERDICT_TONE[a.verdict]}>{VERDICT_LABEL[a.verdict]}</Badge>
         <span className="text-[13px] text-text-2">
-          {a.baseline.n} sessions before · {a.follow.n} after
+          {a.baseline.n} workouts before · {a.follow.n} after
         </span>
       </div>
       <p className="text-[15px]" data-testid="experiment-headline">
@@ -184,13 +184,13 @@ export function ReviewSheet({
     [
       'Before (median)',
       analysis.baseline.medianKg !== null
-        ? `${formatKg(analysis.baseline.medianKg)} · ${analysis.baseline.n} sessions`
+        ? `${formatKg(analysis.baseline.medianKg)} · ${analysis.baseline.n} workouts`
         : '—',
     ],
     [
       'After (median)',
       analysis.follow.medianKg !== null
-        ? `${formatKg(analysis.follow.medianKg)} · ${analysis.follow.n} sessions`
+        ? `${formatKg(analysis.follow.medianKg)} · ${analysis.follow.n} workouts`
         : '—',
     ],
     [
@@ -203,7 +203,7 @@ export function ReviewSheet({
       'Earlier trend',
       analysis.baseline.trendKgPerWeek !== null
         ? `${analysis.baseline.trendKgPerWeek >= 0 ? '+' : '−'}${formatKg(Math.abs(analysis.baseline.trendKgPerWeek))}/week${analysis.baseline.trendUsed ? ' (subtracted)' : ' (too noisy to use)'}`
-        : 'not enough sessions',
+        : 'not enough workouts',
     ],
   ]
   return (

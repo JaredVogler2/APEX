@@ -29,7 +29,7 @@ export function pendingCheckins(args: {
       if (set.deletedAt !== null || set.sessionId !== sess.id || !set.painRegion || (set.painScore ?? 0) < 1) continue
       const lc = lastCheck(set.painRegion)
       if (lc !== null && lc > dayNumber(sess.localDate)) continue
-      if (!out.has(set.painRegion)) out.set(set.painRegion, { region: set.painRegion, reason: 'after-pain', sessionId: sess.id, message: 'You noted discomfort here during your last session. How does it feel today?' })
+      if (!out.has(set.painRegion)) out.set(set.painRegion, { region: set.painRegion, reason: 'after-pain', sessionId: sess.id, message: 'You noted discomfort here during your last workout. How does it feel today?' })
     }
   }
   for (const r of args.regions) {

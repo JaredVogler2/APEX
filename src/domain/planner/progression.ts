@@ -192,7 +192,7 @@ function nextLoad(i: TargetInput, last: LastSet, reps: number, planRir: number):
     if (fits !== null) return { loadKg: fits, reason: FAR_SHORT }
     if (beginner)
       return (last.missedSessions ?? 1) >= 2
-        ? { loadKg: last.loadKg * 0.9, reason: 'Missed reps two sessions in a row: about 10% lighter, then build back up.' }
+        ? { loadKg: last.loadKg * 0.9, reason: 'Missed reps two workouts in a row: about 10% lighter, then build back up.' }
         : same('Last time had missed reps: same weight.')
     return { loadKg: last.loadKg * 0.95, reason: 'Missed reps last time: about 5% lighter.' }
   }
@@ -206,7 +206,7 @@ function nextLoad(i: TargetInput, last: LastSet, reps: number, planRir: number):
     const clean = last.cleanSessions ?? 1
     if (clean < 2 || last.reps < reps) return same('Same weight once more. Log reps left to move up sooner.')
     if (reserveAt(last.loadKg + i.incrementKg) < 0.5 && clean < 4) return same(bigJump)
-    return { loadKg: stepUp(last.loadKg, 0, i.incrementKg), reason: `${clean >= 3 ? 'Several' : 'Two'} clean sessions at this weight: add the smallest jump.` }
+    return { loadKg: stepUp(last.loadKg, 0, i.incrementKg), reason: `${clean >= 3 ? 'Several' : 'Two'} clean workouts at this weight: add the smallest jump.` }
   }
   if (reserve >= planRir) {
     if (reserveAt(last.loadKg + i.incrementKg) < 0.5) return same(bigJump)
@@ -221,7 +221,7 @@ function nextLoad(i: TargetInput, last: LastSet, reps: number, planRir: number):
   if (!beginner && reserve <= planRir - 2)
     return { loadKg: stepDown(last.loadKg, i.incrementKg), reason: 'Much harder than planned last time: one step lighter.' }
   if (!beginner && (last.harderSessions ?? 1) >= 2)
-    return { loadKg: stepDown(last.loadKg, i.incrementKg), reason: 'Harder than planned two sessions in a row: one step lighter, then build back up.' }
+    return { loadKg: stepDown(last.loadKg, i.incrementKg), reason: 'Harder than planned two workouts in a row: one step lighter, then build back up.' }
   return same('A little harder than planned last time: same weight.')
 }
 
@@ -241,7 +241,7 @@ function doubleProgression(i: TargetInput, last: LastSet, range: readonly [numbe
     const fits = last.loadKg > 0 && !i.unloaded ? afterFarShort(last, range[0]) : null
     if (fits !== null) return { loadKg: fits, reason: FAR_SHORT, repsMax }
     return (last.missedSessions ?? 1) >= 2 && last.loadKg > 0
-      ? { loadKg: last.loadKg * 0.9, reason: `Missed reps two sessions in a row (under ${range[0]}): about 10% lighter.`, repsMax }
+      ? { loadKg: last.loadKg * 0.9, reason: `Missed reps two workouts in a row (under ${range[0]}): about 10% lighter.`, repsMax }
       : same(`Under ${range[0]} reps last time: same again.`)
   }
   if (i.hold) return { loadKg: last.loadKg, reason: `No increase today (hold): ${last.reps} reps${i.unloaded ? '' : ' at the same weight'}, as last time.`, repsMax: Math.max(range[0], Math.min(last.reps, repsMax)) }
@@ -347,7 +347,7 @@ export function topTarget(i: TargetInput): Target {
     const same = i.hold
       ? 'No increase today (hold): same weight as last time.'
       : last.lighterSessionWasHard
-        ? 'Your last lighter session was harder than planned: same weight.'
+        ? 'Your last lighter workout was harder than planned: same weight.'
         : off >= SETTLE_DAYS && unusual(off)
           ? `${off} days since you trained this: same weight to settle back in.`
           : null

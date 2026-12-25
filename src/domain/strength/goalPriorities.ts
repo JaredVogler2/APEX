@@ -175,7 +175,7 @@ function bracingPriority(
       signals: lifts.map((lift) => ({
         lift,
         kind: 'brace-report',
-        summary: `${LIFT_NAMES[lift]} had reported brace loss in ${sessions[lift].size} sessions over the last 28 days.`,
+        summary: `${LIFT_NAMES[lift]} had reported brace loss in ${sessions[lift].size} workouts over the last 28 days.`,
       })),
       exerciseId: 'plank',
       success:

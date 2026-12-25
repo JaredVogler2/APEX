@@ -89,11 +89,11 @@ export function reviewTrial(t: TrialLike, s: TrialSources): TrialReview {
 
   if (t.kind === 'log-effort') {
     const { sets, rated } = s.effortSince(t.startedOn)
-    const share = `${rated} of ${sets} sets have reps in reserve since ${since}.`
+    const share = `You logged reps in reserve for ${rated} of ${sets} sets since ${since}.`
     if (!sets) return done('inconclusive', 'No full week of training to look at yet.', `The change began on ${since}.`, 0)
     return rated >= sets * MOST_RATED
       ? done('improved', 'APEX can see how hard your sets are now.', share, 0)
-      : done('no-change', 'Most sets still have no reps in reserve.', share, 0)
+      : done('no-change', 'Most sets still come without reps in reserve.', share, 0)
   }
 
   if (t.kind === 'keep-standard') {

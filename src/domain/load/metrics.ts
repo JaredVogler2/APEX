@@ -50,7 +50,7 @@ export interface WeekMetrics {
 
 const WORK = new Set(['working', 'top', 'backoff', 'amrap', 'drop', 'timed'])
 
-export function isHard(s: AnalyticsSet): boolean | null {
+export function isHard(s: Pick<AnalyticsSet, 'rir' | 'rpe'>): boolean | null {
   const rir = s.rir ?? (s.rpe !== null ? 10 - s.rpe : null)
   if (rir === null) return null
   return rir <= 3

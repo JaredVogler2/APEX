@@ -37,8 +37,8 @@ export interface ScenarioResult {
 }
 
 export const COMPARISON_ASSUMPTIONS: readonly string[] = [
-  'Loads and set counts come from your current estimates and plan rules; real sessions adapt to how you feel.',
-  'Times use the same session model as Plan: warm-ups, setup, safe rests and transitions included.',
+  'Loads and set counts come from your current estimates and plan rules; real workouts adapt to how you feel.',
+  'Times use the same time model as your plan: warm-ups, setup, safe rests and transitions included.',
   'This compares what each plan asks of you. It does not predict strength gains.',
 ]
 

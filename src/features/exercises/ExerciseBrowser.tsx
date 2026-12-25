@@ -84,7 +84,7 @@ export function ExerciseBrowser({
           inputMode="search"
           enterKeyHint="search"
           aria-label="Search exercises"
-          placeholder="Search exercises, muscles, equipment"
+          placeholder="Name, muscle or equipment"
           value={query}
           autoFocus={autoFocus}
           onChange={(e) => setQuery(e.target.value)}

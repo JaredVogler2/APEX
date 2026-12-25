@@ -28,7 +28,7 @@ describe('top and straight sets follow the log', () => {
   it('steps down when it was a little harder two sessions in a row, except for beginners', () => {
     const twice = run({ last: last({ rir: 1, harderSessions: 2 }) })
     expect(twice).toMatchObject({ loadKg: 97.5, change: 'down' })
-    expect(twice.reasons.join(' ')).toMatch(/Harder than planned two sessions in a row: one step lighter/)
+    expect(twice.reasons.join(' ')).toMatch(/Harder than planned two workouts in a row: one step lighter/)
     expect(run({ strategy: 'linear', scheme: SCHEMES.light, last: last({ reps: 5, rir: 2, plannedRir: 3, harderSessions: 2 }) })).toMatchObject({ loadKg: 100, change: 'same' })
   })
   it('asks for a second clean session when reps left were not logged', () => {

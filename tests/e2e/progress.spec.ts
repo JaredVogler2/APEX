@@ -20,7 +20,7 @@ test.describe('analytics and progress', () => {
     await expect(page.getByText('No training logged yet')).toBeVisible()
     await expect(page.getByTestId('holding-back').getByRole('heading', { name: 'Too early to say' })).toBeVisible()
     await page.goto('/coach')
-    await expect(page.getByText('Log your first session')).toBeVisible()
+    await expect(page.getByText('Log your first workout')).toBeVisible()
   })
 
   test('demo: confirmed single and estimate are shown separately; chart has a table fallback', async ({
@@ -78,6 +78,7 @@ test.describe('analytics and progress', () => {
       .getByRole('button', { name: /Delete weigh-in/ })
       .first()
       .click()
+    await expect(page.getByText('Weigh-in deleted.')).toBeVisible()
     await page.getByRole('button', { name: 'Undo' }).click()
     await expect(page.getByRole('button', { name: /Delete weigh-in/ })).toHaveCount(3)
   })

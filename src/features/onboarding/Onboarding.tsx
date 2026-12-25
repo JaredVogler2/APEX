@@ -371,7 +371,7 @@ export function Onboarding() {
                 </Chip>
               ))}
             </Group>
-            <Group label="Session length" hint="Includes warm-up, rest and setup.">
+            <Group label="Workout length" hint="Includes warm-up, rest and setup.">
               {[30, 40, 50, 60, 75].map((m) => (
                 <Chip key={m} selected={minutes === m} onClick={() => setMinutes(m)}>
                   {m} min
@@ -419,7 +419,7 @@ export function Onboarding() {
         {step === 'lifts' && (
           <StepBody
             title="Know any recent sets?"
-            subtitle="A recent set helps plan your first sessions. APEX never guesses — skip any lift and it will help you find a working weight in-session."
+            subtitle="A recent set helps plan your first workouts. APEX never guesses — skip any lift and it will help you find a working weight as you train."
           >
             <div className="space-y-4">
               {(Object.keys(lifts) as LiftGroup[]).map((k) => (
@@ -541,7 +541,7 @@ export function Onboarding() {
                 }
               />
               <Summary label="Weekly plan" value={weeklyPlan.name} />
-              <Summary label="Session length" value={`${minutes} minutes, all-inclusive`} />
+              <Summary label="Workout length" value={`${minutes} minutes, all-inclusive`} />
               <Summary
                 label="Body weight"
                 value={parsePositive(bodyMass) ? `${parsePositive(bodyMass)} ${unit}` : 'Not set'}
@@ -555,7 +555,7 @@ export function Onboarding() {
                           (b) => `${LIFT_LABEL[b.liftGroup]} ${b.entered.value}×${b.reps}`,
                         )
                         .join(', ')
-                    : 'None — calibrate in session'
+                    : 'None — found in your first workout'
                 }
               />
               <Summary label="Equipment" value={preset ? PRESET_LABEL[preset] : 'Set up later'} />

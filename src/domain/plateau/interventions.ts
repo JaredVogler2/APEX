@@ -133,19 +133,19 @@ function describeOption(kind: InterventionKind, lift: LiftKey, sticking: string 
   const named = (id: string) => ({ id, name: inSentence(exerciseName(id)) })
   switch (kind) {
     case 'hold-load':
-      return { title: `Hold the ${n} load for two weeks`, detail: 'Repeat your current top-set load and aim for one more rep or one more rep in reserve before adding weight.', test: 'Success: one more rep, or the same reps at 1 higher RIR, at the same load within two weeks.' }
+      return { title: `Hold the ${n} load for two weeks`, detail: 'Keep the weight of your top set. Aim for one more rep, or one more rep left, before you add weight.', test: 'Success: one more rep, or one more rep left, at the same weight within two weeks.' }
     case 'smaller-increments':
-      return { title: 'Use smaller load jumps', detail: `Add the smallest load you can (micro plates if you have them) to ${n} top sets instead of a full jump.`, test: 'Success: a new best within three weeks.' }
+      return { title: 'Use smaller load jumps', detail: `Add the smallest weight you can to your ${n} top sets, with micro plates if you have them.`, test: 'Success: a new best within three weeks.' }
     case 'add-backoff':
-      return { title: `Add one back-off set to ${n} sessions`, detail: 'After the top set, one more lighter set that leaves about 3 reps.', test: 'Success: estimated max up by more than the usual noise after three weeks.' }
+      return { title: `Add one back-off set to ${n} workouts`, detail: 'After the top set, one more lighter set that leaves about 3 reps.', test: 'Success: your estimated max is up after three weeks, by more than good and bad days alone.' }
     case 'reduce-volume':
-      return { title: `Cut ${n} volume for one week`, detail: 'Keep the top-set load, drop roughly a third of the sets for a week, then return to normal.', test: 'Success: the session after the lighter week matches or beats your recent best.' }
+      return { title: `Cut ${n} volume for one week`, detail: 'Keep the weight of your top set and do about a third fewer sets for a week. Then go back to normal.', test: 'Success: the workout after the lighter week matches or beats your recent best.' }
     case 'redistribute-frequency':
-      return { title: `Spread ${n} sets over one more day`, detail: 'Same weekly sets, one extra session — fresher sets without more total work.', test: 'Success: estimated max trending up again over four weeks.' }
+      return { title: `Spread ${n} sets over one more day`, detail: 'The same sets a week on one more day, so you do each of them fresher.', test: 'Success: your estimated max goes up again within four weeks.' }
     case 'rep-range-lower':
-      return { title: 'Shift working sets to 3–5 reps', detail: `Heavier ${n} sets with fewer reps, keeping RIR 2.`, test: 'Success: top sets of 3 rise over three weeks.' }
+      return { title: 'Shift working sets to 3–5 reps', detail: `Heavier ${n} sets with fewer reps, still with 2 reps left.`, test: 'Success: top sets of 3 rise over three weeks.' }
     case 'heavy-single':
-      return { title: `Add one weekly ${n} single at about RIR 2`, detail: 'Practice heavier loads without testing a max. Stop if the bar speed drops sharply.', test: 'Success: the same single feels easier (higher RIR) or moves up after three weeks.' }
+      return { title: `Add one weekly ${n} single at about RIR 2`, detail: 'It gets you used to heavy weights without testing a max. Stop if the bar slows down sharply.', test: 'Success: after three weeks the same single leaves more reps, or you do it with more weight.' }
     case 'variation': {
       const id = first(VARIATION[lift])
       if (!id) return null
@@ -159,13 +159,13 @@ function describeOption(kind: InterventionKind, lift: LiftKey, sticking: string 
       return { title: `Add ${name} for your ${n}`, detail: 'Three sets on up to two days a week. It tests whether that muscle holds the lift back; it isn’t proof.', test: `Success: ${n} estimate up after four weeks, and more weight on the ${name}.`, exerciseId: id }
     }
     case 'technique-practice':
-      return { title: 'Technique practice and video', detail: `Two lighter ${n} sets at RIR 4 focusing on setup and bar path; film top sets.`, test: 'Success: a new best within two weeks.' }
+      return { title: 'Technique practice and video', detail: `Two lighter ${n} sets with 4 reps left, for your setup and bar path. Film your top sets.`, test: 'Success: a new best within two weeks.' }
     case 'recovery-focus':
-      return { title: 'Recovery first', detail: 'Keep training as planned (no load increases) and prioritize sleep and food for two weeks.', test: 'Success: your lifts go up again within two weeks.' }
+      return { title: 'Recovery first', detail: 'Train as planned without adding weight, and give sleep and food the attention for two weeks.', test: 'Success: your lifts go up again within two weeks.' }
     case 'log-effort':
-      return { title: 'Log reps in reserve on top sets', detail: 'Two weeks of consistent effort ratings so fatigue and strength can be told apart.', test: 'Success: most of your sets have it after two weeks.' }
+      return { title: 'Log reps in reserve on top sets', detail: 'Two weeks of it are enough to tell tiredness from lost strength.', test: 'Success: most of your sets have it after two weeks.' }
     case 'keep-standard':
-      return { title: 'Keep one standard and setup', detail: 'Same pause, depth, bar and setup for three weeks so sessions are comparable.', test: 'Success: enough comparable sessions to judge the lift.' }
+      return { title: 'Keep one standard and setup', detail: 'The same pause, depth, bar and setup for three weeks, so your workouts can be compared.', test: 'Success: enough comparable workouts to judge the lift.' }
   }
 }
 
@@ -202,7 +202,8 @@ export function rankInterventions(input: RankInput): InterventionOption[] {
   const free = input.safety === 'ok' && !a.symptomContext
   for (const s of SPECS) {
     if (input.active?.includes(s.kind) || input.failed?.includes(s.kind) || (s.kind === 'redistribute-frequency' && input.rules?.canSpread === false) || (s.kind === 'heavy-single' && input.rules?.novice)) continue
-    if (a.status === 'insufficient' && !['log-effort', 'keep-standard', 'hold-load'].includes(s.kind)) continue
+    // Too little to judge: only what makes the next workouts easier to compare, and only where that is missing.
+    if (a.status === 'insufficient' && !((s.kind === 'log-effort' && a.metrics.rirCoverage < 0.5) || (s.kind === 'keep-standard' && a.sinceChange) || (s.kind === 'hold-load' && !free))) continue
     // A lift that stalled is already at the same weight for weeks. Holding it is only for one that slips, or hurts.
     if (s.kind === 'hold-load' && a.status === 'plateau' && free) continue
     // A lift that goes down gets less to recover from first. More work is for one that got less than before.

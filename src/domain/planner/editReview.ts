@@ -50,7 +50,7 @@ export function formatMeasure(metric: PlanMetric, value: number, formatKg: (kg: 
     case 'region-sets':
       return `${r1(value)} ${r1(value) === 1 ? 'set' : 'sets'} a week`
     case 'tendon-sessions':
-      return `${r1(value)} ${r1(value) === 1 ? 'session' : 'sessions'} a week`
+      return `${r1(value)} ${r1(value) === 1 ? 'workout' : 'workouts'} a week`
     case 'e1rm':
       return formatKg(value)
     case 'side-gap':

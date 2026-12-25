@@ -456,8 +456,8 @@ export function resolveIntent(
   return p.success ? { def, params: p.data } : null
 }
 
-/** Starter actions for the Coach tab, based on what local data can actually support. */
-export function starterIntents(env: IntentAvailability): IntentCall[] {
+/** Starter actions for the Coach tab, based on what local data can actually support. `minutes`: the time for the next workout. */
+export function starterIntents(env: IntentAvailability, minutes: number): IntentCall[] {
   const out: IntentCall[] = [
     { id: 'full-review', params: {} },
     { id: 'investigate-weakness', params: {} },
@@ -467,7 +467,7 @@ export function starterIntents(env: IntentAvailability): IntentCall[] {
       (r) => r.analysis.status === 'plateau' || r.analysis.status === 'regression',
     ) ?? []
   for (const r of stalled.slice(0, 2)) out.push({ id: 'why-plateau', params: { lift: r.lift } })
-  out.push({ id: 'allocate-minutes', params: { minutes: env.profile?.sessionMinutes ?? 50 } })
+  out.push({ id: 'allocate-minutes', params: { minutes } })
   if (env.goals.length) out.push({ id: 'goal-status', params: {} })
   if (env.dashboard.totalSessions > 0) out.push({ id: 'review-session', params: {} })
   out.push({ id: 'support-lift', params: { lift: 'bench' } })

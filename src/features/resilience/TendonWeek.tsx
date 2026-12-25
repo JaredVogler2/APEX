@@ -10,6 +10,7 @@ import { addSlot, getActiveSession, startSession } from '../../data/repositories
 import { exerciseName, getExercise } from '../../domain/catalog/catalog'
 import { supportWork } from '../../domain/planner/prescribe'
 import { tendonStatus, type TendonStatus } from '../../domain/planner/tendon'
+import { tendonDetail } from '../../domain/planner/tendonWords'
 import { checkExercise } from '../../domain/resilience/safety'
 import { LIFT_NAMES } from '../../domain/strength/goalPaths'
 import { Button } from '../../ui/Button'
@@ -47,25 +48,6 @@ export function TendonWeek({ planner }: { planner: PlannerState }) {
   const goals = planner.goals.filter((g) => g.kind === 'tendon')
   const without = rows.find((r) => !goals.some((g) => g.lift === r.lift))
   const dayOf = (key: string) => template.days.find((d) => d.key === key)?.label ?? 'your plan'
-  const ago = (n: number) => (n === 0 ? 'today' : n === 1 ? 'yesterday' : `${n} days ago`)
-  const detail = (r: TendonStatus) => {
-    switch (r.state) {
-      case 'done':
-        return `Last ${ago(r.since!)}.${r.item ? ` Next with ${dayOf(r.item.dayKey)}.` : ''}`
-      case 'next':
-        return `In your next workout, ${plan.title}.`
-      case 'planned':
-        return `With ${dayOf(r.item!.dayKey)}.`
-      case 'no-room':
-        return `Your ${Math.round(c.usualMin)}-minute workouts have no room for it.`
-      case 'paused':
-        return 'Waits until your symptoms or limits allow it.'
-      case 'declined':
-        return 'You turned it off.'
-      case 'no-exercise':
-        return 'None fits your equipment.'
-    }
-  }
 
   async function run(action: () => Promise<void>) {
     setBusy(true)
@@ -114,7 +96,7 @@ export function TendonWeek({ planner }: { planner: PlannerState }) {
                 {r.item ? (
                   <button type="button" className="reach text-left font-semibold underline-offset-2 hover:underline" onClick={() => navigate({ name: 'exercise', id: r.item!.exerciseId })}>{exerciseName(r.item.exerciseId)}</button>
                 ) : null}
-                <p className="text-[13px] text-text-2">{detail(r)}</p>
+                <p className="text-[13px] text-text-2">{tendonDetail(r, { next: plan.title, usualMin: c.usualMin, dayLabel: dayOf })}</p>
               </div>
               {r.state === 'declined' ? (
                 <Button size="sm" className="min-h-11 shrink-0" disabled={busy} aria-label={`Turn on tendon work for your ${r.lift}`} onClick={() => void resume(r)}>Turn on</Button>

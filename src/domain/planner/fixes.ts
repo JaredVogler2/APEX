@@ -4,7 +4,7 @@
  * be different at the review. Nothing changes until the athlete accepts it. Pure.
  */
 import { BODY_REGIONS, lastWeeks, recentWeeks, REGION_INFO, regionWeeklySets, VOLUME_RANGES, type BodyRegionId } from '../body/muscleBalance'
-import { getExercise, liftFamily } from '../catalog/catalog'
+import { getExercise, inSentence, liftFamily } from '../catalog/catalog'
 import { equipmentAvailable } from '../catalog/graph'
 import type { CatalogExercise } from '../catalog/types'
 import { checkExercise } from '../resilience/safety'
@@ -111,7 +111,7 @@ function tooMuch(before: PlannedWeek, after: PlannedWeek, edit: PlanEdit, fine: 
 export function costOf(before: PlannedWeek, after: PlannedWeek, edit: PlanEdit): string {
   const names = (xs: Loss[]) => {
     const days = [...new Set(xs.map((x) => x.day))]
-    return `${inWords([...new Set(xs.map((x) => x.name))])}${days.length === 1 ? ` on ${days[0]}` : ''}`
+    return `${inWords([...new Set(xs.map((x) => inSentence(x.name)))])}${days.length === 1 ? ` on ${days[0]}` : ''}`
   }
   const { gone, fewer } = losses(before, after, edit)
   const off = [...gone, ...fewer.filter((l) => l.off)]

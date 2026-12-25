@@ -528,7 +528,7 @@ function phaseLink(route: EvaluatedRoute): WeaknessPathLink {
   const text = phase.legacy
     ? `${phase.limited.length} workouts reported brace loss. The exact phase and effort still need a check.`
     : phaseSessions.length
-      ? `${phase.limited.length} limited and ${phase.controlled.length} controlled sessions${phase.measured ? ' at comparable recorded load, reps and effort' : ' on the recorded setup'}.`
+      ? `${phase.limited.length} limited and ${phase.controlled.length} controlled workouts${phase.measured ? ' at comparable recorded load, reps and effort' : ' on the recorded setup'}.`
       : 'Log whether this phase is controlled or limited at comparable load, reps and effort.'
   return {
     from: phaseLabel(terminal),

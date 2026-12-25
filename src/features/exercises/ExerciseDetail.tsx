@@ -8,7 +8,7 @@ import { useEnergyBodyMass } from '../../app/useEnergyBodyMass'
 import { deleteCustomExercise, listPrefs, restoreCustomExercise, setFavorite, setHidden } from '../../data/repositories/exercises'
 import { SETTINGS } from '../../data/settings'
 import { TISSUE_LABEL } from '../../domain/body/regions'
-import { getExercise } from '../../domain/catalog/catalog'
+import { getExercise, howTo } from '../../domain/catalog/catalog'
 import {
   equipmentAvailable,
   substitutes,
@@ -150,6 +150,11 @@ export function ExerciseDetail({ id }: { id: string }) {
       <SectionTitle>How to</SectionTitle>
       <Card className="p-3">
         <ExerciseTechnique exercise={e} />
+        {howTo(e) || e.deprecated ? null : (
+          <Button size="sm" variant="secondary" icon="pencil" className="mt-3 min-h-11" onClick={() => setEditing(true)}>
+            Add notes
+          </Button>
+        )}
       </Card>
 
       <SectionTitle>Muscles worked</SectionTitle>

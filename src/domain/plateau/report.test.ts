@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { mulberry32 } from '../ids/ids'
 import { addDays, dayNumber, weekStart } from '../time/time'
-import type { SeriesInput } from './engine'
+import { noChangeText, type PlateauStatus, type SeriesInput } from './engine'
 import { plateauReport, shareableReport, toDiagnosticContext, type ReportInput } from './report'
 
 const AS_OF = '2026-11-28'
@@ -65,7 +65,7 @@ describe('plateau diagnosis and interventions', () => {
   it('a sticking-point pattern suggests a specific variation/accessory but stays a hypothesis', () => {
     const r = plateauReport(flat(12, { heavy: true }), base({ sticking: { lockout: 4, 'off-chest': 1 }, regions: { triceps: { tone: 'yellow', weakSpot: true, weeklySets: 12 }, chest: { tone: 'green', weakSpot: false, weeklySets: 12 }, 'front-delts': { tone: 'green', weakSpot: false, weeklySets: 10 } } }))
     const tissue = r.hypotheses.find((h) => h.id === 'tissue-limitation')!
-    expect(tissue.for.some((e) => /don't prove weakness/.test(e.text))).toBe(true)
+    expect(tissue.for.some((e) => /alone doesn’t prove it/.test(e.text))).toBe(true)
     const variation = r.options.find((o) => o.kind === 'variation') ?? plateauReport(flat(12, { heavy: true }), base({ sticking: { lockout: 4 } })).options.find((o) => o.kind === 'variation')
     if (variation) expect(variation.exerciseId).toBe('close-grip-bench')
   })
@@ -84,6 +84,19 @@ describe('plateau diagnosis and interventions', () => {
     const r = plateauReport(flat(12, { rir: null }).slice(-3), base())
     expect(r.analysis.status).toBe('insufficient')
     expect(r.recommended?.kind).toBe('log-effort')
+    // With the effort logged there is nothing to ask for: it only takes more workouts.
+    const logged = plateauReport(flat(12, { rir: 2 }).slice(-3), base())
+    expect(logged.analysis.status).toBe('insufficient')
+    expect(logged.recommended).toBeNull()
+    expect(noChangeText(logged.analysis)).toBe('No change needed. APEX can judge it after a few more workouts.')
+  })
+
+  it('a lift without a suggested change says so in one place, and never beside symptoms', () => {
+    const text = (status: PlateauStatus, symptomContext = false) => noChangeText({ status, symptomContext })
+    expect(text('progressing')).toBe('No change needed. Keep going.')
+    expect(text('stable')).toMatch(/^No change needed yet\./)
+    for (const s of ['plateau', 'regression', 'deload'] as const) expect(text(s)).toBeNull()
+    for (const s of ['progressing', 'stable', 'insufficient'] as const) expect(text(s, true)).toBeNull()
   })
 
   it('stable or insufficient: no causes are guessed', () => {
@@ -172,7 +185,7 @@ describe('causes and options follow the evidence', () => {
     expect(r.analysis.status).toBe('regression')
     expect(r.hypotheses[0]).toMatchObject({ id: 'inadequate-stimulus', level: 'likely' })
     expect(text(r.hypotheses[0])).toContain('About 3 hard sets a week on this lift, down from 7.5.')
-    expect(text(r.hypotheses[0])).toContain('About 1 session a week with this lift, down from 1.8.')
+    expect(text(r.hypotheses[0])).toContain('About 1 workout a week with this lift, down from 1.8.')
     expect(r.recommended?.kind).toBe('add-backoff')
   })
 

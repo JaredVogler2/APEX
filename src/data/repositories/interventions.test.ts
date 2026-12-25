@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { fixedClock, testCtx, testDb } from '../../test/fixtures'
-import { acceptIntervention, deloadWindows, isKept, isTrial, listInterventions, planDeload, rejectIntervention, reviewIntervention, stopIntervention, undoDecision, undoIntervention, type InterventionDraft } from './interventions'
+import { acceptIntervention, deloadWindows, isKept, isTrial, listInterventions, planDeload, rejectIntervention, reviewIntervention, stopIntervention, triesLift, undoDecision, undoIntervention, type InterventionDraft } from './interventions'
 
 const D = (over: Partial<InterventionDraft> = {}): InterventionDraft => ({
   liftKey: 'bench',
@@ -105,6 +105,16 @@ describe('interventions repository', () => {
     await expect(undoDecision(ctx, decision)).rejects.toMatchObject({ code: 'state' })
     // Taken out later, what it did stays on record.
     expect((await stopIntervention(ctx, a.id)).after).toMatchObject({ status: 'completed', outcome: 'improved' })
+  })
+
+  it('two weeks for sleep and food are being tried for every lift, any other shared change is not', async () => {
+    const ctx = testCtx(testDb())
+    const shared = await acceptIntervention(ctx, D({ liftKey: 'all', kind: 'recovery-focus' }))
+    const own = await acceptIntervention(ctx, D({ liftKey: 'squat' }))
+    expect(['bench', 'squat', 'deadlift'].map((l) => triesLift(shared, l as 'bench'))).toEqual([true, true, true])
+    expect(['bench', 'squat', 'deadlift'].map((l) => triesLift(own, l as 'bench'))).toEqual([false, true, false])
+    expect(triesLift({ ...shared, kind: 'deload' }, 'bench')).toBe(false)
+    expect(triesLift({ ...shared, status: 'abandoned' }, 'bench')).toBe(false)
   })
 
   it('more time moves the review; every decision can be taken back exactly once', async () => {

@@ -160,10 +160,10 @@ export function TrainScreen() {
           <List>
             <ListRow
               icon="zap"
-              title="Quick session"
+              title="Quick workout"
               subtitle="Add exercises as you go"
               onClick={() =>
-                void start('quick', { kind: 'freeform', title: 'Quick session', slots: [] })
+                void start('quick', { kind: 'freeform', title: 'Quick workout', slots: [] })
               }
               trailing={busy === 'quick' ? <Spinner /> : undefined}
             />
@@ -199,7 +199,7 @@ export function TrainScreen() {
                   onClick={() =>
                     void start(id, {
                       kind: 'freeform',
-                      title: `${label} session`,
+                      title: `${label} workout`,
                       slots: quickLift(id),
                     })
                   }

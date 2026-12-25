@@ -5,12 +5,13 @@ import { fromKg } from '../../domain/units/mass'
 import { back, Link, navigate } from '../../app/router'
 import { declineTrial, startLighterWeek, startTrial, stopTrial } from '../../app/planActions'
 import { useAttempt } from '../../app/useAttempt'
+import { useLimiters } from '../../app/useLimiters'
 import { usePlateauOnPlan } from '../../app/usePlateau'
 import { useTodayPlan } from '../../app/useToday'
 import { useActiveTrainingFocus } from '../../app/useTrainingFocus'
-import { isKept, isTrial, type InterventionDraft } from '../../data/repositories/interventions'
+import { isKept, triesLift, type InterventionDraft } from '../../data/repositories/interventions'
 import type { Intervention } from '../../data/records'
-import { oddsText, STATUS_LABEL, type PlateauStatus } from '../../domain/plateau/engine'
+import { noChangeText, oddsText, STATUS_LABEL, type PlateauStatus } from '../../domain/plateau/engine'
 import type { Hypothesis } from '../../domain/plateau/diagnose'
 import type { InterventionOption } from '../../domain/plateau/interventions'
 import { needsTimeText, optionDetail } from '../../domain/plateau/onPlan'
@@ -19,10 +20,11 @@ import { addDays, formatLocalDate, type LocalDate } from '../../domain/time/time
 import { Button } from '../../ui/Button'
 import { cx } from '../../ui/cx'
 import { Icon } from '../../ui/Icon'
-import { Badge, Banner, Card, Skeleton } from '../../ui/primitives'
+import { Badge, Banner, Card, SectionTitle, Skeleton } from '../../ui/primitives'
 import { BackButton } from '../settings/SettingsPage'
 import { DecisionCard } from '../train/DecisionCard'
 import { ReviewCard } from '../train/ReviewCard'
+import { LimiterAdvice } from './HoldingBack'
 
 const NAME = { bench: 'Bench press', squat: 'Squat', deadlift: 'Deadlift' } as const
 const TONE: Record<PlateauStatus, 'good' | 'info' | 'warn' | 'bad' | 'neutral'> = {
@@ -41,10 +43,13 @@ export function PlateauScreen() {
   const planner = useTodayPlan().state
   const state = usePlateauOnPlan(planner)
   const reviews = useChangeReviews(planner)
+  // Lifts that stopped together get one change for all of them before each gets its own.
+  const answer = useLimiters(planner)
+  const shared = answer?.items.find((x) => x.kind === 'all-lifts') ?? null
   const focus = useActiveTrainingFocus()
   const { ctx } = useDb()
   const attempt = useAttempt()
-  if (!state || !reviews) return <div className="mx-auto max-w-3xl space-y-3 px-4 pt-10"><Skeleton className="h-40" /><Skeleton className="h-40" /></div>
+  if (!state || !reviews || !answer) return <div className="mx-auto max-w-3xl space-y-3 px-4 pt-10"><Skeleton className="h-40" /><Skeleton className="h-40" /></div>
   const active = state.interventions.filter((i) => i.status === 'active')
   const deload = active.find((i) => i.kind === 'deload' && !(i.reviewOn && i.reviewOn <= state.asOf))
   const changesFor = (key: Intervention['liftKey']) =>
@@ -56,7 +61,7 @@ export function PlateauScreen() {
       <header className="safe-top">
         <BackButton label="Progress" onClick={() => back({ name: 'progress' })} />
         <h1 className="text-[28px] font-bold leading-tight">Plateau check</h1>
-        <p className="text-[14px] text-text-2">What your comparable sessions show first, possible causes second. Nothing changes unless you accept it.</p>
+        <p className="text-[14px] text-text-2">What your workouts show first, possible causes second. Nothing changes unless you accept it.</p>
       </header>
       {focus?.lifts?.length ? (
         <Card className="mt-4 space-y-1">
@@ -90,20 +95,27 @@ export function PlateauScreen() {
         </span>
         <Icon name="chevronRight" size={18} className="shrink-0 text-text-3" />
       </Link>
+      {shared && planner ? (
+        <section aria-labelledby="plateau-shared" data-testid="plateau-shared">
+          <SectionTitle id="plateau-shared">Start with what they share</SectionTitle>
+          <LimiterAdvice item={shared} planner={planner} here="plateau" />
+        </section>
+      ) : null}
       <div className="mt-4 space-y-4">
         {changesFor('all')}
         {state.reports.map((r) => (
-          <LiftReport key={r.lift} report={r} changes={changesFor(r.lift)} trying={active.some((i) => i.liftKey === r.lift && isTrial(i))} asOf={state.asOf} usualMin={planner?.planContext().usualMin ?? 0} />
+          <LiftReport key={r.lift} report={r} changes={changesFor(r.lift)} trying={active.some((i) => triesLift(i, r.lift))} later={!!shared?.lifts.includes(r.lift)} asOf={state.asOf} usualMin={planner?.planContext().usualMin ?? 0} />
         ))}
       </div>
       <p className="mt-6 text-[12px] text-text-3">
-        Deterministic and offline: the same logs always give the same result. Causes are hypotheses with evidence for and against — never a diagnosis. Sticking points alone don't prove a muscle is weak.
+        Worked out on this device: the same log always gives the same result. Causes are possible reasons with evidence for and against, never a diagnosis. Where a rep slows down doesn’t prove on its own that a muscle is weak.
       </p>
     </div>
   )
 }
 
-function LiftReport({ report: r, changes, trying, asOf, usualMin }: { report: PlateauReport; changes: ReactNode[]; trying: boolean; asOf: LocalDate; usualMin: number }) {
+/** `later`: a change shared with other lifts comes first, so this lift's own options wait behind a tap. */
+function LiftReport({ report: r, changes, trying, later, asOf, usualMin }: { report: PlateauReport; changes: ReactNode[]; trying: boolean; later: boolean; asOf: LocalDate; usualMin: number }) {
   const { ctx } = useDb()
   const unit = useProfile()?.unitSystem ?? 'lb'
   const formatKg = (kg: number) => `${Math.round(fromKg(kg, unit))}`
@@ -120,6 +132,7 @@ function LiftReport({ report: r, changes, trying, asOf, usualMin }: { report: Pl
     test: o.test,
     analysisStatus: a.status,
   })
+  const others = r.recommended ? r.options.slice(later ? 0 : 1) : []
   const yes = (o: InterventionOption) => ({
     label: 'Try it',
     done: `Started. APEX checks it again on ${formatLocalDate(addDays(asOf, o.reviewDays))}.`,
@@ -134,11 +147,11 @@ function LiftReport({ report: r, changes, trying, asOf, usualMin }: { report: Pl
       </div>
       <p className="text-[15px] font-semibold" data-testid={`plateau-headline-${r.lift}`}>{a.headline}</p>
       <p className="text-[12px] text-text-3">
-        {oddsText(a) ? `${oddsText(a)}. ` : ''}Based on {a.metrics.exposures} comparable workout{a.metrics.exposures === 1 ? '' : 's'}{a.metrics.spanDays ? ` over ${Math.round(a.metrics.spanDays / 7)} weeks` : ''}.
+        {oddsText(a) ? `${oddsText(a)}. ` : ''}Judged by {a.metrics.exposures} comparable workout{a.metrics.exposures === 1 ? '' : 's'}{a.metrics.spanDays ? ` over ${Math.round(a.metrics.spanDays / 7)} weeks` : ''}.
       </p>
       {r.safety !== 'ok' || a.symptomContext ? (
         <Banner tone="warn" title="Symptoms or restrictions apply to this lift">
-          No load increases are suggested. <button type="button" className="font-semibold text-accent-ink underline" onClick={() => navigate({ name: 'resilience' })}>See Resilience</button>
+          No more weight is suggested for now. <button type="button" className="font-semibold text-accent-ink underline" onClick={() => navigate({ name: 'resilience' })}>See Resilience</button>
         </Banner>
       ) : null}
 
@@ -151,10 +164,10 @@ function LiftReport({ report: r, changes, trying, asOf, usualMin }: { report: Pl
           </ul>
           {a.evidence.points.length ? (
             <div className="mt-2">
-              <p className="text-[12px] font-semibold text-text-2">Sessions used (estimated max)</p>
+              <p className="text-[12px] font-semibold text-text-2">Workouts used (estimated max)</p>
               <div className="mt-1 flex flex-wrap gap-1.5">
                 {a.evidence.points.slice(-8).map((p) => (
-                  <button key={p.sessionId} type="button" onClick={() => navigate({ name: 'session-review', id: p.sessionId })} className={cx('num min-h-11 rounded-full border px-3 text-[12px] font-semibold hover:bg-surface', a.outlier?.sessionId === p.sessionId ? 'border-warn text-warn' : 'border-line text-text-2')} aria-label={`Open session from ${formatLocalDate(p.localDate)}`}>
+                  <button key={p.sessionId} type="button" onClick={() => navigate({ name: 'session-review', id: p.sessionId })} className={cx('num min-h-11 rounded-full border px-3 text-[12px] font-semibold hover:bg-surface', a.outlier?.sessionId === p.sessionId ? 'border-warn text-warn' : 'border-line text-text-2')} aria-label={`Open workout from ${formatLocalDate(p.localDate)}`}>
                     {formatLocalDate(p.localDate)} · {formatKg(p.estimate)}
                   </button>
                 ))}
@@ -185,36 +198,31 @@ function LiftReport({ report: r, changes, trying, asOf, usualMin }: { report: Pl
       ) : null}
 
       {changes}
-      {trying ? null : r.recommended ? (
-        <>
-          <DecisionCard
-            testId={`plateau-recommended-${r.lift}`}
-            exerciseId={r.recommended.exerciseId}
-            title={r.recommended.title}
-            detail={optionDetail(r.recommended)}
-            yes={yes(r.recommended)}
-            no={{ label: 'Not now', done: 'Okay. APEX looks for something else.', run: () => declineTrial(ctx(), choice(r.recommended!)) }}
-          >
-            <OptionFacts option={r.recommended} asOf={asOf} />
-          </DecisionCard>
-          {r.options.length > 1 ? (
-            <details className="group">
-              <summary className="flex min-h-11 cursor-pointer items-center justify-between text-[14px] font-semibold text-text-2">Other options<Icon name="chevronDown" size={16} className="text-text-3 transition-transform group-open:rotate-180" /></summary>
-              <div className="mt-1 space-y-2">
-                {r.options.slice(1).map((o) => (
-                  <DecisionCard key={o.kind} exerciseId={o.exerciseId} title={o.title} detail={optionDetail(o)} yes={yes(o)}>
-                    <OptionFacts option={o} asOf={asOf} />
-                  </DecisionCard>
-                ))}
-              </div>
-            </details>
-          ) : null}
-        </>
-      ) : r.needsTime ? null : a.status === 'progressing' ? (
-        <p className="text-[14px] text-text-2">Keep going — no change needed.</p>
-      ) : a.status === 'stable' ? (
-        <p className="text-[14px] text-text-2">No change needed yet. A few more workouts will show which it is.</p>
-      ) : null}
+      {trying || later || !r.recommended ? null : (
+        <DecisionCard
+          testId={`plateau-recommended-${r.lift}`}
+          exerciseId={r.recommended.exerciseId}
+          title={r.recommended.title}
+          detail={optionDetail(r.recommended)}
+          yes={yes(r.recommended)}
+          no={{ label: 'Not now', done: 'Okay. APEX looks for something else.', run: () => declineTrial(ctx(), choice(r.recommended!)) }}
+        >
+          <OptionFacts option={r.recommended} asOf={asOf} />
+        </DecisionCard>
+      )}
+      {trying || !others.length ? null : (
+        <details className="group">
+          <summary className="flex min-h-11 cursor-pointer items-center justify-between text-[14px] font-semibold text-text-2">{later ? 'Changes for this lift alone' : 'Other options'}<Icon name="chevronDown" size={16} className="text-text-3 transition-transform group-open:rotate-180" /></summary>
+          <div className="mt-1 space-y-2">
+            {others.map((o) => (
+              <DecisionCard key={o.kind} exerciseId={o.exerciseId} title={o.title} detail={optionDetail(o)} yes={yes(o)}>
+                <OptionFacts option={o} asOf={asOf} />
+              </DecisionCard>
+            ))}
+          </div>
+        </details>
+      )}
+      {!trying && !later && !r.recommended && !r.needsTime && noChangeText(a) ? <p className="text-[14px] text-text-2">{noChangeText(a)}</p> : null}
       {r.needsTime && !trying ? (
         <p className="text-[14px] text-text-2" data-testid={`plateau-needs-time-${r.lift}`}>
           {needsTimeText(r.needsTime, usualMin)} <Link to={{ name: 'plan' }} className="font-semibold text-accent-ink underline">Open your plan</Link>

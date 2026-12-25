@@ -1,5 +1,5 @@
-import type { PlannedSetLike } from '../../domain/session/state'
-import { fromKg, type MassUnit } from '../../domain/units/mass'
+import { fromKg, type MassUnit } from '../units/mass'
+import type { PlannedSetLike } from './state'
 
 const loadText = (kg: number | null, unit: MassUnit) => (kg === null ? null : `${Math.round(fromKg(kg, unit) * 10) / 10}`)
 
@@ -28,11 +28,14 @@ export function summarize(p: readonly PlannedSetLike[], unit: MassUnit): string[
   return lines
 }
 
-/** The work sets in one line: "1 × 3 @ 190 lb, 3 × 5 @ 170 lb", "3 × 8–12 each side @ 45 lb", "2 × 35 s". */
-export function shortSets(p: readonly PlannedSetLike[], unit: MassUnit): string {
+/**
+ * The work sets in one line: "1 × 3 @ 190 lb, 3 × 5 @ 170 lb", "3 × 8–12 each side @ 45 lb", "2 × 35 s".
+ * With effort: "3 × 5 @ 170 lb (RIR 3)".
+ */
+export function shortSets(p: readonly PlannedSetLike[], unit: MassUnit, { effort = false } = {}): string {
   const groups = new Map<string, { s: PlannedSetLike; both: number; left: number; right: number }>()
   for (const s of p.filter((x) => x.setType !== 'warmup')) {
-    const key = `${amount(s)}|${s.targetLoadKg}`
+    const key = `${amount(s)}|${s.targetLoadKg}|${effort ? s.targetRir : ''}`
     const g = groups.get(key) ?? { s, both: 0, left: 0, right: 0 }
     g[s.side]++
     groups.set(key, g)
@@ -41,7 +44,7 @@ export function shortSets(p: readonly PlannedSetLike[], unit: MassUnit): string 
     .map(({ s, both, left, right }) => {
       const sides = left === right ? (left ? [`${left} × ${amount(s)} each side`] : []) : [left ? `${left} × ${amount(s)} left` : '', right ? `${right} × ${amount(s)} right` : ''].filter(Boolean)
       const l = loadText(s.targetLoadKg, unit)
-      return `${[both ? `${both} × ${amount(s)}` : '', ...sides].filter(Boolean).join(' and ')}${l ? ` @ ${l} ${unit}` : ''}`
+      return `${[both ? `${both} × ${amount(s)}` : '', ...sides].filter(Boolean).join(' and ')}${l ? ` @ ${l} ${unit}` : ''}${effort && s.targetRir !== null ? ` (RIR ${s.targetRir})` : ''}`
     })
     .join(', ')
 }

@@ -116,7 +116,7 @@ export function NewExperimentSheet({
         ? `Adding ${accessoryName} helps my ${name}.`
         : template.hypothesis(name),
       change: isAccessory
-        ? `Your plan adds ${accessoryName} to sessions with the ${name}, at moderate effort.`
+        ? `Your plan adds ${accessoryName} to workouts with the ${name}, at moderate effort.`
         : template.change(name),
       safety: template.safety,
       evidenceIds: [],
@@ -247,7 +247,7 @@ export function NewExperimentSheet({
         ) : null}
         {baseline < 3 ? (
           <Banner tone="info">
-            Fewer than 3 comparable {name} sessions in the last 6 weeks — you can start, but a
+            Fewer than 3 comparable {name} workouts in the last 6 weeks — you can start, but a
             result needs more baseline.
           </Banner>
         ) : null}

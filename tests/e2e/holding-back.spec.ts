@@ -70,7 +70,7 @@ test.describe('what’s holding you back', () => {
     await seedWorkouts(page, stalledBench())
     await page.goto('/train/plan')
     await page.getByRole('button', { name: 'Change plan', exact: true }).click()
-    await page.getByLabel('Minutes per session', { exact: true }).fill('30')
+    await page.getByLabel('Minutes per workout', { exact: true }).fill('30')
     await page.getByRole('button', { name: 'Save minutes' }).click()
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await page.goto('/progress')

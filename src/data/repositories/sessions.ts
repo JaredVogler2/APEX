@@ -178,7 +178,7 @@ export async function startSession(ctx: RepoCtx, input: StartSessionInput): Prom
       entity: 'session',
       entityId: session.id,
       action: 'create',
-      summary: `Started ${input.kind} session "${session.title}" with ${slots.length} exercises`,
+      summary: `Started ${input.kind} workout "${session.title}" with ${slots.length} exercises`,
     })
     return session
   })
@@ -190,9 +190,9 @@ async function mustSession(
   opts: { inProgress?: boolean } = {},
 ): Promise<SessionRecord> {
   const s = await db.sessions.get(id)
-  if (!s || s.deletedAt !== null) throw new RepoError('not-found', 'Session not found.')
+  if (!s || s.deletedAt !== null) throw new RepoError('not-found', 'Workout not found.')
   if (opts.inProgress && s.status !== 'in-progress')
-    throw new RepoError('state', 'This session has already ended.')
+    throw new RepoError('state', 'This workout has already ended.')
   return s
 }
 
@@ -239,7 +239,7 @@ export async function addSlot(
       entity: 'slot',
       entityId: slot.id,
       action: 'create',
-      summary: `Added ${draft.exerciseId} mid-session`,
+      summary: `Added ${draft.exerciseId} mid-workout`,
     })
     return slot
   })
@@ -258,7 +258,7 @@ export async function reorderSlots(
     )
     const ids = new Set(slots.map((s) => s.id))
     if (orderedIds.length !== slots.length || orderedIds.some((id) => !ids.has(id)))
-      throw new RepoError('validation', 'Order does not match this session.')
+      throw new RepoError('validation', 'Order does not match this workout.')
     for (const [i, id] of orderedIds.entries()) {
       const sl = slots.find((x) => x.id === id)!
       if (sl.order !== i)
@@ -283,7 +283,7 @@ export async function setActiveSlot(
     const s = await mustSession(db, sessionId, { inProgress: true })
     const slot = await db.slots.get(slotId)
     if (!slot || slot.sessionId !== sessionId)
-      throw new RepoError('reference', 'Exercise is not part of this session.')
+      throw new RepoError('reference', 'Exercise is not part of this workout.')
     if (slot.status === 'skipped') {
       // Left out for time and picked by hand: it is what the athlete wants, all of it.
       const { fullPrescription, ...rest } = slot
@@ -313,7 +313,7 @@ export async function skipSlot(ctx: RepoCtx, slotId: string, reason: SkipReason)
   const { db } = ctx
   await tx(ctx, [db.sessions, db.slots], async () => {
     const slot = await db.slots.get(slotId)
-    if (!slot) throw new RepoError('not-found', 'Exercise not found in session.')
+    if (!slot) throw new RepoError('not-found', 'Exercise not found in this workout.')
     const s = await mustSession(db, slot.sessionId, { inProgress: true })
     await db.slots.put({
       ...leftOutByHand(slot),
@@ -359,7 +359,7 @@ export async function substituteSlot(
   if (!ex) throw new RepoError('reference', 'Substitute exercise not found.')
   return tx(ctx, [db.sessions, db.slots, db.sets], async () => {
     const orig = await db.slots.get(slotId)
-    if (!orig) throw new RepoError('not-found', 'Exercise not found in session.')
+    if (!orig) throw new RepoError('not-found', 'Exercise not found in this workout.')
     const s = await mustSession(db, orig.sessionId, { inProgress: true })
     const slots = (await db.slots.where('sessionId').equals(s.id).toArray())
       .filter((x) => x.deletedAt === null)
@@ -465,7 +465,7 @@ export async function logSet(
     if (input.slotId) {
       slot = await db.slots.get(input.slotId)
       if (!slot || slot.sessionId !== s.id || slot.deletedAt !== null)
-        throw new RepoError('reference', 'Exercise is not part of this session.')
+        throw new RepoError('reference', 'Exercise is not part of this workout.')
       if (slot.exerciseId !== input.exerciseId)
         throw new RepoError('reference', 'Set does not match the planned exercise.')
     }
@@ -1017,7 +1017,7 @@ export async function deleteSession(
       entity: 'session',
       entityId: sessionId,
       action: 'delete',
-      summary: `Deleted session with ${sets.length} sets`,
+      summary: `Deleted workout with ${sets.length} sets`,
     })
     return stamp
   })
@@ -1041,7 +1041,7 @@ export async function restoreSession(ctx: RepoCtx, sessionId: string): Promise<v
       entity: 'session',
       entityId: sessionId,
       action: 'restore',
-      summary: 'Restored session',
+      summary: 'Restored workout',
     })
   })
 }
@@ -1088,7 +1088,7 @@ export async function updateSlotPrescription(
   return tx(ctx, [db.slots, db.sets], async () => {
     const slot = await db.slots.get(slotId)
     if (!slot || slot.deletedAt !== null)
-      throw new RepoError('not-found', 'Exercise not found in session.')
+      throw new RepoError('not-found', 'Exercise not found in this workout.')
     const logged = (await db.sets.where('slotId').equals(slotId).toArray()).filter(
       (x) => x.deletedAt === null,
     ).length
@@ -1135,7 +1135,7 @@ export async function setSlotEquipment(
   const { db } = ctx
   await tx(ctx, [db.slots, db.equipment], async () => {
     const slot = await db.slots.get(slotId)
-    if (!slot) throw new RepoError('not-found', 'Exercise not found in session.')
+    if (!slot) throw new RepoError('not-found', 'Exercise not found in this workout.')
     if (equipmentId && !(await db.equipment.get(equipmentId)))
       throw new RepoError('reference', 'Equipment not found.')
     await db.slots.put({ ...slot, equipmentId, rev: slot.rev + 1, updatedAt: ctx.clock.now() })

@@ -9,12 +9,16 @@ import { z } from 'zod'
 import { CATEGORY_INFO, type DataCategory } from '../ai/consent'
 import type { ToolSpec } from '../ai/types'
 import { REGION_LABEL, TISSUE_LABEL } from '../domain/body/regions'
+import { isHard } from '../domain/load/metrics'
+import { tendonStatus } from '../domain/planner/tendon'
+import { tendonDetail } from '../domain/planner/tendonWords'
 import { analysisFor } from '../app/labAnalysis'
 import { clipReason } from '../app/startPlan'
-import { isKept, isTrial } from '../data/repositories/interventions'
+import type { SetLog } from '../data/records'
+import { isKept, triesLift } from '../data/repositories/interventions'
 import { activeProgram } from '../data/repositories/programs'
 import { muscleBalance, REGION_INFO } from '../domain/body/muscleBalance'
-import { exerciseName } from '../domain/catalog/catalog'
+import { exerciseName, howTo } from '../domain/catalog/catalog'
 import { supportersOf, TYPICAL_GYM } from '../domain/catalog/graph'
 import { forecastBasis, goalFacts, goalNumbers, goalOutlook, needsWork, stateBadge } from '../domain/goals/words'
 import { energyBodyMassOn, estimatePlanEnergy, formatEnergyRange } from '../domain/energy/workout'
@@ -25,10 +29,11 @@ import { SOURCE_LABEL } from '../domain/planner/changes'
 import { swapOptions } from '../domain/planner/swapOptions'
 import { TEMPLATES, templateById } from '../domain/planner/templates'
 import { inputFor } from '../domain/planner/week'
-import { STATUS_LABEL } from '../domain/plateau/engine'
+import { withoutWeight } from '../domain/insights/limiters'
+import { oddsText, STATUS_LABEL } from '../domain/plateau/engine'
 import { areaStatusLabel, summarizeAreas } from '../domain/resilience/groups'
 import { estimate1rm } from '../domain/strength/e1rm'
-import { dayNumber, formatLocalDate, type LocalDate } from '../domain/time/time'
+import { addDays, dayNumber, formatLocalDate, weekStart, type LocalDate } from '../domain/time/time'
 import { formatMass } from '../domain/units/mass'
 import { optionDetail } from '../domain/plateau/onPlan'
 import { shareableReport } from '../domain/plateau/report'
@@ -99,25 +104,16 @@ const kg = (env: CoachEnv, v: number | null | undefined, decimals = 0) =>
 const day = (d: LocalDate) => formatLocalDate(d)
 const exName = (env: CoachEnv, id: string) => env.exercises.find((e) => e.id === id)?.name ?? id
 
-function setLabel(
-  env: CoachEnv,
-  s: {
-    exerciseId: string
-    loadKg: number | null
-    entered: { value: number; unit: 'kg' | 'lb' } | null
-    reps: number | null
-    durationSec: number | null
-    rir: number | null
-    localDate: LocalDate
-  },
-): string {
+type LoggedWork = Pick<SetLog, 'exerciseId' | 'loadKg' | 'entered' | 'reps' | 'durationSec' | 'rir' | 'localDate'>
+
+/** What was done in a set: "205 lb × 5 reps". */
+function workText(env: CoachEnv, s: LoggedWork): string {
   const load = s.loadKg !== null ? formatMass(s.loadKg, env.unit, { entered: s.entered }) : null
-  const work =
-    s.durationSec !== null && s.reps === null
-      ? `${Math.round(s.durationSec)}s`
-      : `${s.reps ?? '?'} reps`
-  return `${exName(env, s.exerciseId)} ${load ? `${load} × ` : ''}${work}${s.rir !== null ? ` @ RIR ${s.rir}` : ''} · ${day(s.localDate)}`
+  const work = s.durationSec !== null && s.reps === null ? `${Math.round(s.durationSec)} s` : `${s.reps ?? '?'} ${s.reps === 1 ? 'rep' : 'reps'}`
+  return `${load ? `${load} × ` : ''}${work}`
 }
+
+const setLabel = (env: CoachEnv, s: LoggedWork) => `${exName(env, s.exerciseId)} ${workText(env, s)}${s.rir !== null ? ` @ RIR ${s.rir}` : ''} · ${day(s.localDate)}`
 
 const liftInput = z.enum(LIFTS)
 
@@ -202,7 +198,7 @@ export const TOOLS = {
   get_lift_history: def({
     name: 'get_lift_history',
     description:
-      'Session-by-session history of one competition lift (estimated max, top load, work sets, average RIR) for the athlete’s current lift standard. Use for trend questions.',
+      'Workout-by-workout history of one competition lift (estimated max, top load, work sets, average RIR) for the athlete’s current lift standard. Use for trend questions.',
     category: 'training',
     input: z.object({
       lift: liftInput,
@@ -227,7 +223,7 @@ export const TOOLS = {
           {
             id: `session:${p.sessionId}`,
             kind: 'session',
-            label: `${LIFT_NAME[lift]} session · ${day(p.localDate)}`,
+            label: `${LIFT_NAME[lift]} workout · ${day(p.localDate)}`,
             date: p.localDate,
             link: { route: 'session-review', id: p.sessionId },
           },
@@ -262,7 +258,7 @@ export const TOOLS = {
           totalComparableSessions: l?.points.length ?? 0,
           note: rows.length
             ? 'Estimated maxes are estimates from logged sets, not lifts performed.'
-            : 'No comparable sessions in this window.',
+            : 'No comparable workouts in this window.',
         },
         evidence,
       }
@@ -295,12 +291,16 @@ export const TOOLS = {
       ]
       const byEx = new Map<string, typeof sets>()
       for (const x of sets) byEx.set(x.exerciseId, [...(byEx.get(x.exerciseId) ?? []), x])
-      const hard = (x: (typeof sets)[number]) =>
-        x.setType !== 'warmup' &&
-        x.completed &&
-        ((x.rir !== null && x.rir <= 3) || (x.rir === null && x.rpe !== null && x.rpe >= 7))
+      const work = (xs: typeof sets) => xs.filter((x) => x.setType !== 'warmup' && x.completed)
+      // One side is half a set, as everywhere else.
+      const count = (xs: typeof sets) => xs.reduce((t, x) => t + (x.side === 'both' ? 1 : 0.5), 0)
+      const hard = (xs: typeof sets) => count(work(xs).filter((x) => isHard(x)))
+      const rated = (xs: typeof sets) => count(work(xs).filter((x) => isHard(x) !== null))
+      const top = (xs: typeof sets) => work(xs).reduce<(typeof sets)[number] | null>((m, x) => (!m || (x.loadKg ?? 0) > (m.loadKg ?? 0) || ((x.loadKg ?? 0) === (m.loadKg ?? 0) && (x.reps ?? 0) > (m.reps ?? 0)) ? x : m), null)
       const exercises = [...byEx.entries()].map(([exerciseId, xs]) => ({
         exercise: exName(env, exerciseId),
+        workSets: count(work(xs)),
+        topSet: top(xs) && workText(env, top(xs)!),
         sets: xs.slice(0, 12).map((x) => {
           if (evidence.length < 40)
             evidence.push({
@@ -320,12 +320,13 @@ export const TOOLS = {
             completed: x.completed,
           }
         }),
-        hardSets: xs.filter(hard).length,
+        hardSets: hard(xs),
+        setsWithEffort: rated(xs),
       }))
       const end = s.endedAt ?? env.now
       const paused = s.pauses.reduce((t, p) => t + ((p.end ?? end) - p.start), 0)
       return {
-        title: 'Session summary',
+        title: 'Workout summary',
         data: {
           ref: `session:${s.id}`,
           date: s.localDate,
@@ -333,10 +334,12 @@ export const TOOLS = {
           status: s.status,
           durationMinutes: Math.round((end - s.startedAt - paused) / 60000),
           timeBudgetMinutes: s.timeBudgetMin,
+          lighterWeek: (env.plateau?.lighterWeeks ?? []).some((w) => w.from <= s.localDate && s.localDate <= w.to),
           // Why a workout ended can be how the athlete felt.
           ...(env.consent.recovery ? { endReason: s.endReason } : {}),
-          workSets: sets.filter((x) => x.setType !== 'warmup' && x.completed).length,
-          hardSets: sets.filter(hard).length,
+          workSets: count(work(sets)),
+          hardSets: hard(sets),
+          setsWithEffort: rated(sets),
           exercises,
           ...(env.consent.notes && s.notes ? { notes: s.notes } : {}),
         },
@@ -362,7 +365,7 @@ export const TOOLS = {
           evidence.push({
             id,
             kind: 'estimate',
-            label: `${LIFT_NAME[l.lift]} trend: ${t.status === 'ok' && t.slopePerWeek !== null ? `${t.slopePerWeek >= 0 ? '+' : ''}${kg(env, t.slopePerWeek, 1)}/week` : 'not enough data'} (${l.points.length} sessions)`,
+            label: `${LIFT_NAME[l.lift]} trend: ${t.status === 'ok' && t.slopePerWeek !== null ? `${t.slopePerWeek >= 0 ? '+' : ''}${kg(env, t.slopePerWeek, 1)}/week` : 'not enough data'} (${l.points.length} workouts)`,
             link: { route: 'lift', id: l.lift },
           })
           return {
@@ -513,6 +516,8 @@ export const TOOLS = {
     input: z.object({ lift: liftInput.optional() }),
     run({ lift }, env) {
       const reports = (env.plateau?.reports ?? []).filter((r) => !lift || r.lift === lift).map((r) => shareableReport(r, env.consent))
+      const all = env.plateau?.interventions ?? []
+      const trials = env.consent.profile ? all : withoutWeight(all)
       const evidence: EvidenceRecord[] = []
       const rows = reports.map((r) => {
         const a = r.analysis
@@ -520,7 +525,7 @@ export const TOOLS = {
         evidence.push({
           id,
           kind: 'plateau',
-          label: `${LIFT_NAME[r.lift]}: ${STATUS_LABEL[a.status]} (${a.confidence} confidence)`,
+          label: `${LIFT_NAME[r.lift]}: ${STATUS_LABEL[a.status]}`,
           link: { route: 'plateau' },
         })
         for (const p of a.evidence.points.slice(-8))
@@ -537,11 +542,13 @@ export const TOOLS = {
           status: a.status,
           headline: a.headline,
           confidence: a.confidence,
+          howLikely: oddsText(a),
           reasons: a.reasons,
           metrics: {
             sessions: a.metrics.exposures,
             spanDays: a.metrics.spanDays,
-            slopePerWeek: kg(env, a.metrics.slopePerWeek, 1),
+            // The trend that every screen shows, so an answer never names another one.
+            slopePerWeek: kg(env, env.dashboard.lifts.find((l) => l.lift === r.lift)?.trend.slopePerWeek ?? null, 1),
             changePct: a.metrics.changePct,
             oddsItGainedInTheLastFourWeeks: a.metrics.odds && Math.round(a.metrics.odds.gaining * 100) / 100,
             weeksWithoutClearGain: a.status === 'plateau' ? a.metrics.flatWeeks : null,
@@ -571,10 +578,10 @@ export const TOOLS = {
           recommended: r.recommended?.kind ?? null,
           betterWithMoreTime: r.needsTime ? { title: r.needsTime.title, fitsFromMinutes: r.needsTime.minutes } : null,
           safety: r.safety,
-          runningChange: (env.plateau?.interventions ?? [])
-            .filter((i) => i.liftKey === r.lift && isTrial(i))
+          runningChange: trials
+            .filter((i) => triesLift(i, r.lift))
             .map((i) => ({ title: i.title, reviewOn: i.reviewOn })),
-          triedBefore: (env.plateau?.interventions ?? [])
+          triedBefore: trials
             .filter((i) => i.liftKey === r.lift && i.outcome !== null)
             .slice(-4)
             .map((i) => ({ title: i.title, startedOn: i.startedOn, outcome: i.outcome, stillInPlan: isKept(i) })),
@@ -630,7 +637,7 @@ export const TOOLS = {
         evidence.push({
           id,
           kind: 'week',
-          label: `Week of ${day(w.start)}: ${w.sessions} sessions, ${w.hardSets} hard sets`,
+          label: `Week of ${day(w.start)}: ${w.sessions} workouts, ${w.hardSets} hard sets`,
           date: w.start,
         })
         return {
@@ -684,17 +691,31 @@ export const TOOLS = {
           last7DaysUnits: Math.round(a.unitsLast7 * 10) / 10,
           baselineWeeklyUnits:
             a.baselineUnits === null ? null : Math.round(a.baselineUnits * 10) / 10,
+          percentOfUsualWeek: a.baselineUnits ? Math.round((a.unitsLast7 / a.baselineUnits) * 20) * 5 : null,
           targetedLast7: Math.round(a.targetedLast7 * 10) / 10,
           lastExercise: a.lastExerciseId ? exName(env, a.lastExerciseId) : null,
           daysSince: a.daysSince,
-          differsFromUsual: a.status.kind === 'symptom' || !['in-range', 'quiet', 'no-data'].includes(a.status.status),
+          // "Building" is targeted work doing its job, so it is no reason to look closer.
+          differsFromUsual: a.status.kind === 'symptom' || ['spike', 'below', 'gap'].includes(a.status.status),
           noWorkForTwoWeeks: a.idle.map((t) => TISSUE_LABEL[t]),
         }
       })
+      const { planner } = env
+      const week = env.consent.recovery && planner?.input.tendon && !planner.plan.blocked ? planner.planContext() : null
       return {
         title: 'Tendon exposure',
         data: {
           areas,
+          ...(week && planner
+            ? {
+                weeklyTendonWork: tendonStatus(planner.input.tendon!, planner.plan, week.week.days).map((r) => ({
+                  lift: r.lift,
+                  state: r.state,
+                  exercise: r.item ? exName(env, r.item.exerciseId) : null,
+                  detail: tendonDetail(r, { next: planner.plan.title, usualMin: week.usualMin, dayLabel: (key) => planner.template.days.find((d) => d.key === key)?.label ?? 'your plan' }),
+                })),
+              }
+            : {}),
           note: 'Exposure is a qualitative proxy from exercise tags, not tendon force or strain.',
         },
         evidence,
@@ -1021,7 +1042,7 @@ export const TOOLS = {
 
   get_workout_energy: def({
     name: 'get_workout_energy',
-    description: 'Reads the rounded active calorie estimate for the on-device workout plan. Uses a recent body weight and the exact planned session.',
+    description: 'Reads the rounded active calorie estimate for the on-device workout plan. Uses a recent body weight and the exact planned workout.',
     category: 'profile',
     input: z.object({ minutes: z.number().int().min(15).max(180).optional() }),
     run({ minutes }, env) {
@@ -1040,7 +1061,7 @@ export const TOOLS = {
           available: true,
           activeKcal: formatEnergyRange(energy.range),
           plannedMinutes: Math.round(plan.estimate.total / 60),
-          method: 'Approximate range above resting energy from the planned session.',
+          method: 'Approximate range above resting energy from the planned workout.',
         },
         evidence: [{ id: ref, kind: 'estimate', label: `${formatEnergyRange(energy.range)} active kcal`, link: { route: 'plan' } }],
       }
@@ -1095,45 +1116,54 @@ export const TOOLS = {
   compare_blocks: def({
     name: 'compare_blocks',
     description:
-      'Compares the most recent N weeks with the N weeks before: sessions, hard sets, average RIR and best estimated max per lift.',
+      'Compares the last N full weeks (Monday to Sunday, without the running week) with the N weeks before: workouts, hard sets, average reps in reserve and best estimated max per lift.',
     category: 'training',
     input: z.object({ weeks: z.number().int().min(2).max(12).optional() }),
     run({ weeks = 4 }, env) {
-      const end = dayNumber(env.asOf)
-      const inRange = (d: LocalDate, from: number, to: number) =>
-        dayNumber(d) > end - to * 7 && dayNumber(d) <= end - from * 7
-      const period = (from: number, to: number) => {
-        const ws = env.dashboard.weeks.filter((w) => inRange(w.start, from, to))
-        const lifts = Object.fromEntries(
-          env.dashboard.lifts.map((l) => {
-            const pts = l.points.filter((p) => inRange(p.localDate, from, to) && p.estimate !== null)
-            const best = pts.reduce<number | null>(
-              (m, p) => (m === null || p.estimate! > m ? p.estimate : m),
-              null,
-            )
-            return [l.lift, { bestEstimatedMax: kg(env, best), sessions: pts.length }]
-          }),
-        )
+      // The running week would look like less training.
+      const end = weekStart(env.asOf)
+      const period = (n: number) => {
+        const from = addDays(end, -7 * weeks * n)
+        const to = addDays(from, 7 * weeks - 1)
+        const within = (d: LocalDate) => d >= from && d <= to
+        const ws = env.dashboard.weeks.filter((w) => within(w.start))
+        const rated = ws.filter((w) => w.avgRir !== null)
+        const ratedSets = rated.reduce((t, w) => t + w.workSets - w.effortUnknown, 0)
         return {
-          sessions: ws.reduce((t, w) => t + w.sessions, 0),
-          hardSets: ws.reduce((t, w) => t + w.hardSets, 0),
-          lifts,
+          from,
+          to,
+          workouts: ws.reduce((t, w) => t + w.sessions, 0),
+          workSets: Math.round(ws.reduce((t, w) => t + w.workSets, 0)),
+          setsWithEffort: Math.round(ws.reduce((t, w) => t + w.workSets - w.effortUnknown, 0)),
+          hardSets: Math.round(ws.reduce((t, w) => t + w.hardSets, 0)),
+          averageRepsLeft: ratedSets ? Math.round((rated.reduce((t, w) => t + w.avgRir! * (w.workSets - w.effortUnknown), 0) / ratedSets) * 10) / 10 : null,
+          lifts: Object.fromEntries(
+            env.dashboard.lifts.map((l) => {
+              const pts = l.points.filter((p) => within(p.localDate) && p.estimate !== null)
+              return [l.lift, { bestEstimatedMax: kg(env, pts.length ? Math.max(...pts.map((p) => p.estimate!)) : null), workouts: pts.length }]
+            }),
+          ),
         }
       }
+      const recent = period(1)
+      const previous = period(2)
+      const begins = env.dashboard.weeks.find((w) => w.sessions > 0)?.start ?? null
       const id = `comparison:${weeks}w:${env.asOf}`
       return {
         title: `Last ${weeks} weeks vs the ${weeks} before`,
         data: {
           ref: id,
-          recent: period(0, weeks),
-          previous: period(weeks, weeks * 2),
-          note: 'Different exercise mixes, deloads or missed weeks make periods less comparable.',
+          recent,
+          previous,
+          // A log that begins halfway through makes the earlier weeks look like less training.
+          logBegins: begins && begins > previous.from ? begins : null,
+          note: 'Only full weeks count. A difference of a percent or two in a best estimate can be a good or a bad day.',
         },
         evidence: [
           {
             id,
             kind: 'comparison',
-            label: `Last ${weeks} weeks vs previous ${weeks}`,
+            label: `${day(recent.from)} to ${day(recent.to)} against ${day(previous.from)} to ${day(previous.to)}`,
             link: { route: 'progress' },
           },
         ],
@@ -1144,7 +1174,7 @@ export const TOOLS = {
   simulate_program_change: def({
     name: 'simulate_program_change',
     description:
-      'Previews what a different plan template (and session length) would look like for this athlete — one planned session per day — without changing anything.',
+      'Previews what a different plan template (and workout length) would look like for this athlete — one planned workout per day — without changing anything.',
     category: 'training',
     input: z.object({
       templateId: z.enum(TEMPLATES.map((t) => t.id) as [string, ...string[]]),
@@ -1212,6 +1242,7 @@ export const TOOLS = {
         data: {
           lift,
           supports: edges.map((e) => ({
+            inPlan: !!env.planner?.template.days.some((d) => d.slots.some((x) => x.exerciseId === e.from)),
             ref: `exercise:${e.from}`,
             exercise: exName(env, e.from),
             exerciseId: e.from,
@@ -1287,7 +1318,7 @@ export const TOOLS = {
         data: {
           ref: id,
           name: e.name,
-          how: typed && !env.consent.notes ? null : e.action,
+          how: typed && !env.consent.notes ? null : howTo(e),
           cues: e.cues,
           cautions: e.cautions,
           primary: e.primary,
@@ -1410,7 +1441,7 @@ export const TOOLS = {
   propose_program_change: def({
     name: 'propose_program_change',
     description:
-      'Creates a proposal to switch the weekly plan template and/or session length. Validated against the current plan version; the athlete must accept it in the app.',
+      'Creates a proposal to switch the weekly plan template and/or workout length. Validated against the current plan version; the athlete must accept it in the app.',
     category: 'training',
     input: z.object({
       templateId: z.string().max(60),
@@ -1441,7 +1472,7 @@ export const TOOLS = {
       exerciseId: z.string().max(80).describe('The exercise to add, replace, take out or re-size.'),
       withExerciseId: z.string().max(80).optional().describe('swap: the replacement.'),
       dayKey: z.string().max(40).optional().describe('One plan day; omit for every day it fits.'),
-      sets: z.number().int().min(1).max(6).optional().describe('Work sets per session (add, sets).'),
+      sets: z.number().int().min(1).max(6).optional().describe('Work sets per workout (add, sets).'),
       timesPerWeek: z.number().int().min(1).max(6).optional().describe('add: how many days a week.'),
       side: z.enum(['left', 'right']).optional().describe('sets: one extra set for this side.'),
       purpose: z.enum(['muscle', 'tendon', 'weakness', 'side', 'plateau', 'goal', 'comfort']),

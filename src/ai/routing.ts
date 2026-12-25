@@ -81,7 +81,7 @@ export const RECOMMENDED_TIER_MODELS: Record<Tier, string> = {
 
 export const TIER_INFO: Record<Tier, { label: string; description: string }> = {
   live: { label: 'Quick answers', description: 'During a workout: loads, cues, swaps.' },
-  analyst: { label: 'Analysis', description: 'Session reviews, trends, plateaus, today’s plan.' },
+  analyst: { label: 'Analysis', description: 'Workout reviews, trends, plateaus, today’s plan.' },
   strategist: {
     label: 'Deep planning',
     description: 'Full reviews, plan comparisons, programming.',

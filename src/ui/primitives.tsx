@@ -393,6 +393,7 @@ export function radioKeys(e: KeyboardEvent<HTMLButtonElement>) {
 /** One tab stop per group: the chosen radio, or the first while nothing is chosen. */
 export const radioTab = (checked: boolean, anyChecked: boolean, first: boolean) => (checked || (!anyChecked && first) ? 0 : -1)
 
+/** One of a few choices. A word is never cut in two: labels wrap between words, and a bar that is still too long gets a second row. */
 export function Segmented<T extends string>({
   value,
   onChange,
@@ -410,7 +411,7 @@ export function Segmented<T extends string>({
     <div
       role="radiogroup"
       aria-label={label}
-      className="flex w-full gap-1 rounded-2xl bg-surface-2 p-1"
+      className="flex w-full flex-wrap gap-1 rounded-2xl bg-surface-2 p-1"
     >
       {options.map((o, i) => {
         const active = o.value === value
@@ -424,8 +425,9 @@ export function Segmented<T extends string>({
             onKeyDown={radioKeys}
             onClick={() => onChange(o.value)}
             className={cx(
-              'min-w-0 flex-1 rounded-xl px-1.5 py-1 font-semibold leading-tight break-words transition-colors [overflow-wrap:anywhere]',
-              size === 'sm' ? 'reach min-h-9 text-[13px]' : 'min-h-11 text-[15px]',
+              'min-w-min max-w-full flex-1 rounded-xl py-1 font-semibold leading-tight break-words transition-colors',
+              options.length > 3 ? 'px-1' : 'px-1.5',
+              size === 'sm' ? 'reach min-h-9 text-[13px]' : options.length > 3 ? 'min-h-11 text-[14px]' : 'min-h-11 text-[15px]',
               active ? 'bg-surface text-text shadow-sm' : 'text-text-2 hover:text-text',
             )}
           >

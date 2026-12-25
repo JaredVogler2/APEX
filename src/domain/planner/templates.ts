@@ -131,7 +131,7 @@ export const TEMPLATES: ProgramTemplate[] = [
     level: 'intermediate',
     strategy: 'top-set-backoff',
     daysPerWeek: 2,
-    description: 'Two full days: bench twice, squat and deadlift once each — top set plus back-offs, RIR-based.',
+    description: 'Two full days: bench twice, squat and deadlift once each. One heavy set first, then a few lighter ones.',
     days: [
       { key: 'A', label: 'Bench heavy + squat', slots: [M('bench-press', 'bench', 'heavy'), S('back-squat', 'squat', 'medium'), A('chest-supported-row', 2), A('lateral-raise')] },
       { key: 'B', label: 'Deadlift + bench volume', slots: [M('deadlift', 'deadlift', 'heavy'), S('paused-bench', 'bench', 'volume'), A('lat-pulldown', 2), A('standing-calf-raise')] },
@@ -143,7 +143,7 @@ export const TEMPLATES: ProgramTemplate[] = [
     level: 'intermediate',
     strategy: 'top-set-backoff',
     daysPerWeek: 3,
-    description: 'Bench three times a week, squat twice, deadlift once — top set plus back-offs, RIR-based.',
+    description: 'Bench three times a week, squat twice, deadlift once. One heavy set first, then a few lighter ones.',
     days: [
       { key: 'A', label: 'Bench heavy + squat', slots: [M('bench-press', 'bench', 'heavy'), S('back-squat', 'squat', 'medium'), A('chest-supported-row', 2), A('triceps-pushdown')] },
       { key: 'B', label: 'Deadlift + bench volume', slots: [M('deadlift', 'deadlift', 'heavy'), S('paused-bench', 'bench', 'volume'), A('lat-pulldown', 2), A('face-pull')] },
@@ -185,7 +185,7 @@ export const TEMPLATES: ProgramTemplate[] = [
     level: 'intermediate',
     strategy: 'top-set-backoff',
     daysPerWeek: 6,
-    description: 'One main lift a day in shorter sessions: bench three times, squat twice, deadlift once. Suits people who like training often.',
+    description: 'One main lift a day in shorter workouts: bench three times, squat twice, deadlift once. Suits people who like training often.',
     days: [
       { key: 'D1', label: 'Bench heavy', slots: [M('bench-press', 'bench', 'heavy'), A('chest-supported-row', 2), A('lateral-raise'), A('triceps-pushdown')] },
       { key: 'D2', label: 'Squat heavy', slots: [M('back-squat', 'squat', 'heavy'), A('leg-curl', 2), A('standing-calf-raise'), A('plank')] },
@@ -201,7 +201,7 @@ export const TEMPLATES: ProgramTemplate[] = [
     level: 'advanced',
     strategy: 'undulating',
     daysPerWeek: 4,
-    description: 'Daily undulation: heavy and volume days alternate for each lift within the week.',
+    description: 'Each lift has a heavy day and a day with more reps in the same week.',
     days: [
       { key: 'U1', label: 'Bench heavy', slots: [M('bench-press', 'bench', 'heavy'), S('spoto-press', 'bench', 'volume'), A('chest-supported-row', 2), A('triceps-pushdown')] },
       { key: 'L1', label: 'Squat heavy + deadlift light', slots: [M('back-squat', 'squat', 'heavy'), S('deadlift', 'deadlift', 'technique'), A('leg-curl', 2), A('plank')] },

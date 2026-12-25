@@ -10,7 +10,7 @@ import { muscleBalance, REGION_INFO } from '../domain/body/muscleBalance'
 import { REGION_LABEL } from '../domain/body/regions'
 import { exerciseName } from '../domain/catalog/catalog'
 import { goalNumbers, goalOutlook } from '../domain/goals/words'
-import { CAUSE, withoutWeight, type Limiter, type LimiterAction } from '../domain/insights/limiters'
+import { withoutWeight, type Limiter, type LimiterAction } from '../domain/insights/limiters'
 import type { LiftKey } from '../domain/planner/templates'
 import { shareableReport } from '../domain/plateau/report'
 import { isLighterWeek } from '../domain/review/week'
@@ -56,7 +56,7 @@ export function choicesOf(env: CoachEnv): Choice[] {
       const lift = action?.type === 'trial' && action.lift !== 'all' ? action.lift : null
       const report = lift && env.plateau?.reports.find((r) => r.lift === lift)
       const causes = report
-        ? shareableReport(report, env.consent).hypotheses.flatMap((h) => (h.for.length || h.against.length ? [{ what: CAUSE[h.id], for: h.for.map((e) => e.text), against: h.against.map((e) => e.text) }] : []))
+        ? shareableReport(report, env.consent).hypotheses.flatMap((h) => (h.for.length || h.against.length ? [{ what: h.title, for: h.for.map((e) => e.text), against: h.against.map((e) => e.text) }] : []))
         : [...(item.cause ? [{ what: item.cause.title, for: item.cause.facts, against: [] }] : []), ...item.others.map((o) => ({ what: o.title, for: [o.detail], against: [] }))]
       const changes = [action, ...alternatives].flatMap((a) => (a ? [{ action: a }] : []))
       return {

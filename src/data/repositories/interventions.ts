@@ -74,6 +74,9 @@ export function rejectIntervention(ctx: RepoCtx, d: InterventionDraft): Promise<
 export const isKept = (i: Pick<Intervention, 'status' | 'outcome'>) => i.status === 'active' && i.outcome !== null
 /** Being tried: running, and not decided on yet. */
 export const isTrial = (i: Pick<Intervention, 'status' | 'outcome' | 'kind'>) => i.status === 'active' && i.outcome === null && i.kind !== 'deload'
+/** A trial that must end before the lift gets another one. Two weeks for sleep and food are one for every lift. */
+export const triesLift = (i: Pick<Intervention, 'status' | 'outcome' | 'kind' | 'liftKey'>, lift: Intervention['liftKey']) =>
+  isTrial(i) && (i.liftKey === lift || (i.liftKey === 'all' && i.kind === 'recovery-focus'))
 
 /** What a decision changed, to take it back. */
 export interface TrialDecision {
@@ -147,7 +150,7 @@ export async function undoIntervention(ctx: RepoCtx, id: string): Promise<void> 
 export function planDeload(ctx: RepoCtx, days = 7): Promise<Intervention> {
   return create(
     ctx,
-    { liftKey: 'all', kind: 'deload', title: `Deload (${days} days)`, hypothesis: null, evidenceIds: [], exerciseId: null, reviewDays: days, test: 'Return to normal training; the next sessions should match or beat recent bests.', analysisStatus: null },
+    { liftKey: 'all', kind: 'deload', title: days === 7 ? 'Lighter week' : `Lighter training for ${days} days`, hypothesis: null, evidenceIds: [], exerciseId: null, reviewDays: days, test: 'Return to normal training; the next workouts should match or beat recent bests.', analysisStatus: null },
     'active',
   )
 }

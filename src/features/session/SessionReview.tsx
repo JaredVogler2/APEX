@@ -265,7 +265,7 @@ export function SessionReview({ id }: { id: string }) {
 
       {energy && bodyMass && energy.exercises.length ? (
         <>
-          <SectionTitle>Session energy</SectionTitle>
+          <SectionTitle>Energy used</SectionTitle>
           <Card className="space-y-1.5 text-[14px]">
             <p className="num font-semibold" data-testid="review-energy-estimate">
               Estimated {formatEnergyRange(energy.range, 10)} active kcal
@@ -404,7 +404,7 @@ export function SessionReview({ id }: { id: string }) {
       <SectionTitle>Notes</SectionTitle>
       <Card className="space-y-3">
         {session.notes ? <p className="text-[15px]">{session.notes}</p> : null}
-        <Field label="Note for next session" htmlFor="rv-next">
+        <Field label="Note for next time" htmlFor="rv-next">
           <TextArea
             id="rv-next"
             value={nextNote ?? session.nextSessionNote ?? ''}

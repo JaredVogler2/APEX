@@ -61,7 +61,7 @@ export async function weaknessEvidence(scope: WeaknessScope, env: CoachEnv) {
     evidence.push({
       id: ref,
       kind: 'goal',
-      label: `${goal.title} · ${remaining ? `${remaining} to go` : 'Qualifying singles incomplete'}`,
+      label: `${goal.title}: ${remaining ? `${remaining} to go` : 'confirmed singles missing'}`,
       link: { route: 'progress' },
     })
     return { ref, title: goal.title, remaining, lifts: goal.lines.map(({ lift }) => LIFT_NAMES[lift]) }
@@ -295,8 +295,8 @@ function goalPoints(goals: WeaknessPacket['goals']): Point[] {
   return goals.slice(0, 2).map((goal) => ({
     type: 'observation',
     text: goal.remaining
-      ? `${goal.title} · ${goal.remaining} remaining based on qualifying singles.`
-      : `${goal.title} · Qualifying singles are incomplete.`,
+      ? `${goal.title}: ${goal.remaining} to go, going by confirmed singles.`
+      : `${goal.title}: ${goal.lifts.length > 1 ? 'not every lift has a' : 'no'} confirmed single yet.`,
     evidence: [goal.ref],
   }))
 }

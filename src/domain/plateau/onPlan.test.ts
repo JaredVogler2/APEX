@@ -25,7 +25,7 @@ describe('options for a stalled lift, tried on the athlete’s own week', () => 
   it('says once what an option costs, however often it is tried', () => {
     const c = context('apex-3')
     const once = fitReport(report([option('variation', 'close-grip-bench')]), c)
-    expect(optionDetail(once.recommended!)).toBe('What to do. It takes the place of Long-pause bench on Deadlift + bench volume.')
+    expect(optionDetail(once.recommended!)).toBe('What to do. It takes the place of long-pause bench on Deadlift + bench volume.')
     expect(fitReport(once, c)).toEqual(once)
     expect(optionDetail(option('log-effort'))).toBe('What to do.')
   })

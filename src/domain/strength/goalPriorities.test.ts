@@ -135,8 +135,8 @@ describe('goal training priorities', () => {
       { region: 'triceps', confidence: 'candidate', lifts: ['bench'], goals: [total, bench] },
     ])
     expect(result.priorities[0]!.evidence).toEqual([
-      'Bench press had reported brace loss in 2 sessions over the last 28 days.',
-      'Squat had reported brace loss in 2 sessions over the last 28 days.',
+      'Bench press had reported brace loss in 2 workouts over the last 28 days.',
+      'Squat had reported brace loss in 2 workouts over the last 28 days.',
     ])
     const [core, triceps] = result.priorities
     expect(core!.signals).toEqual([

@@ -29,13 +29,36 @@ test.describe('planner', () => {
     await expect(time.getByRole('radio', { name: '30 min' })).toBeChecked()
   })
 
+  test('the usual workout length in Settings changes the weekly plan everywhere, and Undo takes it back', async ({ page }) => {
+    await onboardSkipping(page)
+    await page.goto('/settings/profile')
+    const length = page.getByRole('group', { name: 'Usual workout length' })
+    await expect(length.getByRole('button', { name: '50 min' })).toHaveAttribute('aria-pressed', 'true')
+    await length.getByRole('button', { name: '30 min' }).click()
+    await expect(page.getByText('Workouts are 30 minutes from now on.')).toBeVisible()
+    await expect(length.getByRole('button', { name: '30 min' })).toHaveAttribute('aria-pressed', 'true')
+    await page.getByRole('button', { name: 'Undo', exact: true }).click()
+    await expect(length.getByRole('button', { name: '50 min' })).toHaveAttribute('aria-pressed', 'true')
+
+    await length.getByRole('button', { name: '30 min' }).click()
+    await expect(length.getByRole('button', { name: '30 min' })).toHaveAttribute('aria-pressed', 'true')
+    // The way to the plan says what it has now.
+    await expect(page.getByRole('group', { name: 'Days you can train per week' })).toContainText('Yours has 3 days a week.')
+    await page.getByRole('link', { name: 'Change your weekly plan' }).click()
+    await expect(page.getByTestId('plan-estimate')).toContainText('of 30 min')
+    await page.goto('/')
+    await expect(page.getByRole('radiogroup', { name: 'Time budget' }).getByRole('radio', { name: '30 min' })).toBeChecked()
+    await page.goto('/coach')
+    await expect(page.getByTestId('starter-intents').getByRole('button', { name: /Best use of 30 minutes/ })).toBeVisible()
+  })
+
   test('new athlete: a weekly plan from day one, no invented loads, and versioned changes', async ({ page }) => {
     await onboardSkipping(page)
     await page.goto('/train/plan')
-    await expect(page.getByRole('heading', { name: 'Plan a session', level: 1 })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Plan a workout', level: 1 })).toBeVisible()
     // Experience was skipped, so the plan starts simple.
     await expect(page.getByText(/Foundations \(3 days\)\s*v1/)).toBeVisible()
-    await expect(page.getByTestId('week-message')).toContainText('0 of 3 sessions this week')
+    await expect(page.getByTestId('week-message')).toContainText('0 of 3 workouts this week')
     await expect(page.getByText(/No recent sets to go by/).first()).toBeVisible()
 
     await page.getByRole('button', { name: 'Change plan', exact: true }).click()

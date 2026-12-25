@@ -78,7 +78,7 @@ export function LiftDetail({ liftKey }: { liftKey: string }) {
           <AskApex intents={screenIntents('lift', { lift: lift.lift })} className="shrink-0" />
         </div>
         <p className="text-[14px] text-text-2">
-          Comparable sets on your saved standard only
+          Counts only sets that meet your saved lift standard
           {lift.lift === 'deadlift' && lift.keys.length > 1 ? ' (conventional and sumo)' : ''}.
         </p>
       </header>
@@ -115,7 +115,7 @@ export function LiftDetail({ liftKey }: { liftKey: string }) {
       <Card className="mt-3">
         {est.length || singles.length ? (
           <LineChart
-            ariaLabel={`${NAME[lift.lift]}: estimated max ${est.length ? `from ${Math.round(est[0]!.y)} to ${Math.round(est[est.length - 1]!.y)} ${unit}` : 'not available'}; ${singles.length} sessions with actual singles`}
+            ariaLabel={`${NAME[lift.lift]}: estimated max ${est.length ? `from ${Math.round(est[0]!.y)} to ${Math.round(est[est.length - 1]!.y)} ${unit}` : 'not available'}; ${singles.length} workouts with actual singles`}
             series={[
               {
                 id: 'est',
@@ -197,14 +197,14 @@ export function LiftDetail({ liftKey }: { liftKey: string }) {
                 {cap(formatTrend(t.slopePerWeek, unit))}
               </span>{' '}
               <span className="text-text-2">
-                estimated-max trend over {t.n} sessions ({Math.round(t.spanDays / 7)} weeks, robust
-                Theil–Sen)
+                in your estimated max, over {t.n} workouts in {Math.round(t.spanDays / 7)} weeks. One good or
+                bad day hardly moves it.
               </span>
             </p>
             {t.lowPerWeek !== null && t.highPerWeek !== null ? (
               <p className="num text-[13px] text-text-2">
-                Plausible range {fmt(t.lowPerWeek, unit, 1)} to {fmt(t.highPerWeek, unit, 1)} {unit}
-                /week
+                Could be anywhere from {fmt(t.lowPerWeek, unit, 1)} to {fmt(t.highPerWeek, unit, 1)} {unit} a
+                week.
               </p>
             ) : null}
           </>
@@ -269,7 +269,7 @@ export function LiftDetail({ liftKey }: { liftKey: string }) {
         )}
       </Card>
 
-      <SectionTitle>Recent sessions</SectionTitle>
+      <SectionTitle>Recent workouts</SectionTitle>
       <ul className="card divide-y divide-[var(--line)] p-0">
         {[...lift.points]
           .reverse()
@@ -293,7 +293,7 @@ export function LiftDetail({ liftKey }: { liftKey: string }) {
             </li>
           ))}
         {lift.points.length === 0 ? (
-          <li className="px-4 py-3 text-[14px] text-text-2">No sessions yet.</li>
+          <li className="px-4 py-3 text-[14px] text-text-2">No workouts yet.</li>
         ) : null}
       </ul>
     </div>

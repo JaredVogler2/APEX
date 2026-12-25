@@ -30,8 +30,8 @@ const SURE: Record<Limiter['confidence'], { label: string; tone: 'info' | 'neutr
 
 export const HowSure = ({ of }: { of: Pick<Limiter, 'confidence'> }) => <Badge tone={SURE[of.confidence].tone}>{SURE[of.confidence].label}</Badge>
 
-/** What a finding rests on, its likely cause and the one thing to do about it. */
-export function Findings({ item, planner, running, first = false, headingLevel = 4 }: { item: Limiter; planner: PlannerState; running: readonly PlanChange[]; first?: boolean; headingLevel?: 3 | 4 }) {
+/** What a finding rests on, its likely cause and the one thing to do about it. `here`: the screen it stands on needs no link to itself. */
+export function Findings({ item, planner, running, first = false, headingLevel = 4, here }: { item: Limiter; planner: PlannerState; running: readonly PlanChange[]; first?: boolean; headingLevel?: 3 | 4; here?: LimiterPlace }) {
   return (
     <>
       <EvidenceRows rows={item.judged ? [{ label: 'How likely', value: item.judged.odds }, ...item.evidence] : item.evidence} />
@@ -45,11 +45,11 @@ export function Findings({ item, planner, running, first = false, headingLevel =
         </div>
       ) : null}
       {item.action ? <WhatToDo item={item} action={item.action} planner={planner} running={running} headingLevel={headingLevel} /> : null}
-      <div className="divide-y divide-[var(--line)] border-y border-line">
+      <div className="divide-y divide-[var(--line)] border-y border-line empty:hidden">
         {item.others.length ? <More title="What else it could be"><Notes rows={item.others} /></More> : null}
         {item.tried.length ? <More title="What you already tried"><Notes rows={item.tried} /></More> : null}
         {first ? <More title="Why this comes first"><p>{item.first}</p></More> : null}
-        {item.details ? (
+        {item.details && item.details !== here && !(item.action?.type === 'open' && item.action.to === item.details) ? (
           <Link to={PLACE[item.details].to} className="flex min-h-11 items-center justify-between gap-2 text-[14px] font-semibold text-accent-ink">
             {PLACE[item.details].label}
             <Icon name="chevronRight" size={16} />

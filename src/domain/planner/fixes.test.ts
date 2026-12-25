@@ -186,7 +186,7 @@ describe('work for a lift that was always behind', () => {
     // Where every day already trains the squat or is full, one more set on a day it has.
     expect(liftFix(weak('back-squat'), context({ templateId: 'apex-4' }, 60)).fix).toMatchObject({ kind: 'sets', exerciseId: 'back-squat', sets: 5, title: 'Back squat: 5 sets on Squat heavy' })
     // Fewer sets of tendon work are a price it names; that work never goes altogether.
-    expect(liftFix(weak('back-squat'), context({ templateId: 'apex-3' }, 40)).fix).toMatchObject({ kind: 'sets', exerciseId: 'paused-squat', cost: 'It means fewer sets of Overhead triceps extension, slow and Leg extension isometric hold on Bench medium + squat light.' })
+    expect(liftFix(weak('back-squat'), context({ templateId: 'apex-3' }, 40)).fix).toMatchObject({ kind: 'sets', exerciseId: 'paused-squat', cost: 'It means fewer sets of slow overhead triceps extension and leg extension isometric hold on Bench medium + squat light.' })
     // And with no room for either without cutting another lift short, it says so.
     expect(liftFix(weak('back-squat'), context({ templateId: 'apex-3' }, 30))).toEqual({ fix: null, because: 'no-room' })
   })

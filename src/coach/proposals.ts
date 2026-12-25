@@ -27,6 +27,7 @@ import { checkExercise } from '../domain/resilience/safety'
 import type { SessionPlan } from '../domain/planner/generate'
 import { templateById } from '../domain/planner/templates'
 import { refitWords, type Refit } from '../domain/session/refit'
+import { shortSets } from '../domain/session/setText'
 import { localDateOf } from '../domain/time/time'
 import { formatMass, toKg, type MassUnit } from '../domain/units/mass'
 import type { InterventionKind } from '../domain/plateau/interventions'
@@ -278,25 +279,7 @@ export function buildProgramChange(
   }
 }
 
-export function describePrescription(sets: readonly PlannedSet[], unit: MassUnit): string {
-  const groups: { label: string; n: number }[] = []
-  for (const s of sets) {
-    if (s.setType === 'warmup') continue
-    const reps = s.targetDurationSec
-      ? `${s.targetDurationSec}s`
-      : s.targetRepsMax && s.targetRepsMax !== s.targetReps
-        ? `${s.targetReps}–${s.targetRepsMax}`
-        : `${s.targetReps ?? '?'}`
-    const load =
-      s.targetLoadKg !== null ? ` @ ${formatMass(s.targetLoadKg, unit, { decimals: 0 })}` : ''
-    const rir = s.targetRir !== null ? ` (RIR ${s.targetRir})` : ''
-    const label = `${reps}${load}${rir}`
-    const last = groups[groups.length - 1]
-    if (last && last.label === label) last.n++
-    else groups.push({ label, n: 1 })
-  }
-  return groups.map((g) => `${g.n} × ${g.label}`).join(', ') || 'warm-up only'
-}
+export const describePrescription = (sets: readonly PlannedSet[], unit: MassUnit): string => shortSets(sets, unit, { effort: true }) || 'warm-up only'
 
 export function buildWorkout(
   env: CoachEnv,
@@ -309,7 +292,7 @@ export function buildWorkout(
     throw new ProposalError('The planner produced no exercises for this budget.')
   if (!plan.feasible)
     throw new ProposalError(
-      `Even the essentials do not fit ${input.minutes} minutes; propose a longer session or skip today.`,
+      `Even the essentials do not fit ${input.minutes} minutes; propose a longer workout or skip today.`,
     )
   const name = (id: string) => env.exercises.find((e) => e.id === id)?.name ?? id
   return {
@@ -497,7 +480,7 @@ export function buildPlanEdit(env: CoachEnv, input: PlanEditInput): Proposal {
     timesPerWeek: input.change === 'add' && !day ? Math.min(template.days.length, input.timesPerWeek ?? 2) : null,
     side: input.change === 'sets' ? (input.side ?? null) : null,
   }
-  if (edit.sets && edit.sets > 6) throw new ProposalError('At most 6 sets of one exercise in a session.')
+  if (edit.sets && edit.sets > 6) throw new ProposalError('At most 6 sets of one exercise in a workout.')
   const { days, note } = daysOf(env, planner, edit)
   if (!days.length) throw new ProposalError(note ?? 'That would change nothing in the current plan.')
   if (edit.kind === 'add' && !addedSets(template, ex.id, edit.sets ?? 3, days)) throw new ProposalError(`The plan already has that much ${ex.name}.`)

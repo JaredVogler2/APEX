@@ -95,6 +95,7 @@ test.describe('body composition and FFMI', () => {
 
     await page.getByRole('button', { name: /Delete body-composition entry/ }).click()
     await expect(page.getByText('No body-composition entries yet')).toBeVisible()
+    await expect(page.getByText('Entry deleted.')).toBeVisible()
     await page.getByRole('button', { name: 'Undo' }).click()
     await expect(page.getByTestId('ffmi-latest')).toHaveText('23.3')
   })

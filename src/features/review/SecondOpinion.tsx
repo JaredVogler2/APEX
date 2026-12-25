@@ -54,7 +54,7 @@ export function SecondOpinion({ review }: { review: WeeklyReview }) {
           </Button>
         ) : aiReady ? (
           <Link to={{ name: 'settings-section', section: 'ai' }} className="mt-1 flex min-h-11 items-center justify-between gap-2 text-[15px] font-semibold text-accent-ink">
-            Share your training summaries with it first
+            Share your training log and plan first
             <Icon name="chevronRight" size={16} className="shrink-0" />
           </Link>
         ) : null}

@@ -37,10 +37,24 @@ export function exerciseName(id: string): string {
   return getExercise(id)?.name ?? 'Unknown exercise'
 }
 
+/** Stands in for the range of an own exercise, which the form doesn't ask for. */
+export const NO_RANGE_NOTED = 'As comfortable.'
+type Described = Pick<CatalogExercise, 'name' | 'action' | 'rom' | 'source'>
+/** How an exercise is done, or null for an own one the athlete noted nothing on (its name stands in then). */
+export const howTo = (e: Described): string | null => (e.source === 'custom' && e.action === e.name ? null : e.action)
+export const rangeNote = (e: Described): string | null => (!e.rom || (e.source === 'custom' && e.rom === NO_RANGE_NOTED) ? null : e.rom)
+
 /** Names of people and places, and abbreviations, keep their capital. */
 const PROPER = /^(Bulgarian|Copenhagen|Nordic|Pallof|Romanian|Spanish|Spoto|[A-Z]{2})/
-/** An exercise name for the middle of a sentence. */
-export const inSentence = (name: string): string => (PROPER.test(name) ? name : name.charAt(0).toLowerCase() + name.slice(1))
+const lowered = (name: string) => (PROPER.test(name) ? name : name.charAt(0).toLowerCase() + name.slice(1))
+/**
+ * An exercise name for the middle of a sentence. A comma there would read as the next item of a list:
+ * "Overhead triceps extension, slow" becomes "slow overhead triceps extension".
+ */
+export const inSentence = (name: string): string =>
+  lowered(name)
+    .replace(/^(.+), ((?:heavy-)?slow)( \(.+\))?$/, '$2 $1$3')
+    .replace(/, slow lowering$/, ' with slow lowering')
 
 export function allExercises(opts: { includeDeprecated?: boolean } = {}): CatalogExercise[] {
   const list = [...byId.values(), ...custom.values()]

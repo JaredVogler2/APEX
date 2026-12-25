@@ -81,7 +81,7 @@ describe('reviewing a change that was tried on a lift', () => {
 
   it('logging effort is judged by the log, not by the lift', () => {
     const log = trial({ liftKey: 'all', kind: 'log-effort', reviewOn: '2026-11-16', analysisStatus: null })
-    expect(reviewTrial(log, sources([], { effortSince: () => ({ sets: 40, rated: 30 }) }))).toMatchObject({ outcome: 'improved', detail: '30 of 40 sets have reps in reserve since Nov 2.', actions: ['stop'], over: true })
+    expect(reviewTrial(log, sources([], { effortSince: () => ({ sets: 40, rated: 30 }) }))).toMatchObject({ outcome: 'improved', detail: 'You logged reps in reserve for 30 of 40 sets since Nov 2.', actions: ['stop'], over: true })
     expect(reviewTrial(log, sources([], { effortSince: () => ({ sets: 40, rated: 5 }) }))).toMatchObject({ outcome: 'no-change', suggested: 'extend', actions: ['extend', 'stop'] })
     expect(reviewTrial(log, sources([]))).toMatchObject({ outcome: 'inconclusive' })
   })

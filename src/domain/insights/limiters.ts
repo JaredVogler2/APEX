@@ -166,8 +166,8 @@ export const HOW_IT_RANKS: readonly { title: string; why: string }[] = [
   { title: 'Lifts stalling together', why: 'They rarely all stop because of one muscle, so shared causes come first.' },
   { title: 'One lift stalling', why: 'A lift that stopped needs a change more than one that is still going up.' },
   { title: 'A lift or muscle behind the others', why: 'It has the most room to grow.' },
-  { title: 'Gaps in muscles and sides', why: 'Filling them helps, and costs little.' },
-  { title: 'Missing information', why: 'It makes the next answer better.' },
+  { title: 'Gaps in muscles and sides', why: 'Filling a gap helps, and costs little.' },
+  { title: 'Missing information', why: 'Knowing it makes the next answer better.' },
 ]
 
 /** Weeks of attendance to look at, and how much of the plan is enough. */
@@ -434,18 +434,6 @@ function shortOfTime(i: LimiterInput, f: Facts): { slows: boolean; item: (crowde
   return { slows, item }
 }
 
-/** Causes in plain words. */
-export const CAUSE: Record<HypothesisId, string> = {
-  'inadequate-stimulus': 'Too little work for this lift',
-  'excessive-fatigue': 'Tiredness that has built up',
-  'inconsistent-execution': 'Sets that are hard to compare',
-  'insufficient-specificity': 'Too few heavy sets',
-  recovery: 'Sleep, food or stress',
-  equipment: 'A change of equipment or setup',
-  technique: 'Technique',
-  'tissue-limitation': 'A muscle that can’t keep up',
-  'same-work': 'The same work for a long time',
-}
 const plausible = (r: PlateauReport): Hypothesis[] => r.hypotheses.filter((h) => (h.level === 'likely' || h.level === 'possible') && h.for.length)
 
 const RESULT: Record<TrialOutcome, string> = { improved: 'a new best', 'no-change': 'no new best', worse: 'the lift went down', inconclusive: 'too few workouts to tell' }
@@ -602,8 +590,8 @@ function stalledLift(i: LimiterInput, f: Facts, r: PlateauReport): Candidate {
           ...(m.best !== null && m.bestOn ? [{ label: 'Best estimate', value: `${i.formatMax(m.best)} on ${formatLocalDate(m.bestOn)}` }] : []),
           ...goalLine(i, lift, m.best ?? undefined),
         ],
-        cause: cause ? { title: CAUSE[cause.id], facts: cause.for.map((e) => e.text).slice(0, 3) } : null,
-        others: [...rest.slice(0, 2).map((h) => ({ title: CAUSE[h.id], detail: h.for[0]!.text })), ...(weak ? [{ title: 'It is behind your other lifts too', detail: comparisonText(weak) }] : [])],
+        cause: cause ? { title: cause.title, facts: cause.for.map((e) => e.text).slice(0, 3) } : null,
+        others: [...rest.slice(0, 2).map((h) => ({ title: h.title, detail: h.for[0]!.text })), ...(weak ? [{ title: 'It is behind your other lifts too', detail: comparisonText(weak) }] : [])],
         tried: triedFor(i, [lift]),
         lifts: [lift],
         sessionIds: [...a.evidence.sessionIds],
@@ -832,7 +820,7 @@ function unseenEffort(i: LimiterInput): Candidate[] {
         key,
         kind: 'effort',
         title: 'APEX can’t see how hard your sets are',
-        why: `${known ? `Only ${percent(known)}` : 'None'} of your sets in the last four weeks have reps in reserve. Without it, an easy set and a set to the limit look the same.`,
+        why: `You logged reps in reserve for ${known ? `only ${percent(known)}` : 'none'} of your sets in the last four weeks. Without that, an easy set and a set to the limit look the same.`,
         confidence: 'clear',
         first: HOW_IT_RANKS[7]!.why,
         action: { type: 'trial', lift: 'all', kind: 'log-effort', exerciseId: null, hypothesis: 'inconsistent-execution', status: null, title: 'Log reps in reserve for two weeks', detail: 'After a hard set, tap how many more you could have done. One tap is enough.', test: 'Worked if most of your sets in the next two weeks have it.', reviewDays: 14 },

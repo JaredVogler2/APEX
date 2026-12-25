@@ -138,9 +138,9 @@ describe('what an option costs in a normal week', () => {
   })
 
   it('names what a new variation takes the place of', () => {
-    expect(trialRoom(trial('variation', 'bench', 'close-grip-bench') as never, context('apex-3', 60))!.cost).toMatch(/^It takes the place of Long-pause bench on Deadlift \+ bench volume\.$/)
+    expect(trialRoom(trial('variation', 'bench', 'close-grip-bench') as never, context('apex-3', 60))!.cost).toMatch(/^It takes the place of long-pause bench on Deadlift \+ bench volume\.$/)
     // The lift itself makes way on one day and stays on the others.
-    expect(trialRoom(trial('variation', 'bench', 'paused-bench') as never, context('novice-3', 50))!.cost).toBe('It takes the place of Bench press on Squat + bench 2.')
+    expect(trialRoom(trial('variation', 'bench', 'paused-bench') as never, context('novice-3', 50))!.cost).toBe('It takes the place of bench press on Squat + bench 2.')
   })
 })
 
@@ -157,7 +157,7 @@ describe('one more set for a lift that stopped improving', () => {
     for (const lift of LIFTS) expect(trialRoom(more(lift), c), lift).not.toBeNull()
     // The bench has sets to spare: the deadlift gets one of them, and the offer says so.
     expect(sets(c, more('deadlift'))).toEqual([bench! - 1, squat, deadlift! + 1])
-    expect(trialRoom(more('deadlift'), c)).toEqual({ cost: 'It means fewer sets of Long-pause bench on Deadlift + bench volume.' })
+    expect(trialRoom(more('deadlift'), c)).toEqual({ cost: 'It means fewer sets of long-pause bench on Deadlift + bench volume.' })
   })
 
   it('takes nothing from a lift that needs its sets itself, or that has few', () => {

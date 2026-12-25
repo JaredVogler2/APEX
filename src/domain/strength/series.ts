@@ -182,7 +182,7 @@ export function e1rmTrend(
   if (used.length < o.minPoints || span < o.minSpanDays) {
     return {
       status: 'insufficient',
-      reason: `Needs at least ${o.minPoints} sessions over ${o.minSpanDays} days with this exact lift and standard.`,
+      reason: `Needs at least ${o.minPoints} workouts over ${o.minSpanDays} days with this exact lift and standard.`,
       slopePerWeek: null,
       lowPerWeek: null,
       highPerWeek: null,

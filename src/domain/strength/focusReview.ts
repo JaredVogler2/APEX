@@ -483,7 +483,7 @@ function checkMetric(
 
 const CHECK_SUMMARY: Record<InvestigationCheckReview['outcome'], string> = {
   'more-data':
-    'Log two comparable sessions on different days for each check. Match the setup, reps and effort and record the requested observation.',
+    'Log two comparable workouts on different days for each check. Match the setup, reps and effort and record the requested observation.',
   restricted:
     'A current restriction affects this check. Review your training constraints before continuing.',
   supports:

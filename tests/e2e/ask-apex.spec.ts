@@ -101,7 +101,7 @@ async function finishBench(page: Page) {
   await expect(page.getByText('Every planned exercise is done')).toBeVisible()
   await page.getByRole('button', { name: 'Finish workout' }).click()
   await page.getByRole('button', { name: 'Finish and review' }).click()
-  await expect(page.getByRole('heading', { name: 'Bench session', level: 1 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Bench workout', level: 1 })).toBeVisible()
 }
 
 const panel = (page: Page) => page.getByRole('dialog', { name: 'Ask APEX' })
@@ -239,7 +239,7 @@ test.describe('Ask APEX', () => {
     await finishBench(page)
     await nav(page, 'Home')
     const forYou = page.getByTestId('for-you')
-    const review = forYou.getByTestId('suggestion').filter({ hasText: 'Review “Bench session”' })
+    const review = forYou.getByTestId('suggestion').filter({ hasText: 'Review “Bench workout”' })
     await expect(review).toBeVisible()
     await review.getByRole('button', { name: 'Not now' }).click()
     await expect(review).toHaveCount(0)

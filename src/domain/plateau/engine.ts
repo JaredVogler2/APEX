@@ -132,6 +132,10 @@ export interface PlateauContext {
   symptoms?: readonly { localDate: LocalDate; level: 'caution' | 'stop' | 'urgent' }[]
   /** Formats a mass in kg for explanation text (default "12.5 kg"); numbers stay in kg. */
   formatKg?: (kg: number) => string
+  /** The same for an estimated max, which the app shows in whole numbers. */
+  formatMax?: (kg: number) => string
+  /** The weekly trend that the rest of the app shows for this lift, so that a verdict never names another one. */
+  trendPerWeekKg?: number | null
 }
 
 export interface PlateauAnalysis {
@@ -205,13 +209,12 @@ function emptyMetrics(): PlateauAnalysis['metrics'] {
 }
 
 /** Said when recent symptoms affect a lift. Private, so they can be left out of what an AI provider gets. */
-export const SYMPTOM_REASON = 'Recent symptoms in areas this lift loads — numbers may reflect that. No load increases until it settles.'
+export const SYMPTOM_REASON = 'You reported symptoms in an area this lift loads, so your numbers may reflect that. No more weight until they settle.'
 export const SYMPTOM_HEADLINE = ' Recent symptoms come first.'
 
 export function analyzeSeries(points: readonly SeriesInput[], asOf: LocalDate, ctx: PlateauContext = {}, config: Partial<PlateauConfig> = {}): PlateauAnalysis {
   const c = { ...PLATEAU_DEFAULTS, ...config }
   const fmt = ctx.formatKg ?? ((kg: number) => `${r1(kg)} kg`)
-  const signed = (kg: number) => `${kg >= 0 ? '+' : '−'}${fmt(Math.abs(kg))}`
   const end = dayNumber(asOf)
   const lastTrained = points.reduce<number | null>((last, p) => (p.estimate !== null && dayNumber(p.localDate) <= end ? Math.max(last ?? 0, dayNumber(p.localDate)) : last), null)
   // The day the lift is judged on.
@@ -223,7 +226,7 @@ export function analyzeSeries(points: readonly SeriesInput[], asOf: LocalDate, c
   // Execution changes inside the window restart the comparable series.
   const change = [...(ctx.keyChanges ?? [])].filter((k) => dayNumber(k.date) > start && dayNumber(k.date) <= end).sort((a, b) => dayNumber(b.date) - dayNumber(a.date))[0] ?? null
   const from = change ? Math.max(start, dayNumber(change.date)) : start
-  if (change) reasons.push(`Compared only since ${change.date}: ${change.note}.`)
+  if (change) reasons.push(`Compared only since ${formatLocalDate(change.date)}: ${change.note}.`)
 
   const inDeload = (d: number) => (ctx.deloads ?? []).some((w) => d >= dayNumber(w.from) && d <= dayNumber(w.to))
   const all = points
@@ -292,11 +295,11 @@ export function analyzeSeries(points: readonly SeriesInput[], asOf: LocalDate, c
   }
 
   if (pts.length < c.minExposures || metrics.spanDays < c.minSpanDays) {
-    missing.push(`At least ${c.minExposures} comparable sessions over ${Math.round(c.minSpanDays / 7)}+ weeks (have ${pts.length} over ${metrics.spanDays} days).`)
+    missing.push(`At least ${c.minExposures} comparable workouts over ${Math.round(c.minSpanDays / 7)} weeks. So far there ${pts.length === 1 ? 'is 1' : `are ${pts.length}`}${metrics.spanDays ? ` over ${metrics.spanDays} days` : ''}.`)
     if (metrics.rirCoverage < 0.5) missing.push('Reps in reserve on top sets.')
     return {
       status: 'insufficient',
-      headline: change ? 'Not enough data since the change to judge yet.' : 'Not enough comparable sessions to judge yet.',
+      headline: change ? 'Not enough workouts since the change to judge yet.' : 'Not enough comparable workouts to judge yet.',
       reasons,
       confidence: 'low',
       metrics,
@@ -325,7 +328,7 @@ export function analyzeSeries(points: readonly SeriesInput[], asOf: LocalDate, c
     const others = resid.slice(Math.max(0, lastIdx - 3), lastIdx)
     if (others.every((r) => r > -c.outlierZ * noise)) {
       outlier = { sessionId: pts[lastIdx]!.sessionId, localDate: pts[lastIdx]!.localDate, estimate: pts[lastIdx]!.estimate! }
-      reasons.push(`One low session on ${outlier.localDate} looks like an off day; it isn't counted as a trend.`)
+      reasons.push(`One low workout on ${formatLocalDate(outlier.localDate)} looks like an off day. It isn’t counted as a trend.`)
     }
   }
   const use = outlier ? pts.slice(0, -1) : pts
@@ -417,33 +420,36 @@ export function analyzeSeries(points: readonly SeriesInput[], asOf: LocalDate, c
   let headline: string
   if (lighter && recent.length >= 1 && (metrics.changePct ?? 0) <= 0) {
     status = 'deload'
-    headline = `Training volume is down ${Math.round((1 - metrics.volumeRatio!) * 100)}% — a lighter period. Judged again once training resumes.`
+    headline = `You did ${Math.round((1 - metrics.volumeRatio!) * 100)}% fewer sets lately, so this lift isn’t judged until you train as usual again.`
   } else if (stalled >= STALLED.possible && odds.falling > odds.still) {
     status = 'regression'
     headline = (metrics.changePct ?? 0) <= -1 ? `Down ${Math.abs(metrics.changePct!)}% versus the weeks before.` : 'Going down over the last weeks.'
   } else if (stalled >= STALLED.possible) {
     status = 'plateau'
-    headline = `Potential plateau: no clear gain for about ${metrics.flatWeeks} weeks.`
+    headline = `No clear gain for about ${metrics.flatWeeks} weeks.`
   } else if (odds.gaining >= GAINING.likely && (rising || sameLoadGains > 0)) {
     status = 'progressing'
-    headline = rising ? `Progressing about ${signed(ts.slope * 7)}/week (${metrics.slopePctPerWeek}%/week).` : 'Progressing: more reps at the same loads.'
+    const perWeek = ctx.trendPerWeekKg ?? ts.slope * 7
+    headline = !rising ? 'Going up: more reps at the same weights.' : perWeek > 0 && fmt(perWeek) !== fmt(0) ? `Going up by about ${fmt(perWeek)} a week.` : 'Going up, lighter weeks left out.'
   } else {
     status = 'stable'
-    headline = odds.gaining >= 0.6 ? 'Probably still gaining, but your log doesn’t show it clearly yet.' : 'Not clear yet: your workouts fit slow progress about as well as none.'
+    headline = odds.gaining >= 0.6 ? 'Probably still gaining, but your log doesn’t show it clearly yet.' : 'Not clear yet. Your workouts fit slow progress about as well as none.'
   }
   if (comingBack && (status === 'regression' || status === 'plateau')) {
     status = 'deload'
-    headline = `Back since ${formatLocalDate(fromDayNumber(breakBefore))} after a break — judged again after three weeks of training.`
+    headline = `Back since ${formatLocalDate(fromDayNumber(breakBefore))} after a break. Judged again after three weeks of training.`
   }
   if (symptomContext && (status === 'regression' || status === 'plateau')) headline += SYMPTOM_HEADLINE
-  reasons.unshift(
-    `Robust trend ${signed(ts.slope * 7)}/week${ts.low !== null && ts.high !== null ? ` (plausible ${signed(ts.low * 7)} to ${signed(ts.high * 7)})` : ''}; week-to-week noise about ±${fmt(noiseW)}.`,
-  )
-  if (metrics.changePct !== null) reasons.push(`Last ${Math.round(c.recentDays / 7)} weeks' median ${fmt(recentMedian!)} vs ${fmt(baselineMedian!)} before (${metrics.changePct >= 0 ? '+' : ''}${metrics.changePct}%).`)
-  if (sameLoadGains > 0) reasons.push('More reps at a load used before — progress the top load alone would miss.')
-  if (use.length > weekly.length * 1.5) reasons.push('More than one session a week: bests are compared week to week, so a heavy day and a volume day are never pitted against each other.')
-  if (metrics.rirCoverage < 0.5) missing.push('Reps in reserve on most top sets (helps separate fatigue from strength).')
-  if (maxGap !== null && maxGap > 14) reasons.push(`A ${maxGap}-day gap between sessions in this window.`)
+  const max = ctx.formatMax ?? fmt
+  const moved = metrics.changePct
+  if (moved !== null) {
+    const against = Math.abs(moved) < 0.5 ? 'about the same as before' : `${Math.abs(moved)}% ${moved > 0 ? 'more' : 'less'} than before (${max(baselineMedian!)})`
+    reasons.unshift(`Typical estimated max in the last ${Math.round(c.recentDays / 7)} weeks: ${max(recentMedian!)}, ${against}. Good and bad days alone move it by about ${fmt(noiseW)}.`)
+  }
+  if (sameLoadGains > 0) reasons.push('You did more reps at a weight you had used before. That is progress too.')
+  if (use.length > weekly.length * 1.5) reasons.push('You train this lift more than once a week, so each week counts by its best workout.')
+  if (metrics.rirCoverage < 0.5) missing.push('Reps in reserve on most top sets. They tell tiredness from lost strength.')
+  if (maxGap !== null && maxGap > 14) reasons.push(`You went ${maxGap} days without this lift in between.`)
 
   const clear = status === 'progressing' ? odds.gaining >= GAINING.clear : stalled >= STALLED.clear
   const barely = status !== 'progressing' && stalled < STALLED.likely
@@ -464,11 +470,19 @@ export function oddsText({ status, metrics: { odds } }: Pick<PlateauAnalysis, 's
   return `${inTenths(gained ? odds.gaining : 1 - odds.gaining)} that it ${gained ? 'gained' : 'didn’t gain'} over the last four weeks`
 }
 
+/** What to do with a lift that gets no suggested change; null when symptoms or a lighter week decide that. */
+export function noChangeText(a: Pick<PlateauAnalysis, 'status' | 'symptomContext'>): string | null {
+  if (a.symptomContext) return null
+  if (a.status === 'progressing') return 'No change needed. Keep going.'
+  if (a.status === 'stable') return 'No change needed yet. A few more workouts will show which it is.'
+  return a.status === 'insufficient' ? 'No change needed. APEX can judge it after a few more workouts.' : null
+}
+
 export const STATUS_LABEL: Record<PlateauStatus, string> = {
   progressing: 'Progressing',
   stable: 'Not clear yet',
   plateau: 'Potential plateau',
-  regression: 'Regression',
+  regression: 'Going down',
   deload: 'Lighter week',
   insufficient: 'Not enough data',
 }

@@ -6,7 +6,7 @@
  */
 import type { BalanceTone, BodyRegionId } from '../body/muscleBalance'
 import { median } from '../stats/robust'
-import { addDays, dayNumber, weekStart, type LocalDate } from '../time/time'
+import { addDays, dayNumber, formatLocalDate, weekStart, type LocalDate } from '../time/time'
 import { isLighterWeek, type DateRange, type LiftWeek, type PlateauAnalysis, type SeriesInput } from './engine'
 
 export type LiftKey = 'bench' | 'squat' | 'deadlift'
@@ -76,26 +76,26 @@ export const LIFT_REGIONS: Record<LiftKey, BodyRegionId[]> = {
 const LITTLE: Record<LiftKey, { sets: number; days: number }> = { bench: { sets: 6, days: 1.5 }, squat: { sets: 5, days: 1.5 }, deadlift: { sets: 4, days: 0.75 } }
 
 const TITLES: Record<HypothesisId, string> = {
-  'inadequate-stimulus': 'Not enough training stimulus',
-  'excessive-fatigue': 'Too much accumulated fatigue',
-  'inconsistent-execution': 'Inconsistent execution or logging',
-  'insufficient-specificity': 'Not enough heavy, specific practice',
-  recovery: 'Recovery (sleep, food, stress)',
-  equipment: 'Equipment or setup changes',
+  'inadequate-stimulus': 'Too little work for this lift',
+  'excessive-fatigue': 'Tiredness that has built up',
+  'inconsistent-execution': 'Sets that are hard to compare',
+  'insufficient-specificity': 'Too few heavy sets',
+  recovery: 'Sleep, food or stress',
+  equipment: 'A change of equipment or setup',
   technique: 'Technique',
-  'tissue-limitation': 'A muscle or connective-tissue limit',
+  'tissue-limitation': 'A muscle or tendon that can’t keep up',
   'same-work': 'The same work for a long time',
 }
 
 const CHECKS: Record<HypothesisId, string> = {
-  'inadequate-stimulus': 'Add one or two back-off sets per session for three weeks, keeping RIR 2–3, and see whether the estimate moves.',
-  'excessive-fatigue': 'Hold loads and drop one set per session for a week; a rebound in the next sessions points to fatigue.',
-  'inconsistent-execution': 'Log RIR on every top set and keep the same standard (pause, depth, setup) for three weeks.',
-  'insufficient-specificity': 'Add one single at about RIR 2 each week for three weeks.',
-  recovery: 'Keep training unchanged for two weeks while logging body weight and how you slept.',
-  equipment: 'Use the same bar, bench or rack setup and standard for the next three weeks.',
-  technique: 'Film top sets from the side and note where the bar slows; compare after two weeks of practice.',
-  'tissue-limitation': 'Add one targeted accessory for four weeks and recheck — a test, not a fix.',
+  'inadequate-stimulus': 'Add one or two lighter sets after your top set for three weeks, with 2 to 3 reps left, and see whether the estimated max moves.',
+  'excessive-fatigue': 'Keep the weight and do one set less in each workout for a week. If you come back stronger, it was tiredness.',
+  'inconsistent-execution': 'Log the reps left on every top set, and keep the pause, depth and setup the same for three weeks.',
+  'insufficient-specificity': 'Do one heavy single a week with about 2 reps left, for three weeks.',
+  recovery: 'Train as before for two weeks, and log your body weight and how you feel before each workout.',
+  equipment: 'Use the same bar, bench or rack and setup for the next three weeks.',
+  technique: 'Film your top sets from the side and note where the bar slows. Compare again after two weeks of practice.',
+  'tissue-limitation': 'Add one exercise for that muscle for four weeks, then look again. It is a test, not proof.',
   'same-work': 'Change one thing for four weeks, such as a close variation or one more set, and keep the rest the same.',
 }
 
@@ -164,45 +164,46 @@ export function diagnose(input: DiagnosisInput): Hypothesis[] {
   // Stimulus
   const little = LITTLE[input.lift]
   const times = (n: number, one: string) => `${f1(n)} ${f1(n) === '1' ? one : `${one}s`}`
+  const left = (rir: number) => `Your top sets leave ${times(rir, 'rep')} on average`
   const setsBefore = fellFrom(hardPerWeek, before?.hard)
   const daysBefore = fellFrom(perWeek, before?.days)
   const rirBefore = down && topRir !== null && topRir >= 3.5 ? topRirOf(earlier) : null
-  if (hardPerWeek === null) hs.stim.missing.push('Hard-set counts need RIR or RPE on working sets.')
+  if (hardPerWeek === null) hs.stim.missing.push('Reps in reserve on your work sets. They show which ones are hard.')
   else if (setsBefore) hs.stim.for.push({ text: `About ${times(hardPerWeek, 'hard set')} a week on this lift, down from ${f1(setsBefore)}.`, weight: 3 })
   else if (hardPerWeek < little.sets && !down) hs.stim.for.push({ text: `About ${times(hardPerWeek, 'hard set')} a week on this lift.`, weight: 2 })
   else if (hardPerWeek >= 10) hs.stim.against.push({ text: `${f1(hardPerWeek)} hard sets a week is a solid dose.`, weight: 2 })
-  if (daysBefore) hs.stim.for.push({ text: `About ${times(perWeek!, 'session')} a week with this lift, down from ${f1(daysBefore)}.`, weight: 2, sessionIds: recentIds })
-  else if (perWeek !== null && perWeek < little.days && !down) hs.stim.for.push({ text: `About ${times(perWeek, 'session')} a week with this lift.`, weight: 1, sessionIds: recentIds })
-  else if (perWeek !== null && perWeek >= 2) hs.stim.against.push({ text: `${f1(perWeek)} sessions a week.`, weight: 1 })
-  if (topRir !== null && topRir >= 3.5 && !down) hs.stim.for.push({ text: `Top sets average ${f1(topRir)} reps in reserve — fairly far from failure.`, weight: 2, sessionIds: recentIds })
-  else if (rirBefore !== null && topRir! - rirBefore >= 1) hs.stim.for.push({ text: `Top sets average ${f1(topRir!)} reps in reserve, up from ${f1(rirBefore)}.`, weight: 2, sessionIds: recentIds })
-  else if (topRir !== null && topRir <= 2) hs.stim.against.push({ text: `Top sets average ${f1(topRir)} RIR.`, weight: 1 })
+  if (daysBefore) hs.stim.for.push({ text: `About ${times(perWeek!, 'workout')} a week with this lift, down from ${f1(daysBefore)}.`, weight: 2, sessionIds: recentIds })
+  else if (perWeek !== null && perWeek < little.days && !down) hs.stim.for.push({ text: `About ${times(perWeek, 'workout')} a week with this lift.`, weight: 1, sessionIds: recentIds })
+  else if (perWeek !== null && perWeek >= 2) hs.stim.against.push({ text: `${f1(perWeek)} workouts a week with this lift.`, weight: 1 })
+  if (topRir !== null && topRir >= 3.5 && !down) hs.stim.for.push({ text: `${left(topRir)}, which is fairly far from failure.`, weight: 2, sessionIds: recentIds })
+  else if (rirBefore !== null && topRir! - rirBefore >= 1) hs.stim.for.push({ text: `${left(topRir!)}, up from ${f1(rirBefore)}.`, weight: 2, sessionIds: recentIds })
+  else if (topRir !== null && topRir <= 2) hs.stim.against.push({ text: `${left(topRir)}, which is hard enough.`, weight: 1 })
   else if (topRir === null) hs.stim.missing.push('Reps in reserve on top sets.')
 
   // Fatigue
   const vr = a.metrics.volumeRatio
   if (vr !== null && vr > 1.4) hs.fat.for.push({ text: `Weekly sets are up ${Math.round((vr - 1) * 100)}% over the last two weeks.`, weight: 2 })
-  else if (vr !== null && vr >= 0.8 && vr <= 1.2 && !down) hs.fat.against.push({ text: 'Weekly volume has been steady.', weight: 1 })
-  if (topRir !== null && topRir <= 1) hs.fat.for.push({ text: `Top sets average ${f1(topRir)} RIR — close to failure most sessions.`, weight: 2, sessionIds: recentIds })
-  else if (topRir !== null && topRir >= 2) hs.fat.against.push({ text: `Top sets keep ${f1(topRir)} reps in reserve on average.`, weight: 1 })
+  else if (vr !== null && vr >= 0.8 && vr <= 1.2 && !down) hs.fat.against.push({ text: 'You do about as many sets a week as before.', weight: 1 })
+  if (topRir !== null && topRir <= 1) hs.fat.for.push({ text: `${left(topRir)}, which is close to failure.`, weight: 2, sessionIds: recentIds })
+  else if (topRir !== null && topRir >= 2) hs.fat.against.push({ text: `${left(topRir)}.`, weight: 1 })
   if (hardPerWeek !== null && hardPerWeek > 20) hs.fat.for.push({ text: `${f1(hardPerWeek)} hard sets a week on one lift is a lot.`, weight: 1 })
   if (rising.length) hs.fat.against.push({ text: `Your ${list(rising)} still ${rising.length > 1 ? 'go' : 'goes'} up.`, weight: 1 })
   else if (stuck.length) hs.fat.for.push({ text: `Your ${list(stuck)} stopped improving too.`, weight: 1, others: true })
   if (setsBefore || daysBefore) hs.fat.against.push({ text: 'You have done less for this lift lately, not more.', weight: 2 })
-  else if (down) hs.fat.for.push({ text: 'Numbers are trending down rather than flat.', weight: 2, sessionIds: recentIds })
+  else if (down) hs.fat.for.push({ text: 'Your numbers go down rather than stand still.', weight: 2, sessionIds: recentIds })
 
   // Execution / measurement
-  if (a.metrics.rirCoverage < 0.5) hs.exec.for.push({ text: `RIR logged on ${Math.round(a.metrics.rirCoverage * 100)}% of sessions.`, weight: 1 })
-  else if (a.metrics.rirCoverage >= 0.8) hs.exec.against.push({ text: 'Effort is logged consistently.', weight: 1 })
-  if (noisePct !== null && noisePct > 3) hs.exec.for.push({ text: `Session-to-session swings of about ±${f1(noisePct)}% are large.`, weight: 2 })
-  else if (noisePct !== null && noisePct <= 1.5) hs.exec.against.push({ text: `Sessions are consistent (±${f1(noisePct)}%).`, weight: 1 })
-  if (a.sinceChange) hs.exec.for.push({ text: `Execution changed on ${a.sinceChange.date} (${a.sinceChange.note}).`, weight: 2 })
+  if (a.metrics.rirCoverage < 0.5) hs.exec.for.push({ text: `You logged reps in reserve in only ${Math.round(a.metrics.rirCoverage * 100)}% of your workouts.`, weight: 1 })
+  else if (a.metrics.rirCoverage >= 0.8) hs.exec.against.push({ text: 'You log your effort nearly every time.', weight: 1 })
+  if (noisePct !== null && noisePct > 3) hs.exec.for.push({ text: `Your workouts differ by about ±${f1(noisePct)}%, which is a lot.`, weight: 2 })
+  else if (noisePct !== null && noisePct <= 1.5) hs.exec.against.push({ text: `Your workouts differ by only about ±${f1(noisePct)}%.`, weight: 1 })
+  if (a.sinceChange) hs.exec.for.push({ text: `How you do it changed on ${formatLocalDate(a.sinceChange.date)}: ${a.sinceChange.note}.`, weight: 2 })
 
   // Specificity
   if (heavyShare !== null && recentPts.length >= 2) {
-    if (heavyShare < 0.25 && !alwaysLight) hs.spec.for.push({ text: `${heavy} of ${recentPts.length} recent sessions had a top set at 80%+ of your usual max.`, weight: 2, sessionIds: recentIds })
-    else if (heavyShare >= 0.5) hs.spec.against.push({ text: `${heavy} of ${recentPts.length} recent sessions included heavy top sets.`, weight: 2 })
-  } else hs.spec.missing.push('Recent sessions with this lift.')
+    if (heavyShare < 0.25 && !alwaysLight) hs.spec.for.push({ text: `${heavy ? `Only ${heavy}` : 'None'} of your ${recentPts.length} recent workouts had a top set at 80% of your max or more.`, weight: 2, sessionIds: recentIds })
+    else if (heavyShare >= 0.5) hs.spec.against.push({ text: `${heavy} of your ${recentPts.length} recent workouts had a heavy top set.`, weight: 2 })
+  } else hs.spec.missing.push('Recent workouts with this lift.')
 
   // Recovery
   const bm = input.bodyMassChangePctPerWeek
@@ -219,26 +220,26 @@ export function diagnose(input: DiagnosisInput): Hypothesis[] {
   else if (!felt || felt.runDown + felt.fine === 0) hs.rec.missing.push('How you felt before your workouts. You can say so when you start one.')
 
   // Equipment
-  if (a.sinceChange) hs.equip.for.push({ text: `Comparable series restarted on ${a.sinceChange.date}: ${a.sinceChange.note}.`, weight: 2 })
-  else hs.equip.against.push({ text: 'Same lift standard and setup throughout.', weight: 1 })
+  if (a.sinceChange) hs.equip.for.push({ text: `Compared only since ${formatLocalDate(a.sinceChange.date)}: ${a.sinceChange.note}.`, weight: 2 })
+  else hs.equip.against.push({ text: 'You did it the same way all along.', weight: 1 })
 
   // Technique
-  if (dominantSticking) hs.tech.for.push({ text: `Most noted sticking points are "${dominantSticking[0]}" (${dominantSticking[1]} of ${stickTotal}).`, weight: 1 })
-  else hs.tech.missing.push('Sticking-point notes on hard sets.')
-  if (a.outlier) hs.tech.for.push({ text: `An off session on ${a.outlier.localDate}.`, weight: 1, sessionIds: [a.outlier.sessionId] })
-  hs.tech.missing.push('Video of top sets.')
+  if (dominantSticking) hs.tech.for.push({ text: `Your reps slow down at the same place in ${dominantSticking[1]} of ${stickTotal} notes: ${dominantSticking[0].replace('-', ' ')}.`, weight: 1 })
+  else hs.tech.missing.push('Notes on where your hard sets slow down.')
+  if (a.outlier) hs.tech.for.push({ text: `An off day on ${formatLocalDate(a.outlier.localDate)}.`, weight: 1, sessionIds: [a.outlier.sessionId] })
+  hs.tech.missing.push('Video of your top sets.')
 
   // Tissue / muscle limitation (hypothesis only)
   const regs = LIFT_REGIONS[input.lift]
   for (const r of regs) {
     const rb = input.regions?.[r]
     if (!rb) continue
-    if (rb.weakSpot) hs.tissue.for.push({ text: `Sticking-point pattern points at ${r.replace('-', ' ')} (a hypothesis — sticking points alone don't prove weakness).`, weight: 1 })
-    if (rb.tone === 'red') hs.tissue.for.push({ text: `Very little direct work for ${r.replace('-', ' ')} (${rb.weeklySets ?? 0} sets/week).`, weight: 1 })
+    if (rb.weakSpot) hs.tissue.for.push({ text: `Where your reps slow down points to your ${r.replace('-', ' ')}. That alone doesn’t prove it.`, weight: 1 })
+    if (rb.tone === 'red') hs.tissue.for.push({ text: `Very little direct work for your ${r.replace('-', ' ')}: ${times(rb.weeklySets ?? 0, 'set')} a week.`, weight: 1 })
   }
-  if (regs.every((r) => input.regions?.[r]?.tone === 'green')) hs.tissue.against.push({ text: 'The muscles this lift relies on get typical weekly volume.', weight: 1 })
+  if (regs.every((r) => input.regions?.[r]?.tone === 'green')) hs.tissue.against.push({ text: 'The muscles this lift needs get a usual amount of work.', weight: 1 })
   for (const t of input.tendonFlags ?? []) hs.tissue.for.push({ text: `Tendon area flagged: ${t}.`, weight: 1, needs: 'recovery' })
-  if (!input.regions) hs.tissue.missing.push('Two or more weeks of logged sets for muscle balance.')
+  if (!input.regions) hs.tissue.missing.push('Two or more weeks of logged sets.')
 
   // Enough hard work that has stopped paying off
   const { flatWeeks } = a.metrics

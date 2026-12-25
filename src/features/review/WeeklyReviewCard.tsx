@@ -1,14 +1,13 @@
 import { Link } from '../../app/router'
-import { useTodayPlan } from '../../app/useToday'
+import type { PlannerState } from '../../app/usePlanner'
 import { useWeeklyReview } from '../../app/weeklyReview'
 import { weekRange } from '../../domain/review/words'
 import { Icon } from '../../ui/Icon'
 import { Badge, Skeleton } from '../../ui/primitives'
 
 /** The way in from the Coach tab: which week, and what its review comes to. */
-export function WeeklyReviewCard() {
-  const { state } = useTodayPlan()
-  const weekly = useWeeklyReview(state)
+export function WeeklyReviewCard({ planner }: { planner: PlannerState | null }) {
+  const weekly = useWeeklyReview(planner)
   if (!weekly) return <Skeleton className="mt-2 h-24" />
   const { review, unread } = weekly
   return (

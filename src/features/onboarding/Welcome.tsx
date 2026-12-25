@@ -43,7 +43,7 @@ export function Welcome({
               Get stronger. <span>On your time.</span>
             </h1>
             <p className={styles.description}>
-              Plan a session around the time you have. Log your lifts and see where your strength is
+              Plan a workout around the time you have. Log your lifts and see where your strength is
               growing.
             </p>
           </div>

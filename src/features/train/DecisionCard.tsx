@@ -54,11 +54,12 @@ export function DecisionCard({ title, detail, exerciseId, yes, no, children, hea
         </div>
       </div>
       {children}
-      <div className="flex gap-2">
+      {/* A label too long to stand beside the no gets a row of its own. */}
+      <div className="flex flex-wrap justify-center gap-2">
         {'to' in yes ? (
-          <Button variant="secondary" className="min-h-11 flex-1" iconRight="chevronRight" onClick={() => navigate(yes.to)}>{yes.label}</Button>
+          <Button variant="secondary" className="min-h-11 min-w-fit flex-1" iconRight="chevronRight" onClick={() => navigate(yes.to)}>{yes.label}</Button>
         ) : (
-          <Button variant="primary" className="min-h-11 flex-1" loading={busy} onClick={() => void choose(yes)}>{yes.label}</Button>
+          <Button variant="primary" className="min-h-11 min-w-fit flex-1" loading={busy} onClick={() => void choose(yes)}>{yes.label}</Button>
         )}
         {no ? <Button variant="ghost" className="min-h-11" disabled={busy} onClick={() => void choose(no)}>{no.label}</Button> : null}
       </div>

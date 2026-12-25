@@ -481,7 +481,7 @@ export function substitutes(
     const shared = target.primary.filter((m) => e.primary.includes(m))
     if (shared.length)
       reasons.push(
-        `Trains ${shared.length === target.primary.length ? 'the same prime movers' : 'some of the same prime movers'}`,
+        shared.length === target.primary.length ? 'Same main muscles' : 'Some of the same main muscles',
       )
     if (e.variationOf === target.id || target.variationOf === e.id) reasons.push('Close variation')
     const categoryPenalty =

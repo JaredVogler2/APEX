@@ -1,4 +1,5 @@
 import { createElement, memo } from 'react'
+import { cx } from './cx'
 import { ICONS, type IconName } from './iconData'
 
 export type { IconName }
@@ -31,7 +32,8 @@ export const Icon = memo(function Icon({
       strokeWidth={strokeWidth}
       strokeLinecap="round"
       strokeLinejoin="round"
-      className={className}
+      // Beside a long label the text wraps; the icon never shrinks.
+      className={cx('shrink-0', className)}
       aria-hidden={label ? undefined : true}
       role={label ? 'img' : undefined}
       aria-label={label}

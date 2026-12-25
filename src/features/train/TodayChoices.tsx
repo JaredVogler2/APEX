@@ -6,9 +6,11 @@ import { Icon } from '../../ui/Icon'
 import { radioKeys, radioTab } from '../../ui/primitives'
 import { Stepper } from '../../ui/Stepper'
 
-export const choiceClass = (on: boolean) =>
+/** `text`: a smaller size where words must fit next to each other. */
+export const choiceClass = (on: boolean, text = 'text-[15px]') =>
   cx(
-    'num flex min-h-11 items-center justify-center rounded-xl border px-1 text-[15px] font-semibold leading-tight',
+    'num flex min-h-11 items-center justify-center rounded-xl border px-0.5 font-semibold leading-tight',
+    text,
     on ? 'border-[var(--accent-bright)] bg-accent-soft text-accent-ink' : 'border-line text-text-2 hover:bg-surface-2',
   )
 
@@ -31,7 +33,7 @@ export function TimeChoice({ minutes, onPick, exact }: { minutes: number; onPick
           ))}
         </div>
         {exact ? (
-          <button type="button" aria-expanded={other} className={cx(choiceClass(!known), 'shrink-0 px-2 text-[13px]')} onClick={() => setOpen(!other)}>
+          <button type="button" aria-expanded={other} className={cx(choiceClass(!known, 'text-[13px]'), 'shrink-0 px-2')} onClick={() => setOpen(!other)}>
             Other
           </button>
         ) : null}
@@ -58,11 +60,11 @@ export function FeelingChoice({ value, onPick, onPain }: { value: Today['readine
       <Label id="feeling-h">How do you feel?</Label>
       <div className="grid grid-cols-4 gap-1.5" role="group" aria-labelledby="feeling-h">
         {FEELINGS.map(([key, label]) => (
-          <button key={key} type="button" aria-pressed={value === key} className={cx(choiceClass(value === key), 'text-[14px]')} onClick={() => onPick(value === key ? null : key)}>
+          <button key={key} type="button" aria-pressed={value === key} className={choiceClass(value === key, 'text-[14px]')} onClick={() => onPick(value === key ? null : key)}>
             {label}
           </button>
         ))}
-        <button type="button" aria-haspopup="dialog" aria-label="Pain: something hurts" className={cx(choiceClass(false), 'gap-1 text-[14px]')} onClick={onPain}>
+        <button type="button" aria-haspopup="dialog" aria-label="Pain: something hurts" className={cx(choiceClass(false, 'text-[14px]'), 'gap-1')} onClick={onPain}>
           <Icon name="heartPulse" size={16} className="shrink-0 text-bad" /> Pain
         </button>
       </div>

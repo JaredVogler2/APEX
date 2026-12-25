@@ -14,6 +14,7 @@ import { getExercise } from '../../domain/catalog/catalog'
 import { estimatePlanEnergy, formatEnergyRange } from '../../domain/energy/workout'
 import type { PlannedSlot } from '../../domain/planner/generate'
 import { levelOf, recommendedTemplate, TEMPLATES } from '../../domain/planner/templates'
+import { summarize } from '../../domain/session/setText'
 import { formatLocalDate } from '../../domain/time/time'
 import { formatMass, type MassUnit } from '../../domain/units/mass'
 import { Button } from '../../ui/Button'
@@ -30,7 +31,6 @@ import { AskApex } from '../coach/AskApex'
 import { AddExerciseSheet } from './AddExerciseSheet'
 import { ChangeExerciseSheet } from './ChangeExerciseSheet'
 import { CheckinSheet } from '../resilience/CheckinSheet'
-import { summarize } from './setText'
 import { TestOffer } from './TestOffer'
 import { FeelingChoice, TimeChoice } from './TodayChoices'
 import { useStartWorkout } from './useStartWorkout'
@@ -109,7 +109,7 @@ export function PlanScreen() {
       <header className="safe-top">
         <BackButton label="Train" onClick={() => back({ name: 'train' })} />
         <div className="flex items-start justify-between gap-3">
-          <h1 className="min-w-0 text-[28px] font-bold leading-tight">Plan a session</h1>
+          <h1 className="min-w-0 text-[28px] font-bold leading-tight">Plan a workout</h1>
           <AskApex intents={screenIntents('plan', { minutes: Math.round(budgetMin) })} className="shrink-0" />
         </div>
         <p className="text-[14px] text-text-2">Built from your logs, equipment, time and any symptoms. You can change anything.</p>
@@ -141,7 +141,7 @@ export function PlanScreen() {
       <SectionTitle>Plan</SectionTitle>
       {plan.warnings.map((w) => <div key={w} className="mb-2"><Banner tone={plan.blocked ? 'bad' : 'warn'} role={plan.blocked ? 'alert' : undefined}>{w}</Banner></div>)}
       {!plan.blocked ? (
-        <Card className="space-y-3" aria-label="Planned session">
+        <Card className="space-y-3" aria-label="Planned workout">
           <div>
             <div className="flex items-baseline justify-between gap-2">
               <p className="text-[18px] font-bold">{plan.title}</p>
@@ -157,7 +157,7 @@ export function PlanScreen() {
               <div className="mt-2 border-t border-line pt-2 text-[13px] text-text-2">
                 <p className="num font-semibold text-text" data-testid="plan-energy-estimate">
                   Estimated {formatEnergyRange(energy.range, 10)} active kcal
-                  {energy.unestimatedBlocks ? ' for known activities' : ' for this session'}
+                  {energy.unestimatedBlocks ? ' for known activities' : ' for this workout'}
                 </p>
                 <p>
                   Uses {formatMass(bodyMass.kg, unit)}
@@ -173,7 +173,7 @@ export function PlanScreen() {
                 to={{ name: 'body' }}
                 className="inline-flex min-h-11 items-center text-sm font-semibold text-accent-ink"
               >
-                Log body weight to estimate session calories
+                Log body weight to estimate this workout’s calories
               </Link>
             ) : null}
             <p className="mt-1 text-[13px] text-text-2">
@@ -286,7 +286,7 @@ export function PlanScreen() {
           </>
         ) : (
           <div className="space-y-2">
-            <p className="text-[14px] text-text-2">No weekly plan yet. This session uses <span className="font-semibold text-text">{template.name}</span>. With a weekly plan, APEX also schedules lighter weeks and tracks your training days.</p>
+            <p className="text-[14px] text-text-2">No weekly plan yet. This workout uses <span className="font-semibold text-text">{template.name}</span>. With a weekly plan, APEX also schedules lighter weeks and tracks your training days.</p>
             <div className="flex flex-wrap gap-2">
               <Button size="sm" variant="primary" loading={busy} onClick={() => void savePlan(template.id, profile?.sessionMinutes ?? 50)}>Use this as my weekly plan</Button>
               <Button size="sm" variant="secondary" onClick={() => setSetup(true)}>Compare plans</Button>
@@ -384,8 +384,8 @@ function ProgramSheet({ open, onClose, currentId, recommended, minutes, onStart,
           ))}
         </div>
         <div>
-          <p className="mb-1 text-[14px] font-semibold">Minutes per session (includes warm-up and rests)</p>
-          <Stepper value={mins} onChange={setMins} step={5} min={15} max={180} label="Minutes per session" unit="min" decimals={0} size="md" />
+          <p className="mb-1 text-[14px] font-semibold">Minutes per workout (includes warm-up and rests)</p>
+          <Stepper value={mins} onChange={setMins} step={5} min={15} max={180} label="Minutes per workout" unit="min" decimals={0} size="md" />
         </div>
         {history.length ? (
           <div>

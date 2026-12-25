@@ -12,7 +12,7 @@ import {
 } from './graph'
 import { searchExercises } from './search'
 import { isSourceKey } from './sources'
-import { getExercise } from './catalog'
+import { getExercise, inSentence } from './catalog'
 import {
   comparableKey,
   effectiveLoad,
@@ -314,5 +314,18 @@ describe('search', () => {
         ['horizontal-pull', 'vertical-pull', 'scapular'].includes(e.pattern),
       ),
     ).toBe(true)
+  })
+})
+
+describe('names inside a sentence', () => {
+  it('start small, except names of people and places, and never bring a comma into a list', () => {
+    expect(inSentence('Back squat')).toBe('back squat')
+    expect(inSentence('Romanian deadlift')).toBe('Romanian deadlift')
+    expect(inSentence('Overhead triceps extension, slow')).toBe('slow overhead triceps extension')
+    expect(inSentence('Leg press, heavy-slow (3-0-3)')).toBe('heavy-slow leg press (3-0-3)')
+    expect(inSentence('Wrist curl, slow lowering')).toBe('wrist curl with slow lowering')
+    expect(SEED_EXERCISES.map((e) => inSentence(e.name)).filter((n) => n.includes(','))).toEqual([])
+    // An athlete's own name stays as it was typed.
+    expect(inSentence('Row, blue machine')).toBe('row, blue machine')
   })
 })

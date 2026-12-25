@@ -3,8 +3,8 @@
 **by [jaredvogler.com](https://jaredvogler.com)**
 
 APEX is a local-first strength-training web app (installable PWA) built around a 1,000 lb
-squat + bench + deadlift total with a 315 lb bench, in 50-minute sessions that include warm-ups,
-rests and tendon work. It plans sessions that fit your time, logs sets one-handed and offline,
+squat + bench + deadlift total with a 315 lb bench, in 50-minute workouts that include warm-ups,
+rests and tendon work. It plans workouts that fit your time, logs sets one-handed and offline,
 says what holds you back and offers one change for it, keeps actual lifts apart from estimates,
 watches tendon load and symptoms conservatively, and can optionally use an AI coach that only sees
 what you allow. No account. Your training data stays in this browser.

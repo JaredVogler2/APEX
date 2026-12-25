@@ -128,7 +128,7 @@ test.describe('goal training priorities', () => {
     await expect(priorities.getByRole('button', { name: 'Start 4-week focus' })).toHaveCount(0)
 
     await page.goto('/train/plan')
-    await expect(page.getByRole('heading', { name: 'Plan a session' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Plan a workout' })).toBeVisible()
     await expect(page.getByLabel('Suggested goal work', { exact: true })).toHaveCount(0)
   })
 
@@ -257,7 +257,7 @@ test.describe('goal training priorities', () => {
       'aria-pressed',
       'true',
     )
-    await expect(priorities.getByText(/Squat had reported brace loss in 2 sessions/)).toBeVisible()
+    await expect(priorities.getByText(/Squat had reported brace loss in 2 workouts/)).toBeVisible()
     await expect(priorities.getByText(/Bench press had reported brace loss/)).toHaveCount(0)
     await priorities.getByText('How APEX ranks weak spots', { exact: true }).click()
     await expect(

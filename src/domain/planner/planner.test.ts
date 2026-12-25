@@ -3,6 +3,7 @@ import { allExercises, getExercise } from '../catalog/catalog'
 import type { Inventory } from '../catalog/graph'
 import { checkExercise, evaluateSafety, type SymptomLike } from '../resilience/safety'
 import type { PlannedSetLike } from '../session/state'
+import type { LocalDate } from '../time/time'
 import { estimateSession } from '../timing/timeModel'
 import { adaptSession } from './adapt'
 import { planSession, type PlannerInput, type SessionPlan } from './generate'
@@ -518,6 +519,17 @@ describe('weekly review', () => {
     expect(r.days.map((d) => d.status)).toEqual(['done', 'next', 'later'])
     expect(r.message).toMatch(/aren’t doubled up/)
     expect(r.sessions[0]).toMatchObject({ plannedMin: 48, actualMin: 48 })
+  })
+
+  it('speaks of missed days only once the week can no longer be completed', () => {
+    const on = (asOf: LocalDate, ...done: LocalDate[]) => weekReview(tpl, { id: 'p1', startedOn: '2026-11-02' }, done.map((d, i) => S(`${i}`, tpl.days[i]!.label, d)), asOf).message
+    // Three workouts with a day of rest in between: Monday and Tuesday still leave room for all of them.
+    expect(on('2026-11-23')).toBe(`0 of 3 workouts this week. Next: ${tpl.days[0]!.label}.`)
+    expect(on('2026-11-24')).not.toMatch(/Missed/)
+    expect(on('2026-11-26')).toMatch(/^0 of 3 workouts this week\. .*Missed days aren’t doubled up/)
+    // Today's own workout is done, so it is no longer one of the days left.
+    expect(on('2026-11-25', '2026-11-23', '2026-11-25')).not.toMatch(/Missed/)
+    expect(on('2026-11-27', '2026-11-23', '2026-11-25', '2026-11-27')).toMatch(/^Week complete: 3 of 3/)
   })
 
   it('block week and adherence history', () => {

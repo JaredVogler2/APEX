@@ -170,9 +170,9 @@ export function FocusTracking({
             : 'Focused work'}
         </p>
         <p className="mt-0.5">
-          {focus.dose.setsPerSession} sets per session · aim for {focus.dose.sessionsPerWeek}{' '}
-          sessions per week
-          {dose?.completedSessions ? ` · ${dose.completedSessions} sessions logged` : ''}
+          {focus.dose.setsPerSession} sets per workout · aim for {focus.dose.sessionsPerWeek}{' '}
+          workouts a week
+          {dose?.completedSessions ? ` · ${dose.completedSessions} ${dose.completedSessions === 1 ? 'workout' : 'workouts'} logged` : ''}
         </p>
       </div>
       {reviewDue ? (
@@ -184,7 +184,7 @@ export function FocusTracking({
             <p>{report.summary}</p>
             {baselineMissing ? (
               <p>
-                Some checks need a fresh baseline. Record comparable sessions before starting the
+                Some checks need a fresh baseline. Record comparable workouts before starting the
                 next trial.
               </p>
             ) : null}
@@ -360,7 +360,7 @@ export function InvestigationCheckTracking({
           </Link>
         </div>
       ) : (
-        <p>Resume the check to continue tracking comparable sessions.</p>
+        <p>Resume the check to keep following comparable workouts.</p>
       )}
       {report ? (
         <div className="space-y-2">
@@ -498,7 +498,7 @@ export function TrainingFocusHistory({
                               {review.dose ? (
                                 <p className="text-xs">
                                   {review.dose.completedSets} of {review.dose.plannedSets} scheduled
-                                  sets logged · {review.dose.completedSessions} sessions
+                                  sets logged · {review.dose.completedSessions} workouts
                                 </p>
                               ) : null}
                               <FocusMeasurements rows={review.measurements ?? []} unit={unit} />

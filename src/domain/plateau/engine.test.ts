@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { mulberry32 } from '../ids/ids'
 import { addDays, dayNumber, weekStart } from '../time/time'
-import { analyzeSeries, FOR_LEVEL, oddsText, type DateRange, type SeriesInput } from './engine'
+import { analyzeSeries, FOR_LEVEL, oddsText, STATUS_LABEL, type DateRange, type SeriesInput } from './engine'
 
 const AS_OF = '2026-11-28'
 
@@ -35,7 +35,8 @@ describe('plateau engine — synthetic histories', () => {
     expect(a.status).toBe('plateau')
     expect(a.metrics.weeksSinceNewBest).toBeGreaterThanOrEqual(4)
     expect(a.metrics.exposuresSinceNewBest).toBeGreaterThanOrEqual(3)
-    expect(a.headline).toMatch(/Potential plateau/)
+    expect(a.headline).toMatch(/^No clear gain for about \d+ weeks\.$/)
+    expect(STATUS_LABEL[a.status]).toBe('Potential plateau')
     expect(a.evidence.setIds.length).toBe(24)
     expect(a.confidence).toBe('high')
   })
@@ -100,7 +101,7 @@ describe('plateau engine — synthetic histories', () => {
   it('sparse data is insufficient and says what is missing', () => {
     const a = analyzeSeries(history(12, () => 150).slice(-3), AS_OF)
     expect(a.status).toBe('insufficient')
-    expect(a.missing[0]).toMatch(/At least 4 comparable sessions/)
+    expect(a.missing[0]).toMatch(/At least 4 comparable workouts over 3 weeks\. So far there are/)
   })
 
   it('more reps at the same load counts as progress even with a flat top load', () => {
@@ -172,7 +173,7 @@ describe('plateau engine — what does not count as progress or as a stall', () 
   it('says so when it can’t tell yet', () => {
     const seen = Array.from({ length: 40 }, (_, seed) => analyzeSeries(history(12, (t) => 150 * 1.002 ** t, { noise: 4.5, seed: seed + 1 }), AS_OF, {}, FOR_LEVEL.intermediate))
     const headlines = new Set(seen.filter((a) => a.status === 'stable').map((a) => a.headline))
-    expect(headlines).toContain('Not clear yet: your workouts fit slow progress about as well as none.')
+    expect(headlines).toContain('Not clear yet. Your workouts fit slow progress about as well as none.')
     expect(headlines).toContain('Probably still gaining, but your log doesn’t show it clearly yet.')
   })
 
@@ -224,7 +225,7 @@ describe('plateau engine — judged on the day of the last workout', () => {
     expect(old).toMatchObject({ status: 'insufficient', headline: 'Last trained on Nov 28, so the last four weeks say nothing about it.', missing: ['A workout with this lift in the last four weeks.'] })
     expect(old.metrics.odds).toBeNull()
     // Never trained is something else.
-    expect(analyzeSeries([], AS_OF).headline).toBe('Not enough comparable sessions to judge yet.')
+    expect(analyzeSeries([], AS_OF).headline).toBe('Not enough comparable workouts to judge yet.')
   })
 
   it('the best estimate comes with its own day, the last clear step up with another', () => {

@@ -16,7 +16,7 @@ const MOST = 4
 export const optionDetail = (o: Pick<InterventionOption, 'detail' | 'cost'>): string => (o.cost ? `${o.detail} ${o.cost}` : o.detail)
 
 /** What there is no room for, and how long workouts would have to be. */
-export const needsTimeText = (n: NonNullable<PlateauReport['needsTime']>, usualMin: number): string => `“${n.title}” would be the first choice, but your ${Math.round(usualMin)} minutes are full. It fits from ${n.minutes} minutes.`
+export const needsTimeText = (n: Pick<NonNullable<PlateauReport['needsTime']>, 'title' | 'minutes'>, usualMin: number): string => `“${n.title}” would be the first choice, but your ${Math.round(usualMin)} minutes are full. It fits from ${n.minutes} minutes.`
 
 /** Lifts that need all their sets themselves: only one that clearly goes up can spare some. */
 export const needyLifts = (reports: readonly Pick<PlateauReport, 'lift' | 'analysis'>[]): PlateauReport['lift'][] =>

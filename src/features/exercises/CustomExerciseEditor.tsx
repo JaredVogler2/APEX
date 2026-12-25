@@ -4,6 +4,7 @@ import { navigate } from '../../app/router'
 import { saveCustomExercise, type CustomExerciseInput } from '../../data/repositories/exercises'
 import { RepoError } from '../../data/errors'
 import { TISSUE_IDS, TISSUE_LABEL, type TissueId } from '../../domain/body/regions'
+import { howTo, NO_RANGE_NOTED } from '../../domain/catalog/catalog'
 import {
   CATEGORY_LABEL,
   EQUIPMENT_LABEL,
@@ -63,7 +64,7 @@ function fromExercise(e: CatalogExercise, mode: 'edit' | 'duplicate'): CustomExe
   const { provenance: _p, source: _s, ...rest } = e as CatalogExercise & Record<string, unknown>
   void _p
   void _s
-  const base = { ...(rest as unknown as CustomExerciseInput) }
+  const base = { ...(rest as unknown as CustomExerciseInput), action: howTo(e) ?? '' }
   delete (base as Partial<CustomExerciseInput> & { liftGroup?: unknown }).liftGroup
   if (mode === 'duplicate') {
     delete base.id
@@ -80,6 +81,15 @@ const inOther = (step: number, unit: MassUnit): number => {
   const [other, unitStep] = unit === 'lb' ? (['kg', 0.25] as const) : (['lb', 0.5] as const)
   const n = Math.round(fromKg(toKg(step, unit), other) / unitStep) * unitStep
   return Math.min(STEP_MAX[other], Math.max(unitStep, n))
+}
+
+const restOf = (text: string): number | null => {
+  const n = parseNumber(text)
+  return n !== null && n >= 0 && n <= 900 ? Math.round(n) : null
+}
+const stepOf = (text: string, unit: MassUnit): number | null => {
+  const n = parseNumber(text)
+  return n !== null && n > 0 && n <= STEP_MAX[unit] ? n : null
 }
 
 export function CustomExerciseEditor({
@@ -100,7 +110,7 @@ export function CustomExerciseEditor({
   // Stay as they are typed ("2." on the way to "2.5") and are read when saving.
   const [rest, setRest] = useState('')
   const [step, setStep] = useState('')
-  const { area, asked, ask } = useAsk<'name' | 'rest' | 'step'>()
+  const { area, asked, ask } = useAsk<'name' | 'primary' | 'rest' | 'step'>()
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   useOnOpen(open, () => {
@@ -123,12 +133,12 @@ export function CustomExerciseEditor({
     ask(null)
     setError(null)
     if (!d.name.trim()) return ask('name')
-    if (!d.primary.length) return setError('Pick at least one primary muscle.')
-    const restSec = parseNumber(rest)
-    if (restSec === null || restSec < 0 || restSec > 900) return ask('rest')
-    const increment = parseNumber(step)
-    if (increment === null || increment <= 0 || increment > STEP_MAX[unit]) return ask('step')
-    const typical = { ...d.typical, restSec: [Math.round(restSec), Math.max(Math.round(restSec), d.typical.restSec[1])] as [number, number] }
+    if (!d.primary.length) return ask('primary')
+    const restSec = restOf(rest)
+    if (restSec === null) return ask('rest')
+    const increment = stepOf(step, unit)
+    if (increment === null) return ask('step')
+    const typical = { ...d.typical, restSec: [restSec, Math.max(restSec, d.typical.restSec[1])] as [number, number] }
     setBusy(true)
     try {
       const machine =
@@ -146,7 +156,7 @@ export function CustomExerciseEditor({
               ? { lb: increment, kg: inOther(increment, 'lb') }
               : { kg: increment, lb: inOther(increment, 'kg') },
         action: d.action.trim() || d.name.trim(),
-        rom: d.rom.trim() || 'As comfortable.',
+        rom: d.rom.trim() || NO_RANGE_NOTED,
         comparability: machine ? 'equipment-instance' : 'exercise',
         setTypes:
           d.tracking === 'time'
@@ -281,7 +291,9 @@ export function CustomExerciseEditor({
           </Field>
         </div>
         <ChipGroup
+          name="primary"
           label="Primary muscles"
+          error={asked === 'primary' && !d.primary.length ? 'Pick at least one.' : undefined}
           values={MUSCLE_IDS}
           selected={d.primary}
           render={(m) => MUSCLE_LABEL[m]}
@@ -337,10 +349,10 @@ export function CustomExerciseEditor({
           </div>
         </fieldset>
         <div className="grid grid-cols-2 gap-3">
-          <Field name="rest" label="Rest, at least (s)" htmlFor="cx-rest" error={asked === 'rest' ? 'Enter 0 to 900 seconds.' : undefined}>
+          <Field name="rest" label="Rest, at least (s)" htmlFor="cx-rest" error={asked === 'rest' && restOf(rest) === null ? 'Enter 0 to 900 seconds.' : undefined}>
             <TextInput id="cx-rest" inputMode="numeric" value={rest} onChange={(e) => setRest(e.target.value)} />
           </Field>
-          <Field name="step" label={`Smallest step (${unit})`} htmlFor="cx-inc" error={asked === 'step' ? `Enter a number up to ${STEP_MAX[unit]}.` : undefined}>
+          <Field name="step" label={`Smallest step (${unit})`} htmlFor="cx-inc" error={asked === 'step' && stepOf(step, unit) === null ? `Enter more than 0, up to ${STEP_MAX[unit]}.` : undefined}>
             <TextInput id="cx-inc" inputMode="decimal" value={step} onChange={(e) => setStep(e.target.value)} />
           </Field>
         </div>
@@ -363,21 +375,27 @@ export function CustomExerciseEditor({
 }
 
 function ChipGroup<T extends string>({
+  name,
   label,
+  error,
   values,
   selected,
   render,
   onToggle,
 }: {
+  /** What `useAsk` finds the group by. */
+  name?: string
   label: string
+  error?: string
   values: readonly T[]
   selected: readonly T[]
   render: (v: T) => string
   onToggle: (v: T) => void
 }) {
   return (
-    <fieldset>
+    <fieldset data-field={name}>
       <legend className="mb-2 text-[14px] font-semibold">{label}</legend>
+      {error ? <p role="alert" className="mb-2 text-[13px] font-medium text-bad">{error}</p> : null}
       <div className="flex flex-wrap gap-1.5">
         {values.map((v) => {
           const on = selected.includes(v)

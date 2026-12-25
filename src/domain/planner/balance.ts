@@ -10,11 +10,13 @@
  * something else helps clearly more. The log also adds back what was cut short. Pure.
  */
 import { BODY_REGIONS, REGION_INFO, regionSets, type BodyRegionId } from '../body/muscleBalance'
+import { inSentence } from '../catalog/catalog'
 import { equipmentAvailable, TYPICAL_GYM } from '../catalog/graph'
 import type { CatalogExercise } from '../catalog/types'
 import type { MuscleSets } from '../load/metrics'
 import { checkExercise } from '../resilience/safety'
 import type { TimeBreakdown } from '../timing/timeModel'
+import { inWords } from '../words'
 import { coverRules, coverScore, regionCredit, regionWeight, withPlanned } from './coverage'
 import { dropLastSet, workSets, type Trim } from './fit'
 import type { PlannedSlot, PlannerInput, SessionPlan } from './generate'
@@ -128,7 +130,7 @@ function balancer(input: PlannerInput, plan: SessionPlan, estimate: Estimate, re
   function done(slots: Slots, left: readonly Trim[] = []): SessionPlan {
     const added = slots.filter((s) => s.from === 'balance')
     if (!added.length && !left.length) return plan
-    const reason = `Made room for ${added.map((s) => nameOf(s.exerciseId)).join(' and ')}, which your week needs more`
+    const reason = `Made room for ${inWords(added.map((s) => inSentence(nameOf(s.exerciseId))))}, which your week needs more`
     const gaveWay = plan.slots.flatMap((was): Trim[] => {
       const is = slots.find((s) => s.exerciseId === was.exerciseId)
       const name = nameOf(was.exerciseId)

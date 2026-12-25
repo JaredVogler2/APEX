@@ -58,7 +58,7 @@ flowchart TD
   H -->|Start| R[Session runner]
   H -->|Pick another day, change| P[Plan: time breakdown · trade-offs]
   P -->|Start| R
-  H -->|Quick session| R
+  H -->|Quick workout| R
   R -->|Log set| T[Rest timer sheet · Undo · details]
   T --> R
   R -->|End| V[Session review: PRs · duration · next-session note]

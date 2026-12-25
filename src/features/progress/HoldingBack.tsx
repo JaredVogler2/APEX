@@ -5,7 +5,7 @@ import { useAttempt } from '../../app/useAttempt'
 import { useLimiters } from '../../app/useLimiters'
 import type { PlannerState } from '../../app/usePlanner'
 import { usePlanChanges } from '../../app/usePlanChanges'
-import { HOW_IT_RANKS, type Limiter, type LimiterAnswer } from '../../domain/insights/limiters'
+import { HOW_IT_RANKS, type Limiter, type LimiterAnswer, type LimiterPlace } from '../../domain/insights/limiters'
 import { onTrial } from '../../domain/review/decide'
 import { clearWords } from '../../domain/review/words'
 import { Button } from '../../ui/Button'
@@ -14,7 +14,7 @@ import { Card, SectionTitle, Skeleton } from '../../ui/primitives'
 import { Findings, HowSure, LiftNotes, RunningChanges } from './Findings'
 
 /** One finding of the ranked answer on its own, for a screen it concerns. */
-export function LimiterAdvice({ item, planner }: { item: Limiter; planner: PlannerState }) {
+export function LimiterAdvice({ item, planner, here }: { item: Limiter; planner: PlannerState; here?: LimiterPlace }) {
   const changes = usePlanChanges(planner.editEffects)
   return (
     <Card as="article" className="space-y-4" data-testid="limiter">
@@ -23,7 +23,7 @@ export function LimiterAdvice({ item, planner }: { item: Limiter; planner: Plann
         <h3 className="mt-1.5 text-[20px] font-bold leading-tight">{item.title}</h3>
         <p className="mt-1 text-[15px] text-text-2">{item.why}</p>
       </div>
-      <Findings item={item} planner={planner} running={onTrial(changes ?? [])} />
+      <Findings item={item} planner={planner} running={onTrial(changes ?? [])} here={here} />
     </Card>
   )
 }

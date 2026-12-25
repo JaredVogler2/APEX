@@ -16,10 +16,16 @@ import { cx } from '../../ui/cx'
 import { Banner, Card, EmptyState, Field, SectionTitle, Segmented, TextInput } from '../../ui/primitives'
 import { Sheet } from '../../ui/Sheet'
 import { useToast } from '../../ui/Toast'
+import { useAsk } from '../../ui/useAsk'
 import { ExerciseBrowser } from '../exercises/ExerciseBrowser'
 import { SettingsPage } from './SettingsPage'
 
 const RULE_LABEL: Record<Restriction['rule'], string> = { avoid: 'Avoid', 'no-progression': 'No load increases', 'max-load': 'Maximum load', 'rom-limit': 'Range-of-motion limit' }
+
+const positive = (text: string): number | null => {
+  const n = parseNumber(text)
+  return n !== null && n > 0 ? n : null
+}
 
 export function SettingsRestrictions() {
   const { db, ctx } = useDb()
@@ -39,15 +45,20 @@ export function SettingsRestrictions() {
   const [maxLoad, setMaxLoad] = useState('')
   const [weeks, setWeeks] = useState('4')
   const [note, setNote] = useState('')
+  const { area, asked, ask } = useAsk<'where' | 'max' | 'weeks'>()
   const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  const limit = positive(maxLoad)
+  const inWeeks = positive(weeks)
 
   async function save() {
+    ask(null)
     setError(null)
-    if (!regions.length && !exerciseIds.length) return setError('Choose at least one area or exercise.')
-    const limit = parseNumber(maxLoad)
-    if (rule === 'max-load' && !(limit !== null && limit > 0)) return setError('Enter the maximum load.')
-    const inWeeks = parseNumber(weeks)
-    if (weeks.trim() && !(inWeeks !== null && inWeeks > 0)) return setError('Enter the weeks until the review, or leave them empty.')
+    if (!regions.length && !exerciseIds.length) return ask('where')
+    if (rule === 'max-load' && !limit) return ask('max')
+    if (weeks.trim() && !inWeeks) return ask('weeks')
+    setBusy(true)
     try {
       await saveRestriction(ctx(), {
         origin, rule, regions, exerciseIds, patterns: [],
@@ -60,6 +71,8 @@ export function SettingsRestrictions() {
       toast({ message: 'Restriction saved. Plans will respect it.', tone: 'good' })
     } catch (e) {
       setError(e instanceof RepoError ? e.userMessage : 'Could not save.')
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -82,16 +95,21 @@ export function SettingsRestrictions() {
           </Card>
         ))}
       </div>
-      <div className="mt-4"><Button variant="secondary" block icon="plus" onClick={() => setOpen(true)}>Add restriction</Button></div>
+      <div className="mt-4"><Button variant="secondary" block icon="plus" onClick={() => {
+        ask(null)
+        setError(null)
+        setOpen(true)
+      }}>Add restriction</Button></div>
 
-      <Sheet open={open} onClose={() => setOpen(false)} title="New restriction" size="tall" footer={<Button variant="primary" block size="lg" onClick={() => void save()}>Save restriction</Button>}>
-        <div className="space-y-4 pb-2">
+      <Sheet open={open} onClose={() => setOpen(false)} title="New restriction" size="tall" footer={<Button variant="primary" block size="lg" loading={busy} onClick={() => void save()}>Save restriction</Button>}>
+        <div className="space-y-4 pb-2" ref={area}>
           <Segmented label="Source" value={origin} onChange={setOrigin} options={[{ value: 'clinician', label: 'From a clinician' }, { value: 'self', label: 'Self-set' }]} />
           <Field label="Rule">
             <Segmented size="sm" label="Rule" value={rule} onChange={setRule} options={[{ value: 'avoid', label: 'Avoid' }, { value: 'no-progression', label: 'No increases' }, { value: 'max-load', label: 'Max load' }]} />
           </Field>
-          <fieldset>
+          <fieldset data-field="where">
             <legend className="mb-2 text-[14px] font-semibold">Areas</legend>
+            {asked === 'where' && !regions.length && !exerciseIds.length ? <p role="alert" className="mb-2 text-[13px] font-medium text-bad">Choose at least one area, or an exercise below.</p> : null}
             <div className="flex flex-wrap gap-1.5">
               {REGION_IDS.map((r) => (
                 <button key={r} type="button" aria-pressed={regions.includes(r)} onClick={() => setRegions(regions.includes(r) ? regions.filter((x) => x !== r) : [...regions, r])} className={cx('min-h-11 rounded-full border px-3 text-[13px] font-semibold', regions.includes(r) ? 'border-text bg-text text-bg' : 'border-line text-text-2')}>{REGION_LABEL[r]}</button>
@@ -108,9 +126,9 @@ export function SettingsRestrictions() {
             </div>
           </div>
           {rule === 'max-load' ? (
-            <Field label={`Maximum load (${unit})`} htmlFor="rs-max"><TextInput id="rs-max" inputMode="decimal" value={maxLoad} onChange={(e) => setMaxLoad(e.target.value)} /></Field>
+            <Field name="max" label={`Maximum load (${unit})`} htmlFor="rs-max" error={asked === 'max' && !limit ? 'Enter the most you may lift.' : undefined}><TextInput id="rs-max" inputMode="decimal" value={maxLoad} onChange={(e) => setMaxLoad(e.target.value)} /></Field>
           ) : null}
-          <Field label="Review in (weeks, optional)" htmlFor="rs-weeks"><TextInput id="rs-weeks" inputMode="numeric" value={weeks} onChange={(e) => setWeeks(e.target.value)} /></Field>
+          <Field name="weeks" label="Review in (weeks, optional)" htmlFor="rs-weeks" error={asked === 'weeks' && weeks.trim() && !inWeeks ? 'Enter a number of weeks, or leave it empty.' : undefined}><TextInput id="rs-weeks" inputMode="numeric" value={weeks} onChange={(e) => setWeeks(e.target.value)} /></Field>
           <Field label="Note (optional)" htmlFor="rs-note"><TextInput id="rs-note" value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} /></Field>
           {error ? <Banner tone="bad" role="alert">{error}</Banner> : null}
         </div>

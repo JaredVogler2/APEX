@@ -3,7 +3,6 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { useDb, useProfile } from '../../app/db-context'
 import { back } from '../../app/router'
 import { useAttempt } from '../../app/useAttempt'
-import { RepoError } from '../../data/errors'
 import {
   addBodyMass,
   deleteBodyMass,
@@ -108,13 +107,11 @@ function WeightPanel() {
   async function save() {
     if (shown === null || shown <= 0)
       return toast({ message: 'Enter your body weight.', tone: 'warn' })
-    try {
-      await addBodyMass(ctx(), { entered: { value: shown, unit }, context })
+    await attempt(async () => {
+      const entry = await addBodyMass(ctx(), { entered: { value: shown, unit }, context })
       setValue(null)
-      toast({ message: 'Body weight saved.', tone: 'good' })
-    } catch (e) {
-      toast({ message: e instanceof RepoError ? e.userMessage : 'Could not save.', tone: 'bad' })
-    }
+      return () => deleteBodyMass(ctx(), entry.id)
+    }, 'Body weight saved.', { tone: 'good' })
   }
 
   return (

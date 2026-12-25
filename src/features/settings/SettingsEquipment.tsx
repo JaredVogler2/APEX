@@ -74,13 +74,18 @@ type Draft = Omit<EquipmentInput, 'barWeight' | 'collarsWeight' | 'stack' | 'pla
   platesText: string
   settingsText: string
 }
-type NumberField = 'bar' | 'collars' | 'stack' | 'plates' | 'dumbbells'
+type FieldName = 'name' | 'bar' | 'collars' | 'min' | 'max' | 'step' | 'plates' | 'dumbbells'
 
 const STACK_FIELDS = [
   { key: 'min', label: 'Lightest' },
   { key: 'max', label: 'Heaviest' },
   { key: 'step', label: 'Step' },
 ] as const
+const STACK_ASK = {
+  min: 'Enter the lightest weight on the stack.',
+  max: 'Enter the heaviest weight, not below the lightest.',
+  step: 'Enter how much one plate adds.',
+}
 
 function toDraft(e: Equipment | null, unit: 'lb' | 'kg', kind: EquipmentKind = 'other'): Draft {
   const src = e ?? ({ kind, name: EQUIPMENT_LABEL[kind], unit, available: true } as EquipmentInput)
@@ -107,6 +112,23 @@ function amount(text: string, min: number, max: number): number | undefined | nu
   return n !== null && n >= min && n <= max ? n : null
 }
 
+const stackOf = (d: Draft) => ({ min: amount(d.stackText.min, 0, 1000), max: amount(d.stackText.max, 0.1, 1000), step: amount(d.stackText.step, 0.1, 100) })
+
+/** The first field that can't be saved as it stands. */
+function firstWrong(d: Draft): FieldName | null {
+  if (!d.name.trim()) return 'name'
+  if (amount(d.barText, 0, 100) === null) return 'bar'
+  if (amount(d.collarsText, 0, 10) === null) return 'collars'
+  const { min, max, step } = stackOf(d)
+  if (min !== undefined || max !== undefined || step !== undefined) {
+    if (min == null) return 'min'
+    if (max == null || max < min) return 'max'
+    if (step == null) return 'step'
+  }
+  if (parsePlates(d.platesText) === null) return 'plates'
+  return parseSizes(d.dumbbellText) === null ? 'dumbbells' : null
+}
+
 function parseSettings(s: string): Record<string, string> {
   const out: Record<string, string> = {}
   for (const part of s
@@ -125,41 +147,36 @@ export function SettingsEquipment() {
   const { equipment } = useEquipment()
   const toast = useToast()
   const attempt = useAttempt()
-  const { area, ask } = useAsk<NumberField>()
+  const { area, asked, ask } = useAsk<FieldName>()
   const unit = profile?.unitSystem ?? 'lb'
   const [draft, setDraft] = useState<Draft | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
   const [newKind, setNewKind] = useState<EquipmentKind>('machine-selectorized')
+  const start = (d: Draft) => {
+    ask(null)
+    setError(null)
+    setDraft(d)
+  }
 
   async function save(d: Draft) {
+    ask(null)
     setError(null)
-    const wrong = (field: NumberField, message: string) => {
-      setError(message)
-      ask(field)
-    }
-    const { id, barText, collarsText, stackText, dumbbellText, platesText, settingsText, ...rest } = d
-    const barWeight = amount(barText, 0, 100)
-    if (barWeight === null) return wrong('bar', `Bar weight: enter a number from 0 to 100 ${d.unit}.`)
-    const collarsWeight = amount(collarsText, 0, 10)
-    if (collarsWeight === null) return wrong('collars', `Collars: enter a number from 0 to 10 ${d.unit}.`)
-    const [min, max, step] = [amount(stackText.min, 0, 1000), amount(stackText.max, 0.1, 1000), amount(stackText.step, 0.1, 100)]
-    const noStack = min === undefined && max === undefined && step === undefined
-    if (!noStack && (min == null || max == null || step == null || max < min))
-      return wrong('stack', 'Stack: enter the lightest weight, the heaviest and the step, or leave all three empty.')
-    const plates = parsePlates(platesText)
-    if (plates === null) return wrong('plates', 'Plates: use "weight x pairs", e.g. "45x4, 25x2".')
-    const dumbbells = parseSizes(dumbbellText)
-    if (dumbbells === null) return wrong('dumbbells', 'Weights: enter numbers only, e.g. "10, 12.5, 15".')
+    const wrong = firstWrong(d)
+    if (wrong) return ask(wrong)
+    const { id, barText, collarsText, stackText: _typed, dumbbellText, platesText, settingsText, ...rest } = d
+    const { min, max, step } = stackOf(d)
     const input: EquipmentInput = {
       ...rest,
       // An emptied field takes the stored value away: "not set" is not the same as 0.
-      barWeight,
-      collarsWeight,
+      barWeight: amount(barText, 0, 100) ?? undefined,
+      collarsWeight: amount(collarsText, 0, 10) ?? undefined,
       stack: min != null && max != null && step != null ? { min, max, step } : undefined,
-      ...(d.kind === 'plates' ? { plates } : {}),
-      ...(d.kind === 'dumbbells' || d.kind === 'kettlebells' ? { dumbbells } : {}),
+      ...(d.kind === 'plates' ? { plates: parsePlates(platesText) ?? undefined } : {}),
+      ...(d.kind === 'dumbbells' || d.kind === 'kettlebells' ? { dumbbells: parseSizes(dumbbellText) ?? undefined } : {}),
       settings: settingsText.trim() ? parseSettings(settingsText) : undefined,
     }
+    setBusy(true)
     try {
       if (id) await updateEquipment(ctx(), id, input)
       else await addEquipment(ctx(), input)
@@ -171,9 +188,13 @@ export function SettingsEquipment() {
           ? `${e.userMessage}${e.issues?.[0] ? ` (${e.issues[0]})` : ''}`
           : 'Could not save.',
       )
+    } finally {
+      setBusy(false)
     }
   }
 
+  // Its message goes as soon as the field is right.
+  const needs = asked && draft && firstWrong(draft) === asked ? asked : null
   const groups = KINDS.map((k) => ({
     kind: k,
     items: (equipment ?? []).filter((e) => e.kind === k),
@@ -197,10 +218,7 @@ export function SettingsEquipment() {
                 <button
                   type="button"
                   className="min-w-0 flex-1 py-1 text-left"
-                  onClick={() => {
-                    setError(null)
-                    setDraft(toDraft(e, unit))
-                  }}
+                  onClick={() => start(toDraft(e, unit))}
                 >
                   <span className="block truncate font-semibold">{e.name}</span>
                   <span className="block truncate text-[13px] text-text-2">
@@ -237,10 +255,7 @@ export function SettingsEquipment() {
         <Button
           variant="secondary"
           icon="plus"
-          onClick={() => {
-            setError(null)
-            setDraft(toDraft(null, unit, newKind))
-          }}
+          onClick={() => start(toDraft(null, unit, newKind))}
         >
           Add
         </Button>
@@ -258,10 +273,17 @@ export function SettingsEquipment() {
             : `New ${draft ? EQUIPMENT_LABEL[draft.kind].toLowerCase() : ''}`
         }
         size="tall"
+        footer={
+          draft ? (
+            <Button variant="primary" block size="lg" loading={busy} onClick={() => void save(draft)}>
+              Save
+            </Button>
+          ) : undefined
+        }
       >
         {draft ? (
           <div className="space-y-4" ref={area}>
-            <Field label="Name" htmlFor="eq-name">
+            <Field name="name" label="Name" htmlFor="eq-name" error={needs === 'name' ? 'Give it a name.' : undefined}>
               <TextInput
                 id="eq-name"
                 value={draft.name}
@@ -279,7 +301,12 @@ export function SettingsEquipment() {
               ]}
             />
             {draft.kind === 'barbell' || draft.kind === 'trap-bar' || draft.kind === 'ez-bar' ? (
-              <Field name="bar" label={`Bar weight (${draft.unit})`} htmlFor="eq-bar">
+              <Field
+                name="bar"
+                label={`Bar weight (${draft.unit})`}
+                htmlFor="eq-bar"
+                error={needs === 'bar' ? `Enter a number from 0 to 100 ${draft.unit}.` : undefined}
+              >
                 <TextInput
                   id="eq-bar"
                   inputMode="decimal"
@@ -294,6 +321,7 @@ export function SettingsEquipment() {
                 label={`Collars (${draft.unit}, total)`}
                 htmlFor="eq-col"
                 hint="Leave it empty if you don't count collars."
+                error={needs === 'collars' ? `Enter a number from 0 to 10 ${draft.unit}, or leave it empty.` : undefined}
               >
                 <TextInput
                   id="eq-col"
@@ -309,6 +337,7 @@ export function SettingsEquipment() {
                 label="Plates (weight x pairs)"
                 htmlFor="eq-plates"
                 hint='Pairs, because plates load both sides. Example: "45x4, 25x2, 10x2, 5x2, 2.5x2".'
+                error={needs === 'plates' ? 'Write each as weight x pairs, for example "45x4, 25x2".' : undefined}
               >
                 <TextInput
                   id="eq-plates"
@@ -323,6 +352,7 @@ export function SettingsEquipment() {
                 label={`Available weights (${draft.unit})`}
                 htmlFor="eq-db"
                 hint="Comma-separated, per hand."
+                error={needs === 'dumbbells' ? 'Enter numbers only, for example "10, 12.5, 15".' : undefined}
               >
                 <TextInput
                   id="eq-db"
@@ -332,19 +362,27 @@ export function SettingsEquipment() {
               </Field>
             ) : null}
             {draft.kind === 'machine-selectorized' || draft.kind === 'cable' ? (
-              <div className="grid grid-cols-3 gap-2" data-field="stack">
-                {STACK_FIELDS.map((f) => (
-                  <Field key={f.key} label={`${f.label} (${draft.unit})`} htmlFor={`eq-${f.key}`}>
-                    <TextInput
-                      id={`eq-${f.key}`}
-                      inputMode="decimal"
-                      value={draft.stackText[f.key]}
-                      onChange={(e) =>
-                        setDraft({ ...draft, stackText: { ...draft.stackText, [f.key]: e.target.value } })
-                      }
-                    />
-                  </Field>
-                ))}
+              <div>
+                <div className="grid grid-cols-3 gap-2">
+                  {STACK_FIELDS.map((f) => (
+                    <Field key={f.key} name={f.key} label={`${f.label} (${draft.unit})`} htmlFor={`eq-${f.key}`}>
+                      <TextInput
+                        id={`eq-${f.key}`}
+                        inputMode="decimal"
+                        aria-invalid={needs === f.key || undefined}
+                        value={draft.stackText[f.key]}
+                        onChange={(e) =>
+                          setDraft({ ...draft, stackText: { ...draft.stackText, [f.key]: e.target.value } })
+                        }
+                      />
+                    </Field>
+                  ))}
+                </div>
+                {needs === 'min' || needs === 'max' || needs === 'step' ? (
+                  <p role="alert" className="mt-1.5 text-[13px] font-medium text-bad">
+                    {STACK_ASK[needs]} Or leave all three empty.
+                  </p>
+                ) : null}
               </div>
             ) : null}
             {draft.kind === 'cable' ? (
@@ -413,9 +451,6 @@ export function SettingsEquipment() {
                 {error}
               </Banner>
             ) : null}
-            <Button variant="primary" block size="lg" onClick={() => void save(draft)}>
-              Save
-            </Button>
             {draft.id ? (
               <Button
                 variant="ghost"

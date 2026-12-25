@@ -637,7 +637,7 @@ export function SessionRunner({ id }: { id: string }) {
           {paused ? (
             <div className="mb-3">
               <Banner tone="info" title="Workout paused">
-                Paused time doesn't count toward your session.
+                Paused time doesn't count toward your workout.
               </Banner>
             </div>
           ) : null}

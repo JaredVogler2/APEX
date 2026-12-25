@@ -97,7 +97,7 @@ function LiftRow({ l, unit, status }: { l: Dashboard['lifts'][number]; unit: Mas
         </p>
         <p className="text-[13px] text-text-3">
           {l.trend.status === 'ok' && l.trend.slopePerWeek !== null
-            ? `Trend ${formatTrend(l.trend.slopePerWeek, unit)} (${l.trend.n} sessions)`
+            ? `Trend ${formatTrend(l.trend.slopePerWeek, unit)} (${l.trend.n} workouts)`
             : l.trend.reason}
         </p>
       </div>
@@ -177,7 +177,7 @@ function WeekOverview({ dash }: { dash: Dashboard }) {
       </div>
       <dl className="my-3 grid grid-cols-3 divide-x divide-line">
         {[
-          ['Sessions finished', dash.sessionsThisWeek],
+          ['Workouts finished', dash.sessionsThisWeek],
           ['Work sets logged', workSets],
           ['Effort recorded', workSets ? `${Math.round((rated / workSets) * 100)}%` : '—'],
         ].map(([label, value]) => (
@@ -341,10 +341,9 @@ function TrainingLoad({ dash }: { dash: Dashboard }) {
           </Card>
           {dash.avgSessionMin !== null ? (
             <Card>
-              <p className="text-[14px] font-semibold text-text-2">Sessions</p>
+              <p className="text-[14px] font-semibold text-text-2">Workouts</p>
               <p className="num mt-1 text-[15px]">
-                {dash.totalSessions} completed · average {Math.round(dash.avgSessionMin)} min (last
-                10)
+                {dash.totalSessions} done · {Math.round(dash.avgSessionMin)} minutes{dash.totalSessions > 1 ? ' on average lately' : ''}
               </p>
             </Card>
           ) : null}

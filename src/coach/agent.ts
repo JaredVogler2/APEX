@@ -51,7 +51,7 @@ export const TOOL_LABEL: Record<ToolName, string> = {
   get_recovery_profile: 'Checking recovery',
   get_equipment: 'Checking equipment',
   get_program: 'Reading your plan',
-  optimize_session: 'Planning the session',
+  optimize_session: 'Planning the workout',
   compare_blocks: 'Comparing training blocks',
   simulate_program_change: 'Previewing a plan change',
   get_exercise_supports: 'Finding supporting exercises',

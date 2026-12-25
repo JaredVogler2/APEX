@@ -17,7 +17,7 @@
  *      late never costs what the week needs most.
  * Pure: the same inputs always give the same plan (ties broken by priority, then exercise id).
  */
-import { getExercise, liftFamily } from '../catalog/catalog'
+import { getExercise, inSentence, liftFamily } from '../catalog/catalog'
 import { REGION_INFO, type BodyRegionId } from '../body/muscleBalance'
 import { REGION_WORD, type TissueId } from '../body/regions'
 import { equipmentAvailable, TYPICAL_GYM, type Inventory } from '../catalog/graph'
@@ -268,7 +268,7 @@ function planDay(input: PlannerInput, others?: MuscleSets): SessionPlan {
   const empty = (blocked: boolean): SessionPlan => ({ dayKey: day.key, title: day.label, phase, blockWeek, budgetSec, pace, estimate: estimateSession([], input.timeModel), slots: [], trimmed, warnings, notes, feasible: !blocked, blocked })
 
   if (constraints.trainingBlocked) {
-    warnings.push("Training is paused because urgent symptoms were reported. Get medical help; APEX won't plan sessions until a calm check-in.")
+    warnings.push("Training is paused because urgent symptoms were reported. Get medical help; APEX won't plan workouts until a calm check-in.")
     return empty(true)
   }
   if (phase === 'review') notes.push(`${askedLighter ? 'Lighter week, as you asked' : 'Lighter week, the last of four'}: fewer sets and more reps in reserve.`)
@@ -339,7 +339,7 @@ function planDay(input: PlannerInput, others?: MuscleSets): SessionPlan {
       }
       if (check.mode === 'blocked' || noEquipment)
         warnings.push(`${ex.name} → ${alt.name}: ${check.mode !== 'blocked' ? 'equipment not available' : sore ? `easier on your ${REGION_WORD[sore]} after your check-in` : 'because of a restriction'}.`)
-      else notes.push(`${alt.name} takes the place of ${ex.name}, which you asked not to see.`)
+      else notes.push(`${alt.name} takes the place of ${inSentence(ex.name)}, which you asked not to see.`)
       substitutedFor = ex.id
       ex = alt
     }
@@ -352,7 +352,7 @@ function planDay(input: PlannerInput, others?: MuscleSets): SessionPlan {
     let schemeKey = substitutedFor ? schemeAfterSwap(ex, spec) : spec.scheme
     if (spec.role === 'secondary' && spec.lift && input.recentHeavyLifts?.includes(spec.lift) && schemeKey !== 'technique') {
       schemeKey = 'light'
-      notes.push(`${ex.name}: kept light — ${spec.lift} was trained hard in the last two days.`)
+      notes.push(`${ex.name}: kept light, because your ${spec.lift} was trained hard in the last two days.`)
     }
     if (leads && ivFor.some((i) => i.kind === 'rep-range-lower') && (schemeKey === 'medium' || schemeKey === 'volume')) schemeKey = 'heavy'
     works.push({
@@ -536,10 +536,10 @@ function applyGoalFocus(input: PlannerInput, plan: SessionPlan, originalAccessor
   if (estimate.total > plan.budgetSec) return defer(`${exerciseLabel} does not fit today’s time budget.`)
 
   const purpose = automatic ? (maintenance ? 'focus maintenance' : 'optional goal work') : 'your goal focus'
-  const replaced = sourceSlot && exName(input.pool, sourceSlot.exerciseId)
+  const replaced = sourceSlot && inSentence(exName(input.pool, sourceSlot.exerciseId))
   const notes = existing || sourceSlot?.exerciseId === ex.id
     ? plan.notes
-    : [...plan.notes, !replaced ? `${ex.name} is added as ${purpose}.` : automatic ? `${ex.name} replaces ${replaced} as ${purpose}.` : `For ${purpose}, ${ex.name} replaces ${replaced}.`]
+    : [...plan.notes, !replaced ? `${ex.name} is added as ${purpose}.` : automatic ? `${ex.name} replaces ${replaced} as ${purpose}.` : `For ${purpose}, ${inSentence(ex.name)} replaces ${replaced}.`]
   const trimmed = index >= 0 ? plan.trimmed : plan.trimmed.filter((item) => item.exerciseId !== sourceSlot?.exerciseId)
   return { ...plan, slots, estimate, notes, trimmed, goalWork: { status: 'scheduled' } }
 }

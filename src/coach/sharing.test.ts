@@ -169,6 +169,6 @@ describe('leaving out health', () => {
     const why = 'Dip is paused by a safety rule (High load on a cautioned area: triceps tendon).'
     expect(refusal(why, true)).toBe(why)
     expect(refusal(why, false)).toBe(NOT_NOW)
-    expect(refusal('At most 6 sets of one exercise in a session.', false)).toBe('At most 6 sets of one exercise in a session.')
+    expect(refusal('At most 6 sets of one exercise in a workout.', false)).toBe('At most 6 sets of one exercise in a workout.')
   })
 })

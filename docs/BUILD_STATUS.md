@@ -183,7 +183,7 @@ before the next. Status here is updated as stages land.
 - Tests run on 2026-12-25: lint, type check, production build and secret scan clean; 1,176 unit tests passed;
   the full browser suite on phone and desktop sizes passed (309, 1 skipped by design).
 
-### 10. Going over all of it again
+### 10. Going over all of it again ✅
 - **A stalled lift gets what it needs.** "Too little work" was often followed by "use smaller jumps", because one
   more set had no room: on the default plan at 50 minutes for both squat and deadlift. Now the set can go on one
   day only, a lift with ten or more hard sets a week can give one up, and when only longer workouts would do,
@@ -215,6 +215,26 @@ before the next. Status here is updated as stages land.
   contradicted the plan's own reason for 41% of the main-lift weights in simulated training.
 - **One set asks for one change.** Taking back a set also takes back the lighter weights that were accepted because
   of it; before, logging it again asked for another cut on top.
+- **Every on-device answer was read** for ten simulated athletes, and most were rewritten in plain words. They
+  now say the same as the plateau check, count full weeks only, leave out warm-ups, and never say "keep going"
+  next to a sore area. A test reads all of them from now on. See ADR 0032.
+- **Lifts that stopped together get one change first** on the plateau check too. Each lift's own options are one
+  tap below it. In simulated training with three stopped lifts, APEX names what they share first for about one
+  athlete in five, and one of the lifts for another half.
+- **The Coach tab's list** took its own view of lifts and of the week and could contradict the plateau check. Both
+  now come from the same place.
+- **"Default session length" in Settings did nothing** while a weekly plan was active. It is "Usual workout
+  length" now, shows the plan's minutes, and changes them everywhere, with Undo.
+- **Forms point at what is missing**, at the field and in view. Weigh-ins and body measurements can be undone right
+  after saving. An exercise of one's own without notes offers "Add notes" instead of repeating its name.
+- **On narrow phones** no word is cut in two any more, and a long button gets a row of its own. Checked at 320, 360
+  and 390 px on 31 screens and the main sheets.
+- One word for one thing: "workout", never "session", unless it's about an AI connection.
+
+**Tests run on this version (2026-12-25):** lint, typecheck, production build and secret scan clean; 1,486 unit
+tests passed; full browser suite on phone and desktop layouts: 331 passed, 0 failed, 1 skipped by design (8.9
+min). The on-device coaching was scored on 960 simulated athletes (`npm run eval:coach`, results in SCIENCE.md).
+Not run: a physical iPhone, a live AI provider, `npm run eval:ai`.
 
 ## Public fitness site and product review (2026-12-06)
 

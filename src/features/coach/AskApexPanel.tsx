@@ -94,7 +94,7 @@ function IntentList({
   if (!calls.length)
     return (
       <p className="rounded-2xl bg-surface-2 p-3 text-[15px] text-text-2" data-testid="ask-empty">
-        Log a few sessions first — APEX only answers from your own records.
+        Log a few workouts first. APEX only answers from your own log.
       </p>
     )
   return (

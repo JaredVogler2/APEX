@@ -68,7 +68,7 @@ export function WorkoutHeader({
               <>
                 <span className="min-w-0 truncate">
                   {formatDuration(elapsed)} · {remaining > 0 ? `~${Math.max(1, Math.round(remaining / 60))} min left` : 'plan complete'}
-                  {overMin ? ` · ${overMin} over` : <span className="max-[359px]:hidden"> of {budgetMin} min</span>}
+                  {overMin ? ` · ${overMin} over` : remaining > 0 ? <span className="max-[359px]:hidden"> of {budgetMin} min</span> : null}
                 </span>
                 <Icon name="chevronDown" size={12} className="shrink-0" />
               </>

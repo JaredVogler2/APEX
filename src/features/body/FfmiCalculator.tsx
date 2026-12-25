@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useDb } from '../../app/db-context'
 import { RepoError } from '../../data/errors'
-import { addBodyComp } from '../../data/repositories/body'
+import { addBodyComp, deleteBodyComp } from '../../data/repositories/body'
 import { updateProfile } from '../../data/repositories/profile'
 import type { BodyComp } from '../../data/records'
 import { composition, ffmiContext, navyBodyFatPct, CM_PER_IN } from '../../domain/body/composition'
@@ -76,9 +76,14 @@ export function FfmiCalculator({
     if (!result.ok) return
     setBusy(true)
     try {
-      if (heightCm === null || Math.abs(heightCm - result.value.heightCm) > 0.5) await updateProfile(ctx(), { heightCm: Math.round(result.value.heightCm * 10) / 10 })
-      await addBodyComp(ctx(), { bodyFatPct: result.value.bodyFatPct, method, weight: { value: num(weight)!, unit }, muscle: null })
-      toast({ message: 'Saved to your body-composition tracker.', tone: 'good' })
+      const newHeight = heightCm === null || Math.abs(heightCm - result.value.heightCm) > 0.5
+      if (newHeight) await updateProfile(ctx(), { heightCm: Math.round(result.value.heightCm * 10) / 10 })
+      const entry = await addBodyComp(ctx(), { bodyFatPct: result.value.bodyFatPct, method, weight: { value: num(weight)!, unit }, muscle: null })
+      const undo = async () => {
+        await deleteBodyComp(ctx(), entry.id)
+        if (newHeight) await updateProfile(ctx(), { heightCm })
+      }
+      toast({ message: 'Saved to your body-composition tracker.', tone: 'good', action: { label: 'Undo', run: undo } })
     } catch (e) {
       toast({ message: e instanceof RepoError ? e.userMessage : 'Could not save.', tone: 'bad' })
     } finally {

@@ -107,9 +107,12 @@ export function weekReview(template: ProgramTemplate, program: ProgramLike, sess
     const paused = s.pauses.reduce((t, p) => t + Math.max(0, (p.end ?? end) - p.start), 0)
     return { id: s.id, title: s.title, localDate: s.localDate, plannedMin: s.planEstimateSec !== null ? Math.round(s.planEstimateSec / 60) : null, actualMin: s.endedAt !== null ? Math.round((end - s.startedAt - paused) / 60_000) : null }
   })
+  const daysLeft = 7 - (dayNumber(asOf) - dayNumber(ws)) - (thisWeek.some((s) => s.localDate === asOf) ? 1 : 0)
+  // Up to three workouts a week have a day of rest in between.
+  const missed = target - done > (target <= 3 ? Math.ceil(daysLeft / 2) : daysLeft)
   const message =
     done >= target
-      ? `Week complete: ${done} of ${target} sessions. Next week starts with ${nextDay.label}.`
-      : `${done} of ${target} sessions this week. Next: ${nextDay.label}. Missed days aren’t doubled up — the plan simply continues.`
+      ? `Week complete: ${done} of ${target} workouts. Next week starts with ${nextDay.label}.`
+      : `${done} of ${target} workouts this week. Next: ${nextDay.label}.${missed ? ' Missed days aren’t doubled up: the plan simply continues.' : ''}`
   return { weekIndex, phase, blockWeek, weekStart: ws, target, done, nextDay, days, adherence, sessions: recent.reverse(), message }
 }
