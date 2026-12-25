@@ -29,7 +29,7 @@ export type EvidenceKind =
 
 export interface EvidenceLink {
   route:
-    'lift' | 'session-review' | 'plateau' | 'resilience' | 'plan' | 'exercise' | 'progress' | 'goal' | 'investigation' | 'lab' | 'body'
+    'lift' | 'session-review' | 'plateau' | 'resilience' | 'plan' | 'exercise' | 'progress' | 'goal' | 'investigation' | 'lab' | 'body' | 'weekly-review'
   id?: string
 }
 
@@ -75,4 +75,14 @@ export class EvidenceRegistry {
   all(): EvidenceRecord[] {
     return [...this.#records.values()]
   }
+}
+
+/** Collects evidence while a tool writes its data, so that every reference in it has its record. */
+export function citing() {
+  const evidence: EvidenceRecord[] = []
+  const cite = (id: string, kind: EvidenceKind, label: string, link?: EvidenceLink, date?: LocalDate): string => {
+    evidence.push({ id, kind, label, ...(date ? { date } : {}), ...(link ? { link } : {}) })
+    return id
+  }
+  return { evidence, cite }
 }

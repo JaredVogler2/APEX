@@ -35,8 +35,8 @@ export interface LimiterSources {
 export type LimiterShare = Record<'recovery' | 'profile' | 'nutrition', boolean>
 const ALL: LimiterShare = { recovery: true, profile: true, nutrition: true }
 
-/** Pure: the ranked answer from what the other screens already work out. */
-export function limiterAnswer({ profile, dash, resilience, plateau, planner, weightGoal, hidden, now }: LimiterSources, share = ALL): LimiterAnswer {
+/** Pure: the ranked answer from what the other screens already work out. `limit` asks for more findings than the screens show. */
+export function limiterAnswer({ profile, dash, resilience, plateau, planner, weightGoal, hidden, now }: LimiterSources, share = ALL, limit?: number): LimiterAnswer {
   const { program } = planner
   return findLimiters({
     asOf: dash.asOf,
@@ -65,7 +65,7 @@ export function limiterAnswer({ profile, dash, resilience, plateau, planner, wei
     hidden: new Set(Object.entries(hidden).flatMap(([key, until]) => (until > now && key.startsWith(limiterHideKey('')) ? [key.slice(limiterHideKey('').length)] : []))),
     formatMax: (kg) => formatEstimate(kg, profile.unitSystem),
     formatChange: (kg) => formatMass(kg, profile.unitSystem),
-  })
+  }, limit)
 }
 
 /**

@@ -1,13 +1,10 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { createMockAdapter, type MockOptions } from '../ai/adapters/mock'
-import { resetSessionSpend, type AiDeps } from '../ai/client'
+import { resetSessionSpend } from '../ai/client'
 import { NO_CONSENT, type Consent } from '../ai/consent'
 import { AiError } from '../ai/errors'
 import { messageText } from '../ai/messages'
-import { ANTHROPIC_API_ORIGIN } from '../ai/origins'
-import { DEFAULT_AI_CONFIG, type AiConfig, type UsageEntry } from '../ai/store'
+import { DEFAULT_AI_CONFIG } from '../ai/store'
 import type { AdapterRequest, ToolCall } from '../ai/types'
-import { CredentialVault, memoryVaultStorage } from '../ai/vault'
 import { seedDemo } from '../data/demo'
 import type { ApexDB } from '../data/db'
 import {
@@ -23,6 +20,7 @@ import { getActiveProgram, listPrograms, startProgram } from '../data/repositori
 import { endSession, startSession } from '../data/repositories/sessions'
 import { startTrainingFocus } from '../data/repositories/trainingFocus'
 import { ctxFor } from '../data/repo'
+import { fakeAi as aiDeps, TRAINING } from '../test/fakeAi'
 import { testDb } from '../test/fixtures'
 import { LIMITS, runCoach } from './agent'
 import type { CoachAnswer } from './answer'
@@ -43,42 +41,12 @@ import type { WeaknessPacket } from './weakness'
 import { planSession } from '../domain/planner/generate'
 
 const NOW = Date.UTC(2026, 10, 28, 12)
-const GATEWAY = 'https://ai.example.org'
-const TOKEN = 'apex_client_' + 'k'.repeat(24)
-const TRAINING: Consent = { ...NO_CONSENT, training: true }
 const clock = { now: () => NOW, timeZone: () => 'UTC' }
 
 async function demoEnv(consent: Consent = TRAINING): Promise<{ db: ApexDB; env: CoachEnv }> {
   const db = testDb('demo')
   await seedDemo(db, NOW)
   return { db, env: await buildCoachEnv(db, { now: NOW, tz: 'UTC', consent, demo: true }) }
-}
-
-function aiDeps(reply: MockOptions['reply'], over: Partial<AiConfig> = {}, native = true) {
-  const mock = createMockAdapter({ reply, capabilities: { toolCalls: native } })
-  const vault = new CredentialVault(memoryVaultStorage())
-  const records: Omit<UsageEntry, 'id' | 'month'>[] = []
-  const config: AiConfig = {
-    ...DEFAULT_AI_CONFIG,
-    enabled: true,
-    endpoint: GATEWAY,
-    consent: TRAINING,
-    limits: { ...DEFAULT_AI_CONFIG.limits, perSessionUsd: 50, perMonthUsd: 100 },
-    ...over,
-  }
-  const deps: AiDeps = {
-    loadConfig: async () => config,
-    vault,
-    createAdapter: async () => mock,
-    record: async (e) => {
-      records.push(e)
-    },
-    monthSpend: async () => 0,
-    now: () => NOW,
-    allowlist: () => [ANTHROPIC_API_ORIGIN, GATEWAY],
-    appOrigin: () => 'https://apex.example.com',
-  }
-  return { deps, mock, vault, records, ready: () => vault.storeInMemory(TOKEN, GATEWAY) }
 }
 
 /** Every `ref` value present in the latest tool results of a request. */
@@ -123,6 +91,7 @@ describe('coach tools', () => {
       ['get_exercise_supports', { lift: 'bench' }],
       ['get_weakness_investigation', {}],
       ['get_limiters', {}],
+      ['get_weekly_review', {}],
     ] as const) {
       const r = await runTool(name, input, TOOL_NAMES, env, ctx)
       expect(r.ok, `${name}: ${r.error}`).toBe(true)
@@ -753,7 +722,7 @@ describe('proposals', () => {
     const planned = await open()
     const ask = async (minutesLeft: number) => {
       const proposals = new ProposalStore()
-      const now = await buildCoachEnv(db, { now: NOW, tz: 'UTC', consent: { ...NO_CONSENT, training: true }, demo: true })
+      const now = await buildCoachEnv(db, { now: NOW, tz: 'UTC', consent: TRAINING, demo: true })
       const r = await runTool('propose_shorter_workout', { minutesLeft, reason: 'Short on time' }, TOOL_NAMES, now, { proposals })
       expect(r.ok, r.error).toBe(true)
       return { said: r.result!.data as { everythingFits: boolean; leavesOut: string[]; stays: unknown[] }, proposal: proposals.list()[0] }

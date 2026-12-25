@@ -40,14 +40,14 @@ export interface DueReview {
   decide: (ctx: RepoCtx, action: ReviewAction) => Promise<Undo>
 }
 
-const EDIT_VERDICT: Record<EditReview['verdict'], DueReview['verdict']> = {
+export const EDIT_VERDICT: Record<EditReview['verdict'], DueReview['verdict']> = {
   met: { label: 'Worked', tone: 'good' },
   partly: { label: 'On the way', tone: 'info' },
   'not-yet': { label: 'No change yet', tone: 'warn' },
   'not-done': { label: 'Not done enough', tone: 'neutral' },
   unclear: { label: 'Too early', tone: 'neutral' },
 }
-const TRIAL_VERDICT: Record<TrialOutcome, DueReview['verdict']> = {
+export const TRIAL_VERDICT: Record<TrialOutcome, DueReview['verdict']> = {
   improved: { label: 'Improved', tone: 'good' },
   'no-change': { label: 'No change yet', tone: 'warn' },
   worse: { label: 'Went down', tone: 'warn' },

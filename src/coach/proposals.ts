@@ -18,10 +18,10 @@ import type { PlannedSet, SessionRecord } from '../data/records'
 import { PlannedSetSchema } from '../data/schema'
 import { getExercise, liftFamily } from '../domain/catalog/catalog'
 import { equipmentAvailable, TYPICAL_GYM } from '../domain/catalog/graph'
-import { PLAN_METRICS } from '../domain/planner/editReview'
+import { aimText, PLAN_METRICS } from '../domain/planner/editReview'
 import { applyEdits, describeEdit, EDIT_KINDS, EDIT_PURPOSES, type EditKind, type EditPurpose, type PlanEdit } from '../domain/planner/edits'
 import { addedSets, predictEdit, REVIEW_DAYS, suggestionKeyOf, type SuggestedEdit } from '../domain/planner/suggest'
-import type { Limiter } from '../domain/insights/limiters'
+import type { Limiter, LimiterAction } from '../domain/insights/limiters'
 import { checkExercise } from '../domain/resilience/safety'
 import type { SessionPlan } from '../domain/planner/generate'
 import { templateById } from '../domain/planner/templates'
@@ -542,6 +542,27 @@ function planEditProposal(
   }
 }
 
+/** A suggested change with the tool that can propose it and what to pass. */
+export function describeAction(a: LimiterAction, unit: MassUnit) {
+  if (a.type === 'edit') {
+    const { kind, exerciseId, withExerciseId, dayKey, sets, timesPerWeek, side, purpose } = a.edit
+    const args = { change: kind, exerciseId, withExerciseId, dayKey, sets, timesPerWeek, side, purpose }
+    return {
+      title: a.edit.title,
+      detail: `${a.edit.reason} ${a.edit.cost}`.trim(),
+      test: a.edit.prediction && `Aim: ${aimText(a.edit.prediction, (kg) => formatMass(kg, unit, { decimals: 0 }))}.`,
+      reviewDays: a.edit.reviewDays,
+      tool: 'propose_plan_edit',
+      arguments: Object.fromEntries(Object.entries(args).filter(([, v]) => v !== null && v !== undefined)),
+    }
+  }
+  const { title, detail, test, reviewDays } = a
+  const about = { title, detail, test, reviewDays }
+  if (a.type === 'trial' && a.lift !== 'all') return { ...about, tool: 'propose_intervention', arguments: { lift: a.lift, kind: a.kind } }
+  if (a.type === 'plan') return { ...about, tool: 'propose_program_change', arguments: { templateId: a.templateId, minutesPerSession: a.minutes } }
+  return { ...about, tool: null, where: a.type === 'open' ? a.to : 'progress' }
+}
+
 /** The change APEX suggests for a finding, as a proposal. Null when there is nothing to accept here. */
 export function buildFromLimiter(env: CoachEnv, item: Limiter): Proposal | null {
   const { action } = item
@@ -686,4 +707,16 @@ export async function declineProposal(ctx: RepoCtx, p: Proposal): Promise<Propos
 
 export function rejectProposal(p: Proposal, now: number): Proposal {
   return p.status === 'pending' ? ({ ...p, status: 'rejected', decidedAt: now } as Proposal) : p
+}
+
+/** Adds the change of a finding to an answer, and says so; one that is no longer safe or possible is left out. */
+export function offerLimiter(env: CoachEnv, store: ProposalStore, item: Limiter): boolean {
+  try {
+    const p = buildFromLimiter(env, item)
+    if (p) store.add(p)
+    return p !== null
+  } catch (e) {
+    if (!(e instanceof ProposalError)) throw e
+    return false
+  }
 }

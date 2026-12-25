@@ -58,6 +58,12 @@ export function formatMeasure(metric: PlanMetric, value: number, formatKg: (kg: 
   }
 }
 
+/** What a change should do: "side delts from 1.5 sets a week to 4 sets a week". */
+export function aimText(p: PlanPrediction, formatKg: (kg: number) => string): string {
+  const show = (v: number) => formatMeasure(p.metric, v, formatKg)
+  return `${p.label.toLowerCase()} ${p.baseline !== null ? `from ${show(p.baseline)} ` : ''}to ${show(p.expected)}`
+}
+
 /** Share of the predicted change that happened. 1 = all of it. */
 export function progressToward(p: PlanPrediction, measured: number): number | null {
   if (p.baseline === null) return measured >= p.expected ? 1 : p.expected > 0 ? measured / p.expected : null

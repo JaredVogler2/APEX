@@ -72,6 +72,8 @@ export interface Limiter {
   lifts: LiftKey[]
   sessionIds: string[]
   action: LimiterAction | null
+  /** Other safe changes for the same thing. */
+  alternatives: LimiterAction[]
   details: LimiterPlace | null
 }
 
@@ -222,7 +224,7 @@ function goalLine(i: LimiterInput, lift: LiftKey, kg?: number): Limiter['evidenc
   return [{ label: 'Goal', value: `${i.formatMax(l.targetKg)}, about ${i.formatMax(l.targetKg - best)} to go` }]
 }
 
-const base = { cause: null, others: [], tried: [], lifts: [], sessionIds: [], details: null, evidence: [] } satisfies Partial<Limiter>
+const base = { cause: null, others: [], tried: [], lifts: [], sessionIds: [], alternatives: [], details: null, evidence: [] } satisfies Partial<Limiter>
 const open = (to: LimiterPlace, title: string, detail: string): LimiterAction => ({ type: 'open', to, title, detail, test: null, reviewDays: null })
 
 function pain(i: LimiterInput, f: Facts): Candidate[] {
@@ -392,7 +394,7 @@ function shortOfTime(i: LimiterInput, f: Facts): { slows: boolean; item: (crowde
 }
 
 /** Causes in plain words. */
-const CAUSE: Record<HypothesisId, string> = {
+export const CAUSE: Record<HypothesisId, string> = {
   'inadequate-stimulus': 'Too little work for this lift',
   'excessive-fatigue': 'Tiredness that has built up',
   'inconsistent-execution': 'Sets that are hard to compare',
@@ -515,7 +517,9 @@ function stalledLift(i: LimiterInput, f: Facts, r: PlateauReport): Candidate {
       const { options } = fitReport(r, i.context())
       const [cause, ...rest] = plausible(r)
       const turnedDown = new Set(i.interventions.filter((x) => x.liftKey === lift && x.status === 'rejected' && dayNumber(i.asOf) - dayNumber(x.startedOn) < TURNED_DOWN_DAYS).map((x) => x.kind))
-      const option = options.find((o) => !turnedDown.has(o.kind))
+      const [first, ...alternatives] = options
+        .filter((o) => !turnedDown.has(o.kind))
+        .map((o): LimiterAction => ({ type: 'trial', lift, kind: o.kind, exerciseId: o.exerciseId ?? null, hypothesis: o.addresses[0] ?? null, status: a.status, title: o.title, detail: optionDetail(o), test: o.test.replace(/^Success: /, 'Worked if you see: '), reviewDays: o.reviewDays }))
       const m = a.metrics
       const furthest = f.stalled.length > 1 && f.toGo(lift) > 0 && f.stalled.every((x) => f.toGo(x.lift) <= f.toGo(lift))
       // Behind the other lifts as well: one answer for the lift, not two.
@@ -538,9 +542,8 @@ function stalledLift(i: LimiterInput, f: Facts, r: PlateauReport): Candidate {
         tried: triedFor(i, [lift]),
         lifts: [lift],
         sessionIds: [...a.evidence.sessionIds],
-        action: option
-          ? { type: 'trial', lift, kind: option.kind, exerciseId: option.exerciseId ?? null, hypothesis: option.addresses[0] ?? null, status: a.status, title: option.title, detail: optionDetail(option), test: option.test.replace(/^Success: /, 'Worked if you see: '), reviewDays: option.reviewDays }
-          : open('plateau', 'Look at this lift', options.length ? 'You turned down the first changes for now. The others are here.' : 'What your workouts show about it, and what you could try.'),
+        action: first ?? open('plateau', 'Look at this lift', options.length ? 'You turned down the first changes for now. The others are here.' : 'What your workouts show about it, and what you could try.'),
+        alternatives,
         details: 'plateau',
       }
     },

@@ -125,6 +125,24 @@ describe('Anthropic adapter (official SDK through the APEX boundary)', () => {
     expect((await failure(direct(cut.fn).send({ ...basic, schema }))).kind).toBe('truncated')
   })
 
+  it('structured output: the last text block is the answer', async () => {
+    const schema = z.object({ title: z.string() })
+    const block = (index: number, text: string) => [
+      sseEvent('content_block_start', { type: 'content_block_start', index, content_block: { type: 'text', text: '' } }),
+      sseEvent('content_block_delta', { type: 'content_block_delta', index, delta: { type: 'text_delta', text } }),
+      sseEvent('content_block_stop', { type: 'content_block_stop', index }),
+    ]
+    const [start, ...rest] = anthropicEvents('')
+    const f = fakeFetch(() => streamResponse([start!, ...block(0, '{"title":"Be'), ...block(1, '{"title":"Bench"}'), ...rest.slice(-2)]))
+    expect((await direct(f.fn).send({ ...basic, schema })).parsed).toEqual({ title: 'Bench' })
+  })
+
+  it('structured output: a reply that never took the required form is not used', async () => {
+    const schema = z.object({ title: z.string() })
+    const f = fakeFetch(() => streamResponse(anthropicEvents('{"title":"Bench"}', { stop: 'schema_enforcement_failed' })))
+    expect((await failure(direct(f.fn).send({ ...basic, schema }))).kind).toBe('malformed')
+  })
+
   it('a declined request surfaces as a refusal', async () => {
     const f = fakeFetch(() => streamResponse(anthropicEvents('', { stop: 'refusal' })))
     expect((await failure(direct(f.fn).send(basic))).kind).toBe('refusal')

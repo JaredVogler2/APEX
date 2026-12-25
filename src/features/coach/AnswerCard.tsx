@@ -66,7 +66,9 @@ export function AnswerCard({
           <span className="min-w-0 wrap-anywhere">
             {generated
               ? `AI-generated${message.model ? ` · ${message.model}` : ''}${message.costUsd !== null ? ` · ≈${formatUsd(message.costUsd)}` : ''} · check it against the evidence`
-              : 'On-device summary · no AI used'}
+              : message.model
+                ? `On-device summary · the reply from ${message.model} couldn’t be used${message.costUsd ? ` · ≈${formatUsd(message.costUsd)}` : ''}`
+                : 'On-device summary · no AI used'}
             {message.unverified
               ? ` · ${message.unverified} unverifiable citation${message.unverified === 1 ? '' : 's'} removed`
               : ''}

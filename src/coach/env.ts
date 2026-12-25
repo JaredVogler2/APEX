@@ -60,7 +60,7 @@ export interface CoachEnv {
   /** Where every goal stands, as on the Goals screen. */
   goals: GoalView[]
   /** The ranked answer to "what's holding me back?", with only what may be shared. Null without a plan. */
-  limiters: ((share: LimiterShare) => LimiterAnswer) | null
+  limiters: ((share: LimiterShare, limit?: number) => LimiterAnswer) | null
   /** The weekly review, as on its own screen, with only what may be shared. Null without a plan. */
   review?: ((share: LimiterShare) => WeeklyReview) | null
   strengthBenchmarks?: Record<string, number>

@@ -5,7 +5,8 @@ import { applyProposal, declineProposal, type PlanEditProposal, type Proposal } 
 import { updateMessageProposals } from '../../data/repositories/coach'
 import { ctxFor } from '../../data/repo'
 import { RepoError } from '../../data/errors'
-import { formatMeasure } from '../../domain/planner/editReview'
+import { aimText } from '../../domain/planner/editReview'
+import { checkedAgain } from '../../domain/words'
 import { formatMass } from '../../domain/units/mass'
 import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/Icon'
@@ -109,9 +110,8 @@ function Body({ p }: { p: Proposal }) {
         <div className="space-y-1 text-[14px]">
           <p className="font-semibold">{p.title}</p>
           <p className="text-text-2">{p.detail}</p>
-          <p className="text-text-2">
-            Test: {p.test} · review in {p.reviewDays} days
-          </p>
+          <p className="text-text-2">{p.test}</p>
+          <p className="text-text-2">{checkedAgain(p.reviewDays)}</p>
         </div>
       )
     case 'plan-edit':
@@ -128,19 +128,14 @@ function Body({ p }: { p: Proposal }) {
 
 function PlanEditBody({ p }: { p: PlanEditProposal }) {
   const unit = useProfile()?.unitSystem ?? 'lb'
-  const show = (v: number) => formatMeasure(p.prediction!.metric, v, (kg) => formatMass(kg, unit, { decimals: 0 }))
   return (
     <div className="flex items-start gap-3 rounded-2xl border border-line bg-surface-2/60 p-2.5 text-[14px]">
       <ExerciseThumbnail id={p.edit.withExerciseId ?? p.edit.exerciseId} />
       <div className="min-w-0 space-y-0.5">
         <p className="text-[15px] font-semibold">{p.title}</p>
         <p className="text-text-2">On {p.days.join(' and ')}</p>
-        {p.prediction ? (
-          <p className="num text-text-2">
-            Aim: {p.prediction.label.toLowerCase()} {p.prediction.baseline !== null ? `from ${show(p.prediction.baseline)} ` : ''}to {show(p.prediction.expected)}
-          </p>
-        ) : null}
-        <p className="text-text-2">Checked again in {Math.round(p.reviewDays / 7)} weeks</p>
+        {p.prediction ? <p className="num text-text-2">Aim: {aimText(p.prediction, (kg) => formatMass(kg, unit, { decimals: 0 }))}</p> : null}
+        <p className="text-text-2">{checkedAgain(p.reviewDays)}</p>
       </div>
     </div>
   )

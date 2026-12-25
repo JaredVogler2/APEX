@@ -46,6 +46,7 @@ export type IntentId =
   | 'explain-exposure'
   | 'review-focus'
   | 'investigate-weakness'
+  | 'weekly-review'
   | 'review-fueling'
   | 'ask'
 
@@ -61,9 +62,12 @@ export interface IntentDef<P extends Record<string, unknown> = Record<string, un
   needs: readonly DataCategory[]
   /** Whether local data can support this intent right now. */
   available(env: IntentAvailability, p: P): boolean
+  /** Reads one prepared set of facts in at most this many calls, instead of choosing its tools as it goes. */
+  prepared?: { calls: number; outputTokens?: number }
 }
 
-const READ_TOOLS = TOOL_NAMES.filter((n) => !n.startsWith('propose_'))
+// The facts for a second opinion hide APEX's own answer, which a normal question should start from.
+const READ_TOOLS = TOOL_NAMES.filter((n) => !n.startsWith('propose_') && n !== 'get_second_opinion_facts')
 
 function intent<P extends Record<string, unknown>>(d: IntentDef<P>): IntentDef<P> {
   return d
@@ -386,6 +390,20 @@ export const INTENTS = {
     tools: ['get_weakness_investigation'],
     needs: ['training'],
     available: (env) => env.dashboard.goals.some((goal) => goal.kind !== 'bodyweight' && !goal.achieved),
+    // The reply is short, but a model that thinks first counts that as output too.
+    prepared: { calls: 1, outputTokens: 4_000 },
+  }),
+  'weekly-review': intent({
+    id: 'weekly-review',
+    version: 1,
+    tier: 'strategist',
+    params: z.object({}),
+    label: () => 'A second opinion on my training',
+    question: () => 'These are the facts of my training. What should I act on first, if anything?',
+    tools: ['get_second_opinion_facts'],
+    needs: ['training'],
+    available: (env) => env.dashboard.totalSessions >= 3,
+    prepared: { calls: 2 },
   }),
   'review-fueling': intent({
     id: 'review-fueling',

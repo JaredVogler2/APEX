@@ -74,8 +74,8 @@ export function useAskFlow(): {
     }
     if (opts.forceLocal || !aiReady || !status?.ready || !config)
       return go(call, { ...opts, forceLocal: true })
-    if (call.id === 'investigate-weakness' && !config.consent.training)
-      return go(call, { ...opts, forceLocal: true })
+    // Without the facts there is nothing to ask about.
+    if (resolveIntent(call)?.def.prepared && !config.consent.training) return go(call, { ...opts, forceLocal: true })
     const categories = categoriesFor(call, config.consent)
     if (needsAck(config, status.origin, categories)) {
       setPending({ call, opts, origin: status.origin, categories })

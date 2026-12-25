@@ -126,15 +126,32 @@ describe('the on-device review', () => {
     expect(r.proposals).toEqual([])
   })
 
-  it('works for every known problem without a single dangling sentence', async () => {
+  it('works for every known problem without a single dangling sentence, and so does the weekly review', async () => {
     for (const [name, c] of Object.entries(CASES) as [string, AthleteCase][]) {
-      const { r } = await review(c)
-      for (const text of [r.answer.headline, r.answer.summary, ...r.answer.points.map((p) => p.text)].filter(Boolean)) {
-        expect(text, name).toMatch(/[.!?]$/)
-        expect(text, name).not.toMatch(/undefined|null|NaN|\.\.|\s{2}/)
+      const { s, r } = await review(c)
+      const week = await localAnswer({ id: 'weekly-review', params: {} }, s.env)
+      for (const { answer, evidence } of [r, week]) {
+        for (const text of [answer.headline, answer.summary, ...answer.points.map((p) => p.text)].filter(Boolean)) {
+          expect(text, name).toMatch(/[.!?]$/)
+          expect(text, name).not.toMatch(/undefined|null|NaN|\.\.|\s{2}/)
+        }
+        for (const p of answer.points) for (const id of p.evidence) expect(evidence.some((e) => e.id === id), id).toBe(true)
       }
     }
-  }, 60_000)
+  }, 90_000)
+
+  it('of the week leads with its one decision, and with a change to accept only if that is the decision', async () => {
+    const week = async (c: AthleteCase) => localAnswer({ id: 'weekly-review', params: {} }, (await knownAthlete(c)).env)
+    const stalled = await week(CASES.benchStalled)
+    expect(stalled.answer.headline).toBe('Your bench press has stopped improving.')
+    expect(stalled.answer.points[0]).toMatchObject({ type: 'recommendation', text: 'Try the close-grip bench press for your bench.' })
+    expect(stalled.proposals).toMatchObject([{ kind: 'intervention', lift: 'bench' }])
+    expect(stalled.answer.points.map((p) => p.text).join(' ')).toMatch(/Bench press: as expected\. \d+ lb now\. Expected about \d+ lb/)
+    const fine = await week(CASES.onTrack)
+    expect(fine.answer.points.map((p) => p.type)).not.toContain('recommendation')
+    expect(fine.proposals).toEqual([])
+    expect((await week({ ...CASES.onTrack, weeks: 0 })).answer.kind).toBe('insufficient-data')
+  }, 30_000)
 })
 
 describe('For you', () => {

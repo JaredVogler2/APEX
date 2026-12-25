@@ -46,7 +46,10 @@ describe('training tools without recovery consent', () => {
         for (const input of INPUTS[name] ?? [{}]) {
           const r = await runTool(name, input, TOOL_NAMES, { ...now, consent: { ...TRAINING, recovery } }, { proposals: new ProposalStore() })
           expect(r.error ?? '', name).not.toMatch(/Invalid input|failed on local data/)
-          said[key].push([`${name} ${JSON.stringify(input)}`, r.ok ? JSON.stringify([r.result!.title, r.result!.data]) : r.error!])
+          const text = r.ok ? JSON.stringify([r.result.title, r.result.data]) : r.error
+          said[key].push([`${name} ${JSON.stringify(input)}`, text])
+          // An answer made from it has to remember that health was part of it.
+          if (r.ok && TELLS.test(text)) expect(r.used, name).toContain('recovery')
         }
   }
   beforeAll(async () => {

@@ -2,6 +2,7 @@ import { useEffect, type ReactNode } from 'react'
 import { useProfile } from '../../app/db-context'
 import { back, Link, type Route } from '../../app/router'
 import type { PlannerState } from '../../app/usePlanner'
+import { useAiReadiness } from '../../app/useAi'
 import { useTodayPlan } from '../../app/useToday'
 import { useWeeklyReview, type WeeklyReview } from '../../app/weeklyReview'
 import { exerciseName } from '../../domain/catalog/catalog'
@@ -17,6 +18,7 @@ import { Badge, Card, EmptyState, PageHeader, SectionTitle, Skeleton, Stat } fro
 import { Findings, HowSure, LiftNotes, RunningChanges } from '../progress/Findings'
 import { BackButton } from '../settings/SettingsPage'
 import { ReviewCard } from '../train/ReviewCard'
+import { SecondOpinion } from './SecondOpinion'
 
 /** Bests shown before the rest is folded away. */
 const BESTS = 4
@@ -54,6 +56,7 @@ export function WeeklyReviewScreen() {
 }
 
 function Review({ review, planner, unit }: { review: WeeklyReview; planner: PlannerState; unit: MassUnit }) {
+  const { config } = useAiReadiness()
   const { decision, checks, answer } = review
   // What the decision shows already isn't listed again.
   const shown = decision.kind === 'review' ? [decision.change.id] : decision.kind === 'wait' ? decision.changes.map((c) => c.id) : []
@@ -63,6 +66,7 @@ function Review({ review, planner, unit }: { review: WeeklyReview; planner: Plan
   return (
     <>
       <Decision review={review} planner={planner} />
+      <SecondOpinion review={review} />
       <YourWeek review={review} unit={unit} />
       {checks.length ? <Expected review={review} unit={unit} /> : null}
       <Ahead review={review} unit={unit} />
@@ -73,6 +77,9 @@ function Review({ review, planner, unit }: { review: WeeklyReview; planner: Plan
         </>
       ) : null}
       {others.length ? <Others items={others} held={decision.kind === 'wait'} /> : null}
+      {config && !config.enabled ? (
+        <div className="card mt-5 px-4"><NextLink to={{ name: 'settings-section', section: 'ai' }}>Get a second opinion from your own AI</NextLink></div>
+      ) : null}
     </>
   )
 }

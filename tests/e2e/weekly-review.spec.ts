@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { expectAccessible, expectNoHorizontalOverflow, onboardSkipping, onboardWithLifts, seedWorkouts, stalledBench } from './helpers'
+import { connectDirect, openCoach, provider, textAnswer } from './provider'
 
 test.use({ timezoneId: 'UTC' })
 
@@ -89,6 +90,66 @@ test.describe('weekly review', () => {
     await expect(due).toHaveCount(0)
     // It goes on, so it is listed as running, with its new date.
     await expect(page.getByTestId('running-changes')).toContainText('Next look on')
+  })
+
+  test('the athlete’s own AI gives a second opinion on the same facts, and its change can be tried', async ({ page, context }) => {
+    const seen = await provider(context, (messages) => {
+      const changes = [...messages.matchAll(/\\"ref\\":\\"(option:stall:bench\.\d+)\\",\\"what\\":\\"([^"\\]+)/g)]
+      return textAnswer({
+        finding: 'limiter:stall:bench',
+        explanation: null,
+        change: changes.find((m) => /back-off/i.test(m[2]!))![1]!,
+        reasons: [{ text: 'Your bench press has had no new best for a while.', evidence: ['limiter:stall:bench'] }, { text: 'You will bench 995 lb.', evidence: ['lift:bench'] }],
+        against: null,
+        runnerUp: null,
+        expect: 'A new best on the bench press.',
+        sure: 'medium',
+        alsoNoticed: null,
+        wouldHelp: [],
+      }, 'claude-sonnet-5-5')
+    })
+    await onboardWithLifts(page)
+    await seedWorkouts(page, stalledBench())
+    // Without an AI, only the end of the review mentions one.
+    await page.goto('/review')
+    await expect(page.getByRole('link', { name: 'Get a second opinion from your own AI' })).toBeVisible()
+    await expect(page.getByTestId('second-opinion')).toHaveCount(0)
+
+    await connectDirect(page, true)
+    await openCoach(page)
+    await card(page).click()
+    const opinion = page.getByTestId('second-opinion')
+    await expect(opinion).toContainText('Your AI gets the same facts without APEX’s answer')
+    await expectAccessible(page)
+    await opinion.getByRole('button', { name: 'Ask your AI' }).click()
+    const consent = page.getByRole('dialog', { name: 'Before APEX asks the AI' })
+    await expect(consent.getByTestId('ask-categories')).toHaveText('Training summaries')
+    expect(seen).toHaveLength(0)
+    await consent.getByRole('button', { name: 'Ask', exact: true }).click()
+
+    const answer = page.getByTestId('coach-answer')
+    await expect(answer.getByTestId('answer-headline')).toHaveText('Your AI sees the same problem, but would try something else.')
+    await expect(answer).toContainText('APEX’s own answer: your bench press has stopped improving.')
+    // What isn't in the facts never reaches the athlete, and they read that something was left out.
+    await expect(answer).not.toContainText('995')
+    await expect(answer).toContainText('APEX left out one thing it said')
+    expect(seen).toHaveLength(1)
+    await expectAccessible(page)
+    await expectNoHorizontalOverflow(page, 'second opinion')
+    const proposal = page.getByTestId('proposal-card')
+    await expect(proposal).toContainText(/back-off/i)
+    await proposal.getByRole('button', { name: 'Accept' }).click()
+    await page.getByRole('button', { name: 'Start change' }).click()
+    await expect(proposal).toContainText('Accepted')
+
+    // Back on the review: the opinion is there to read again, without paying twice.
+    await openCoach(page)
+    await card(page).click()
+    await expect(opinion).toContainText('Your AI sees the same problem, but would try something else.')
+    await expect(opinion.getByRole('button', { name: 'Ask again' })).toBeVisible()
+    await expect(page.getByTestId('running-changes')).toContainText(/back-off/i)
+    await expectAccessible(page)
+    expect(seen).toHaveLength(1)
   })
 
   test('a new athlete reads when the first one comes', async ({ page }) => {

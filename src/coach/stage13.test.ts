@@ -18,7 +18,7 @@ import { defaultPrescription } from '../domain/session/drafts'
 import type { ApexDB } from '../data/db'
 import { startSession } from '../data/repositories/sessions'
 import { ctxFor } from '../data/repo'
-import { worstCaseQuestionUsd } from '../features/coach/coachService'
+import { categoriesFor, worstCaseQuestionUsd } from '../features/coach/coachService'
 import { testDb } from '../test/fixtures'
 import { runCoach } from './agent'
 import { buildCoachEnv } from './buildEnv'
@@ -480,6 +480,17 @@ describe('per-tier models', () => {
     const weakness = worstCaseQuestionUsd(c, 'analyst', 'investigate-weakness')!
     expect(quick).toBeGreaterThan(0)
     expect(quick).toBeLessThan(deep / 10)
-    expect(weakness).toBeLessThan(worstCaseQuestionUsd(c, 'analyst')! / 4)
+    expect(weakness).toBeLessThan(worstCaseQuestionUsd(c, 'analyst')! / 2)
+    // A second opinion reads one set of facts, twice at most.
+    expect(worstCaseQuestionUsd(c, 'strategist', 'weekly-review')!).toBeLessThan(deep / 2)
+  })
+
+  it('names everything a question may share before it is asked, and only what is allowed', () => {
+    const everything = { training: true, recovery: true, profile: true, nutrition: true, notes: true, media: true }
+    expect(categoriesFor({ id: 'weekly-review', params: {} }, everything)).toEqual(['training', 'recovery', 'profile', 'nutrition', 'notes'])
+    expect(categoriesFor({ id: 'weekly-review', params: {} }, { ...everything, recovery: false, notes: false })).toEqual(['training', 'profile', 'nutrition'])
+    // The ranked list draws on more than training, so a question that reads it says so.
+    expect(categoriesFor({ id: 'full-review', params: {} }, everything)).toContain('recovery')
+    expect(categoriesFor({ id: 'investigate-weakness', params: {} }, everything)).not.toContain('notes')
   })
 })

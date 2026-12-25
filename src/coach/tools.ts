@@ -29,12 +29,13 @@ import { areaStatusLabel, summarizeAreas } from '../domain/resilience/groups'
 import { estimate1rm } from '../domain/strength/e1rm'
 import { dayNumber, formatLocalDate, type LocalDate } from '../domain/time/time'
 import { formatMass } from '../domain/units/mass'
-import type { LimiterAction } from '../domain/insights/limiters'
 import { optionDetail } from '../domain/plateau/onPlan'
 import { shareableReport } from '../domain/plateau/report'
 import type { CoachEnv } from './env'
 import type { EvidenceRecord } from './evidence'
+import { caseFile } from './caseFile'
 import { refusal, withoutHealth } from './sharing'
+import { weeklyReviewFacts } from './weekFacts'
 import { weaknessScope } from './intents'
 import { weaknessEvidence } from './weakness'
 import {
@@ -44,6 +45,7 @@ import {
   buildSetLog,
   buildFitWorkout,
   buildWorkout,
+  describeAction,
   describePrescription,
   ProposalError,
   type Proposal,
@@ -64,27 +66,6 @@ const LIFT_EXERCISE: Record<Lift, string> = {
 }
 const DAY_MS = 86_400_000
 
-/** A suggested change with the tool that can propose it and what to pass. */
-function describeAction(a: LimiterAction) {
-  if (a.type === 'edit') {
-    const { kind, exerciseId, withExerciseId, dayKey, sets, timesPerWeek, side, purpose } = a.edit
-    const args = { change: kind, exerciseId, withExerciseId, dayKey, sets, timesPerWeek, side, purpose }
-    return {
-      title: a.edit.title,
-      detail: `${a.edit.reason} ${a.edit.cost}`.trim(),
-      target: a.edit.prediction,
-      reviewDays: a.edit.reviewDays,
-      tool: 'propose_plan_edit',
-      arguments: Object.fromEntries(Object.entries(args).filter(([, v]) => v !== null && v !== undefined)),
-    }
-  }
-  const { title, detail, test, reviewDays } = a
-  const about = { title, detail, test, reviewDays }
-  if (a.type === 'trial' && a.lift !== 'all') return { ...about, tool: 'propose_intervention', arguments: { lift: a.lift, kind: a.kind } }
-  if (a.type === 'plan') return { ...about, tool: 'propose_program_change', arguments: { templateId: a.templateId, minutesPerSession: a.minutes } }
-  return { ...about, tool: null, where: a.type === 'open' ? a.to : 'progress' }
-}
-
 export interface ToolResult {
   title: string
   data: unknown
@@ -100,6 +81,8 @@ interface ToolDef<I> {
   description: string
   /** Consent category of the data this tool returns (checked again at egress). */
   category: DataCategory
+  /** Other categories the result draws on as well while they are shared. */
+  uses?: readonly DataCategory[]
   input: z.ZodType<I>
   /** Catalog facts only: the same for everyone, so general advice about pain may stay. */
   general?: true
@@ -205,6 +188,16 @@ function summarizePlan(env: CoachEnv, plan: SessionPlan) {
 }
 
 export const TOOLS = {
+  get_weekly_review: def({
+    name: 'get_weekly_review',
+    description:
+      'The last training week as the Weekly review screen shows it: what was done against the plan, new bests, how each lift did against what was expected four weeks ago, the review’s one decision with its suggested change, the changes being tried and what comes next.',
+    category: 'training',
+    uses: ['recovery', 'profile', 'nutrition'],
+    input: z.object({}),
+    run: (_input, env) => weeklyReviewFacts(env),
+  }),
+
   get_lift_history: def({
     name: 'get_lift_history',
     description:
@@ -280,6 +273,7 @@ export const TOOLS = {
     description:
       'Summary of one logged workout (default: the most recent): exercises, sets with loads/reps/RIR, duration vs budget, hard sets.',
     category: 'training',
+    uses: ['notes'],
     input: z.object({ sessionId: z.string().max(100).optional() }),
     async run({ sessionId }, env) {
       const id = sessionId?.replace(/^session:/, '')
@@ -406,6 +400,7 @@ export const TOOLS = {
     description:
       'Every active goal as the Goals screen shows it: strength goals (a total or one lift) with target, date, estimated max, confirmed singles, odds and likely date; weekly goals (sets for a muscle, days of tendon work, workouts) with their weeks so far and what the plan holds.',
     category: 'training',
+    uses: ['recovery'],
     input: z.object({}),
     async run(_input, env) {
       const { unit, asOf } = env
@@ -468,6 +463,7 @@ export const TOOLS = {
     description:
       'APEX’s ranked answer to “what is holding me back?”: the findings in order of importance, why each comes where it does, its evidence, the likely cause, other explanations, and one suggested change with its test. The order follows fixed rules. To propose a suggested change, pass its arguments to the tool it names.',
     category: 'training',
+    uses: ['recovery', 'profile', 'nutrition'],
     input: z.object({}),
     run(_input, env) {
       const answer = env.limiters?.(env.consent) ?? null
@@ -490,7 +486,7 @@ export const TOOLS = {
             otherExplanations: x.others,
             alreadyTried: x.tried,
             lifts: x.lifts,
-            suggestedChange: x.action && describeAction(x.action),
+            suggestedChange: x.action && describeAction(x.action, env.unit),
           })),
           alreadyTrying: answer?.trying ?? [],
           waitingFor: answer?.waitingFor ?? null,
@@ -507,6 +503,7 @@ export const TOOLS = {
     description:
       'Deterministic plateau analysis per lift: status, confidence, metrics, ranked hypotheses with evidence for/against, safe ranked options and any running change.',
     category: 'training',
+    uses: ['recovery', 'profile'],
     input: z.object({ lift: liftInput.optional() }),
     run({ lift }, env) {
       const reports = (env.plateau?.reports ?? []).filter((r) => !lift || r.lift === lift).map((r) => shareableReport(r, env.consent))
@@ -653,6 +650,7 @@ export const TOOLS = {
     description:
       'Connective-tissue exposure per body area: last 7 days vs the prior 28-day baseline, targeted conditioning, last exercise and days since.',
     category: 'training',
+    uses: ['recovery'],
     input: z.object({}),
     run(_input, env) {
       // Symptom-derived area states are recovery data: hidden unless the athlete shares it.
@@ -699,6 +697,7 @@ export const TOOLS = {
     description:
       'Recent symptom check-ins (last 14 days: area, pain 0–10, quality, warning signs) and the safety rules currently applied. Requires the athlete to share recovery data.',
     category: 'recovery',
+    uses: ['notes'],
     input: z.object({}),
     run(_input, env) {
       const evidence: EvidenceRecord[] = []
@@ -1071,6 +1070,15 @@ export const TOOLS = {
         }],
       }
     },
+  }),
+
+  get_second_opinion_facts: def({
+    name: 'get_second_opinion_facts',
+    description: 'The facts behind the weekly review without APEX’s own answer, for an independent second opinion.',
+    category: 'training',
+    uses: ['recovery', 'profile', 'nutrition', 'notes'],
+    input: z.object({}),
+    run: (_input, env) => caseFile(env),
   }),
 
   compare_blocks: def({
@@ -1605,10 +1613,29 @@ export function toolSpecs(names: readonly ToolName[]): ToolSpec[] {
   })
 }
 
-export interface ToolRun {
-  ok: boolean
-  result?: ToolResult
-  error?: string
+export type ToolRun =
+  | { ok: true; result: ToolResult; /** Every category the result really draws on. */ used: DataCategory[]; error?: undefined }
+  | { ok: false; error: string; result?: undefined; used?: undefined }
+
+/** Every category a tool's result can draw on; a plan can always mention why an exercise is out. */
+export function toolCategories(name: ToolName): DataCategory[] {
+  const t = TOOLS[name] as ToolDef<unknown>
+  return [...new Set<DataCategory>([t.category, ...(t.uses ?? []), ...(t.general ? [] : ['recovery' as const])])]
+}
+
+/** What is said either way, without the hint that something may be missing. */
+const facts = (r: ToolResult) => JSON.stringify({ ...(r.data as object), incomplete: undefined })
+
+/** The categories a result draws on, found by leaving them out: an answer remembers them for later. */
+async function categoriesOf(t: ToolDef<unknown>, input: unknown, env: CoachEnv, ctx: ToolCtx, result: ToolResult): Promise<DataCategory[]> {
+  const used = new Set<DataCategory>([t.category])
+  const extra = (t.uses ?? []).filter((c) => env.consent[c])
+  if (extra.length) {
+    const consent = { ...env.consent, ...Object.fromEntries(extra.map((c) => [c, false])) }
+    if (facts(await t.run(input, { ...env, consent }, ctx)) !== facts(result)) for (const c of extra) used.add(c)
+  }
+  if (env.consent.recovery && !t.general && facts({ ...result, data: withoutHealth(result.data) }) !== facts(result)) used.add('recovery')
+  return [...used]
 }
 
 /** Validates the model's input and runs one tool. Never throws. */
@@ -1638,7 +1665,7 @@ export async function runTool(
   const all = env.consent.recovery || !!t.general
   try {
     const result = await t.run(parsed.data, env, ctx)
-    return { ok: true, result: all ? result : { ...result, data: withoutHealth(result.data) } }
+    return { ok: true, result: all ? result : { ...result, data: withoutHealth(result.data) }, used: await categoriesOf(t, parsed.data, env, ctx, result) }
   } catch (e) {
     return {
       ok: false,

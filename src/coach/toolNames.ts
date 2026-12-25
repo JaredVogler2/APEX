@@ -4,6 +4,7 @@
  */
 export const TOOL_NAMES = [
   'get_limiters',
+  'get_weekly_review',
   'get_lift_history',
   'get_session_summary',
   'get_strength_trends',
@@ -26,6 +27,7 @@ export const TOOL_NAMES = [
   'get_weakness_investigation',
   'get_workout_energy',
   'get_fueling_plan',
+  'get_second_opinion_facts',
   'propose_program_change',
   'propose_plan_edit',
   'propose_workout',

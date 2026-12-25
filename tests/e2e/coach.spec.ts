@@ -1,123 +1,29 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { expectNoHorizontalOverflow } from './helpers'
-
-// Built at runtime: no key-shaped literal exists in the repository (secret scan).
-const KEY = ['sk', 'ant', 'api03', `${'COACH'.repeat(9)}Q7`].join('-')
-const API = 'https://api.anthropic.com'
-const CORS = {
-  'access-control-allow-origin': '*',
-  'access-control-allow-methods': 'GET, POST, OPTIONS',
-  'access-control-allow-headers':
-    'authorization, content-type, accept, anthropic-version, anthropic-beta, anthropic-dangerous-direct-browser-access',
-}
-
-const sse = (event: string, data: unknown) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`
-const start = (model = 'claude-opus-5-5') =>
-  sse('message_start', {
-    type: 'message_start',
-    message: {
-      id: 'msg_e2e',
-      type: 'message',
-      role: 'assistant',
-      model,
-      content: [],
-      stop_reason: null,
-      stop_sequence: null,
-      usage: { input_tokens: 900, output_tokens: 1 },
-    },
-  })
-const end = (stop: string) =>
-  sse('message_delta', {
-    type: 'message_delta',
-    delta: { stop_reason: stop, stop_sequence: null },
-    usage: { output_tokens: 40 },
-  }) + sse('message_stop', { type: 'message_stop' })
-
-function toolUse(name: string, input: unknown): string {
-  return (
-    start() +
-    sse('content_block_start', {
-      type: 'content_block_start',
-      index: 0,
-      content_block: { type: 'tool_use', id: 'toolu_e2e_1', name, input: {} },
-    }) +
-    sse('content_block_delta', {
-      type: 'content_block_delta',
-      index: 0,
-      delta: { type: 'input_json_delta', partial_json: JSON.stringify(input) },
-    }) +
-    sse('content_block_stop', { type: 'content_block_stop', index: 0 }) +
-    end('tool_use')
-  )
-}
-
-function textAnswer(json: unknown, model?: string): string {
-  return (
-    start(model) +
-    sse('content_block_start', {
-      type: 'content_block_start',
-      index: 0,
-      content_block: { type: 'text', text: '' },
-    }) +
-    sse('content_block_delta', {
-      type: 'content_block_delta',
-      index: 0,
-      delta: { type: 'text_delta', text: JSON.stringify(json) },
-    }) +
-    sse('content_block_stop', { type: 'content_block_stop', index: 0 }) +
-    end('end_turn')
-  )
-}
-
-interface Seen {
-  url: string
-  body: Record<string, unknown>
-}
+import { API, connectDirect, CORS, KEY, openCoach, provider, textAnswer, toolUse, type Seen } from './provider'
 
 /** A scripted provider: first a tool call, then an answer citing evidence from the tool result. */
-async function scriptedProvider(context: BrowserContext): Promise<Seen[]> {
-  const seen: Seen[] = []
-  await context.route(`${API}/**`, async (route) => {
-    const req = route.request()
-    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS })
-    const body = JSON.parse(req.postData() ?? '{}') as {
-      messages: { role: string; content: unknown }[]
-    }
-    seen.push({ url: req.url(), body })
-    const flat = JSON.stringify(body.messages)
-    const hasResult = flat.includes('tool_result')
-    if (!hasResult) {
-      await route.fulfill({
-        status: 200,
-        headers: { ...CORS, 'content-type': 'text/event-stream' },
-        body: toolUse('get_goal_status', {}),
-      })
-      return
-    }
-    const refs = [...flat.matchAll(/\\"ref\\":\\"((?:goal|set):[^"\\]+)\\"/g)].map((m) => m[1]!)
-    await route.fulfill({
-      status: 200,
-      headers: { ...CORS, 'content-type': 'text/event-stream' },
-      body: textAnswer({
-        kind: 'explanation',
-        headline: 'Your bench goal is closest; the total needs confirmed singles.',
-        summary: 'Mocked provider response for an end-to-end test.',
-        points: [
-          {
-            type: 'observation',
-            text: 'Goal progress comes from confirmed singles.',
-            evidence: [...refs.slice(0, 2), 'goal:does-not-exist'],
-          },
-        ],
-        proposalIds: [],
-        followUps: ['What should I test next?'],
-        needs: [],
-      }),
+const scriptedProvider = (context: BrowserContext): Promise<Seen[]> =>
+  provider(context, (messages) => {
+    if (!messages.includes('tool_result')) return toolUse('get_goal_status', {})
+    const refs = [...messages.matchAll(/\\"ref\\":\\"((?:goal|set):[^"\\]+)\\"/g)].map((m) => m[1]!)
+    return textAnswer({
+      kind: 'explanation',
+      headline: 'Your bench goal is closest; the total needs confirmed singles.',
+      summary: 'Mocked provider response for an end-to-end test.',
+      points: [
+        {
+          type: 'observation',
+          text: 'Goal progress comes from confirmed singles.',
+          evidence: [...refs.slice(0, 2), 'goal:does-not-exist'],
+        },
+      ],
+      proposalIds: [],
+      followUps: ['What should I test next?'],
+      needs: [],
     })
   })
-  return seen
-}
 
 async function loadDemo(page: Page) {
   await page.goto('/')
@@ -128,41 +34,12 @@ async function loadDemo(page: Page) {
   })
 }
 
-async function connectDirect(page: Page, shareTraining: boolean) {
-  await page.goto('/settings/ai')
-  await page.getByRole('switch', { name: 'Use an AI coach' }).click()
-  await page.getByRole('radio', { name: /Direct to Anthropic/ }).click()
-  const sheet = page.getByRole('dialog', { name: 'Direct connection risks' })
-  await sheet.getByText('I understand and accept these risks').click()
-  await sheet.getByRole('button', { name: 'Use direct connection' }).click()
-  await page.getByLabel('Anthropic API key').fill(KEY)
-  await page.getByRole('button', { name: 'Use for this session' }).click()
-  await expect(page.getByTestId('ai-status')).toContainText('Ready')
-  if (shareTraining) await page.getByRole('switch', { name: 'Training summaries' }).click()
-}
-
-/** In-app navigation: a reload would (correctly) forget a memory-only credential. */
-async function openCoach(page: Page) {
-  await page.getByRole('link', { name: 'Coach', exact: true }).click()
-  await expect(page.getByRole('heading', { name: 'Coach', level: 1 })).toBeVisible()
-}
-
 test.describe('coach', () => {
   test('starts a strength investigation from Progress and grounds one AI review in the two goals', async ({
     page,
     context,
   }) => {
-    const seen: Record<string, unknown>[] = []
-    await context.route(`${API}/**`, async (route) => {
-      if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS })
-      const body = JSON.parse(route.request().postData() ?? '{}') as Record<string, unknown>
-      seen.push(body)
-      await route.fulfill({
-        status: 200,
-        headers: { ...CORS, 'content-type': 'text/event-stream' },
-        body: textAnswer({ pathRefs: [], alternativeRef: null, comparison: null, checkRef: null }, 'claude-sonnet-5-5'),
-      })
-    })
+    const seen = await provider(context, () => textAnswer({ pathRefs: [], alternativeRef: null, comparison: null, checkRef: null }, 'claude-sonnet-5-5'))
     await loadDemo(page)
     await connectDirect(page, true)
     await page.getByRole('link', { name: 'Progress', exact: true }).click()
@@ -179,10 +56,10 @@ test.describe('coach', () => {
     await expect(answer).toContainText('1,000 lb total')
     await expect(answer).toContainText('315 lb bench')
     expect(seen).toHaveLength(1)
-    expect(seen[0]?.model).toBe('claude-sonnet-5-5')
-    expect(JSON.stringify(seen[0]?.messages)).toContain('Strength goal investigation')
-    expect(JSON.stringify(seen[0]?.messages)).toContain('1,000 lb total')
-    expect(JSON.stringify(seen[0]?.messages)).toContain('315 lb bench')
+    expect(seen[0]?.body.model).toBe('claude-sonnet-5-5')
+    expect(JSON.stringify(seen[0]?.body.messages)).toContain('Strength goal investigation')
+    expect(JSON.stringify(seen[0]?.body.messages)).toContain('1,000 lb total')
+    expect(JSON.stringify(seen[0]?.body.messages)).toContain('315 lb bench')
   })
 
   test('without AI: on-device answers with evidence; an accepted proposal applies once, a declined one changes nothing', async ({

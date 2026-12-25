@@ -9,13 +9,13 @@ import { finalizeAnswer } from './answer'
 import type { CoachEnv } from './env'
 import { EvidenceRegistry } from './evidence'
 import { resolveIntent, type IntentCall } from './intents'
-import { buildFromLimiter, buildIntervention, buildWorkout, ProposalError, ProposalStore } from './proposals'
-import { runTool, toolCategory, TOOL_NAMES, type ToolName } from './tools'
+import { buildIntervention, buildWorkout, offerLimiter, ProposalError, ProposalStore } from './proposals'
+import { runTool, TOOL_NAMES, type ToolName } from './tools'
 import type { Limiter, LimiterAnswer } from '../domain/insights/limiters'
 import { inSentence } from '../domain/catalog/catalog'
 import { planSession } from '../domain/planner/generate'
 import { LIFT_NAMES } from '../domain/strength/goalPaths'
-import { inWords } from '../domain/words'
+import { checkedAgain, inWords } from '../domain/words'
 import { composeWeaknessReview, type WeaknessPacket } from './weakness'
 
 type Point = CoachAnswer['points'][number]
@@ -42,28 +42,24 @@ const goalPoint = (g: Row): Point => ({
   text: `${g.title as string}: ${lowerFirst(g.outlook as string)}. ${g.inBrief as string}.`,
   evidence: [g.ref as string, ...((g.qualifyingSets as string[] | undefined) ?? []).slice(0, 3)],
 })
-const changeText = (c: Row | null) => (c ? [c.title as string, c.detail as string, (c.test as string | null) ?? ''].filter(Boolean).map(sentence).join(' ') : '')
+/** A change by its name when its card stands below the answer, in full when it doesn't. */
+const changeText = (c: Row | null, offered: boolean) => (c ? (offered ? [c.title] : [c.title, c.detail, c.test]).filter(Boolean).map((x) => sentence(x as string)).join(' ') : '')
 
 export async function localAnswer(call: IntentCall, env: CoachEnv): Promise<LocalResult> {
   const local: CoachEnv = { ...env, consent: ALL }
   const registry = new EvidenceRegistry()
   const proposals = new ProposalStore()
   /** The one change for the first finding, ready to accept. */
-  const offerFirst = () => {
+  const offerFirst = (): boolean => {
     const item = local.limiters?.(ALL).items[0]
-    if (!item) return
-    try {
-      const p = buildFromLimiter(local, item)
-      if (p) proposals.add(p)
-    } catch (e) {
-      if (!(e instanceof ProposalError)) throw e
-    }
+    return item ? offerLimiter(local, proposals, item) : false
   }
   const sharedCategories = new Set<DataCategory>()
   const read = async (name: ToolName, input: Row = {}): Promise<Row | null> => {
     const r = await runTool(name, input, TOOL_NAMES, local, { proposals })
-    if (!r.ok || !r.result) return null
-    sharedCategories.add(toolCategory(name))
+    if (!r.ok) return null
+    // The answer keeps in mind what it was made from: later questions may only pass on what is shared then.
+    for (const used of r.used) sharedCategories.add(used)
     registry.add(...r.result.evidence)
     return r.result.data as Row
   }
@@ -183,7 +179,7 @@ export async function localAnswer(call: IntentCall, env: CoachEnv): Promise<Loca
       if (opts[0])
         points.push({
           type: 'recommendation',
-          text: `${opts[0].title as string}. Test: ${opts[0].test as string} (review in ${opts[0].reviewDays as number} days).`,
+          text: `${opts[0].title as string}. ${sentence(opts[0].test as string)} ${checkedAgain(opts[0].reviewDays as number)}`,
           evidence: [ref],
         })
       for (const m of (row.missingData as string[]).slice(0, 1))
@@ -301,8 +297,7 @@ export async function localAnswer(call: IntentCall, env: CoachEnv): Promise<Loca
       const ranked = await read('get_limiters')
       const [top] = (ranked?.findings as Row[] | undefined) ?? []
       if (top) {
-        points.push({ type: 'recommendation', text: `What matters most now: ${lowerFirst(sentence(top.title as string))} ${changeText(top.suggestedChange as Row | null)}`.trim(), evidence: [top.ref as string] })
-        offerFirst()
+        points.push({ type: 'recommendation', text: `What matters most now: ${lowerFirst(sentence(top.title as string))} ${changeText(top.suggestedChange as Row | null, offerFirst())}`.trim(), evidence: [top.ref as string] })
       }
       const n = behind.length
       return answer({
@@ -314,6 +309,26 @@ export async function localAnswer(call: IntentCall, env: CoachEnv): Promise<Loca
         summary: 'A strength goal is reached by confirmed singles only. Dates and odds are a forecast, not a promise.',
         points,
       })
+    }
+    case 'weekly-review': {
+      // The review in short: its one decision, then what it rests on.
+      const data = await read('get_weekly_review')
+      if (!data || data.ready === false)
+        return answer({ kind: 'insufficient-data', headline: 'Your first weekly review comes after your first week of training.' })
+      const evidence = [data.ref as string]
+      const decision = data.decision as Row
+      const change = decision.suggestedChange as Row | null | undefined
+      const due = decision.toCheck as Row | undefined
+      const points: Point[] = []
+      if (due) points.push({ type: 'recommendation', text: `Ready to check: ${sentence(due.change as string)} ${sentence(due.headline as string)} ${due.detail as string}`, evidence })
+      if (change && !decision.comesLater) {
+        points.push({ type: 'recommendation', text: changeText(change, offerFirst()), evidence: [decision.finding as string] })
+      }
+      const effort = data.averageRepsLeft as number | null
+      points.push({ type: 'observation', text: `${data.week as string}: ${data.workouts as string}. ${data.sets as number} sets${effort !== null ? `, with ${effort} reps left on average` : ''}.${data.lighterWeek ? ' It was a lighter week.' : ''}`, evidence })
+      for (const b of (data.newBests as Row[]).slice(0, 2)) points.push({ type: 'observation', text: `New best. ${b.exercise as string}: ${sentence(b.what as string)}`, evidence: [b.ref as string] })
+      for (const c of data.lastFourWeeksAgainstExpectation as Row[]) points.push({ type: 'observation', text: `${c.lift as string}: ${sentence(lowerFirst(c.result as string))} ${c.detail as string}`, evidence: [c.ref as string] })
+      return answer({ headline: sentence(decision.title as string), summary: decision.text as string, points: points.slice(0, 8) })
     }
     case 'review-session': {
       const data = await read('get_session_summary', p.sessionId ? { sessionId: p.sessionId } : {})
@@ -360,8 +375,8 @@ export async function localAnswer(call: IntentCall, env: CoachEnv): Promise<Loca
         const change = top.suggestedChange as Row | null
         points.push({ type: 'observation', text: top.why as string, evidence })
         if (cause) points.push({ type: 'hypothesis', text: `${cause.title}: ${sentence(lowerFirst(cause.facts[0] ?? ''))}`, evidence })
-        if (change) points.push({ type: 'recommendation', text: changeText(change), evidence })
-        offerFirst()
+        const offered = offerFirst()
+        if (change) points.push({ type: 'recommendation', text: changeText(change, offered), evidence })
       }
       for (const r of rest.slice(0, 2)) points.push({ type: 'observation', text: `Also worth a look: ${lowerFirst(sentence(r.title as string))} ${r.why as string}`, evidence: [r.ref as string] })
       const goals = goalRows(await read('get_goal_status')).filter((g) => !g.achieved)

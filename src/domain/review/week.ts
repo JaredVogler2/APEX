@@ -110,10 +110,12 @@ export interface WeekInput {
   bests: readonly NewBest[]
 }
 
+/** A plan can start on any weekday, so its lighter week can lie across two; the one with most of it counts. */
+export const isLighterWeek = (monday: LocalDate, lighterWeeks: WeekInput['lighterWeeks']): boolean => lighterWeeks.some((w) => w.from <= addDays(monday, 3) && addDays(monday, 3) <= w.to)
+
 export function weekFacts(i: WeekInput): WeekFacts {
   const { start, end } = i.week
-  // A plan can start on any weekday, so its lighter week can lie across two; the one with most of it counts.
-  const lighterIn = (monday: LocalDate) => i.lighterWeeks.some((w) => w.from <= addDays(monday, 3) && addDays(monday, 3) <= w.to)
+  const lighterIn = (monday: LocalDate) => isLighterWeek(monday, i.lighterWeeks)
   const workouts = i.workouts.filter((w) => w.localDate >= start && w.localDate <= end).sort((a, b) => a.localDate.localeCompare(b.localDate) || a.id.localeCompare(b.id))
   const timed = workouts.flatMap((w) => w.minutes ?? [])
   const own = i.weeks.find((w) => w.week === isoWeekKey(start))

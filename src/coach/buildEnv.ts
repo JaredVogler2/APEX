@@ -35,6 +35,7 @@ import { planReadiness, SETTINGS } from '../data/settings'
 import type { Dashboard } from '../domain/analytics/dashboard'
 import { allExercises, setCustomExercises } from '../domain/catalog/catalog'
 import type { CatalogExercise } from '../domain/catalog/types'
+import type { LimiterAnswer } from '../domain/insights/limiters'
 import { planChanges } from '../domain/planner/changes'
 import { reviewInvestigationCheck, reviewTrainingFocus, trainingFocusDose } from '../domain/strength/focusReview'
 import { addDays } from '../domain/time/time'
@@ -172,7 +173,16 @@ export async function buildCoachEnv(
     : null
   // Options the athlete's own week has room for, as on the plateau screen.
   const plateau = planner ? plateauOnPlan(judged, planner) : judged
-  const ranked = profile && planner ? (share: LimiterShare) => limiterAnswer({ profile, dash: dashboard, resilience, plateau: judged, planner, weightGoal: fueling.goal?.mode ?? null, hidden, now: opts.now }, share) : null
+  // Several tools and answers ask for the same ranking, which tries many changes on the plan.
+  const known = new Map<string, LimiterAnswer>()
+  const ranked = profile && planner
+    ? (share: LimiterShare, limit?: number) => {
+        const key = [share.recovery, share.profile, share.nutrition, limit].join()
+        const answer = known.get(key) ?? limiterAnswer({ profile, dash: dashboard, resilience, plateau: judged, planner, weightGoal: fueling.goal?.mode ?? null, hidden, now: opts.now }, share, limit)
+        known.set(key, answer)
+        return answer
+      }
+    : null
   const log = profile && planner ? await loadWeekLog(db, asOf, workoutsPerWeek(planner, profile)) : null
   const changes = planChanges({ asOf, edits: planEdits, effects: planner?.editEffects ?? [], interventions, focuses, experiments })
   return {
