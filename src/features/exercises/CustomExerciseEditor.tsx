@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useDb } from '../../app/db-context'
 import { navigate } from '../../app/router'
 import { saveCustomExercise, type CustomExerciseInput } from '../../data/repositories/exercises'
@@ -24,6 +24,7 @@ import { cx } from '../../ui/cx'
 import { Banner, Field, Segmented, Select, TextInput } from '../../ui/primitives'
 import { Sheet } from '../../ui/Sheet'
 import { useToast } from '../../ui/Toast'
+import { useOnOpen } from '../../ui/useOnOpen'
 
 const EQUIPMENT_KINDS = Object.keys(EQUIPMENT_LABEL) as CatalogEquipmentKind[]
 const CONVENTIONS = Object.keys(LOAD_CONVENTION_LABEL) as CatalogExercise['loadConvention'][]
@@ -86,12 +87,10 @@ export function CustomExerciseEditor({
   const [d, setD] = useState<CustomExerciseInput>(blank)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  useEffect(() => {
-    if (open) {
-      setD(base && mode !== 'create' ? fromExercise(base, mode) : blank())
-      setError(null)
-    }
-  }, [open, base, mode])
+  useOnOpen(open, () => {
+    setD(base && mode !== 'create' ? fromExercise(base, mode) : blank())
+    setError(null)
+  })
 
   const toggle = <T,>(list: readonly T[], v: T): T[] =>
     list.includes(v) ? list.filter((x) => x !== v) : [...list, v]

@@ -79,11 +79,28 @@ test.describe('the workout screen', () => {
     await page.getByTestId('log-set').click()
     await expect(loggedSets(page)).toHaveCount(2)
 
-    // The first set, not only the last one.
+    // The first set, not only the last one. Its numbers are there with the sheet: filled in later, they
+    // would overwrite what was typed in the meantime.
+    const numbers = page.evaluate(() => new Promise<string[]>((done) => {
+      new MutationObserver((_, seen) => {
+        const fields = [...document.querySelectorAll<HTMLInputElement>('dialog[aria-label="Set details"] input[inputmode="decimal"]')]
+        if (!fields.length) return
+        seen.disconnect()
+        done(fields.slice(0, 2).map((f) => f.value))
+      }).observe(document.body, { childList: true, subtree: true })
+    }))
     await loggedSets(page).first().click()
+    expect(await numbers).toEqual(['135', '5'])
     const details = page.getByRole('dialog', { name: 'Set details' })
     await expect(details).toContainText('135 lb × 5')
-    await details.getByRole('textbox', { name: /^Reps/ }).fill('6')
+    const reps = details.getByRole('textbox', { name: /^Reps/ })
+    // Far too many, twice: the field shows what would be saved, not what was typed.
+    for (const typed of ['900', '900']) {
+      await reps.fill(typed)
+      await reps.press('Enter')
+      await expect(reps).toHaveValue('200')
+    }
+    await reps.fill('6')
     await details.getByRole('button', { name: 'Save details' }).click()
     await expect(loggedSets(page).first()).toHaveAccessibleName(/^Set 1: 135 lb × 6/)
 

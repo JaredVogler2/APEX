@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useDb } from '../../app/db-context'
 import { navigate } from '../../app/router'
 import { RepoError } from '../../data/errors'
@@ -18,6 +18,7 @@ import { Button, IconButton } from '../../ui/Button'
 import { Chip, Field, ListRow, TextArea } from '../../ui/primitives'
 import { Sheet } from '../../ui/Sheet'
 import { useToast } from '../../ui/Toast'
+import { useOnOpen } from '../../ui/useOnOpen'
 import { TimeLeftView, type WorkoutTime } from './TimeLeft'
 
 type MenuView = 'main' | 'end' | 'cancel' | 'time' | 'reorder' | 'skip'
@@ -70,9 +71,7 @@ export function SessionMenu({
   const { ctx } = useDb()
   const toast = useToast()
   const [view, setView] = useState<MenuView>(startView)
-  useEffect(() => {
-    if (open) setView(startView)
-  }, [open, startView])
+  useOnOpen(open, () => setView(startView))
   const [reason, setReason] = useState<EndReason>('completed')
   const [notes, setNotes] = useState('')
   const [nextNote, setNextNote] = useState('')

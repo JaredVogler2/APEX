@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useDb } from '../../app/db-context'
 import { RepoError } from '../../data/errors'
 import { addBodyComp } from '../../data/repositories/body'
@@ -9,6 +9,7 @@ import { Button } from '../../ui/Button'
 import { Field, Select, TextInput } from '../../ui/primitives'
 import { Sheet } from '../../ui/Sheet'
 import { useToast } from '../../ui/Toast'
+import { useOnOpen } from '../../ui/useOnOpen'
 import { METHOD_LABEL } from './FfmiCalculator'
 
 const num = (s: string): number | null => (s.trim() === '' || !Number.isFinite(Number(s)) ? null : Number(s))
@@ -24,16 +25,14 @@ export function CompositionSheet({ open, onClose, unit, defaultMethod }: { open:
   const [note, setNote] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  useEffect(() => {
-    if (open) {
-      setBf('')
-      setMethod(defaultMethod)
-      setWeight('')
-      setMuscle('')
-      setNote('')
-      setError(null)
-    }
-  }, [open, defaultMethod])
+  useOnOpen(open, () => {
+    setBf('')
+    setMethod(defaultMethod)
+    setWeight('')
+    setMuscle('')
+    setNote('')
+    setError(null)
+  })
 
   async function save() {
     const b = num(bf)

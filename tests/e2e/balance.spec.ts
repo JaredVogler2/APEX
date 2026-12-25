@@ -51,7 +51,9 @@ test.describe('an even week', () => {
     await page.goto('/train/plan')
     await page.getByRole('checkbox', { name: /^Even out my week/ }).uncheck()
     await expect(evened(page)).toHaveCount(0)
-    await page.goto('/progress/muscles')
+    // Inside the app: this day has nothing extra to lose, so nothing shows when the choice is saved.
+    await page.getByRole('link', { name: 'Progress', exact: true }).click()
+    await page.locator('a[href="/progress/muscles"]').first().click()
     await page.getByRole('button', { name: /^Side delts/ }).click()
     const plan = page.getByTestId('region-plan')
     await expect(plan).toContainText('A normal week gives about 0 sets a week')

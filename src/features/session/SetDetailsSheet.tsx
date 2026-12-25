@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useDb } from '../../app/db-context'
 import { RepoError } from '../../data/errors'
 import { skipSlot, updateSet, type SetPatch } from '../../data/repositories/sessions'
@@ -13,6 +13,7 @@ import { Banner, Field, Select, Segmented, TextInput } from '../../ui/primitives
 import { Sheet } from '../../ui/Sheet'
 import { Stepper } from '../../ui/Stepper'
 import { useToast } from '../../ui/Toast'
+import { useOnOpen } from '../../ui/useOnOpen'
 
 type Sticking = NonNullable<SetLog['stickingPoint']>
 type PhaseAssessment = NonNullable<SetLog['phaseAssessment']>
@@ -54,6 +55,7 @@ export function SetDetailsSheet({
   onRemove,
 }: {
   open: boolean
+  /** The set as it was when the sheet was opened, so a change made elsewhere is noticed on saving. */
   set: SetLog | null
   unit: MassUnit
   onClose: () => void
@@ -85,7 +87,7 @@ export function SetDetailsSheet({
   const [verified, setVerified] = useState(false)
   const [safety, setSafety] = useState(false)
 
-  useEffect(() => {
+  useOnOpen(open, () => {
     if (!set) return
     setEffort(set.rpe !== null && set.rir === null ? 'rpe' : 'rir')
     setRir(set.rir)
@@ -108,7 +110,7 @@ export function SetDetailsSheet({
     setNote(set.note ?? '')
     setVerified(set.verification !== 'none')
     setSafety(false)
-  }, [set, unit])
+  })
 
   if (!set) return null
   const ex = getExercise(set.exerciseId)

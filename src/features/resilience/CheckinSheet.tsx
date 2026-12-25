@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useDb } from '../../app/db-context'
 import { RepoError } from '../../data/errors'
 import { addSymptom, NO_RED_FLAGS } from '../../data/repositories/symptoms'
@@ -11,6 +11,7 @@ import { Banner, Field, Select, TextInput } from '../../ui/primitives'
 import { Sheet } from '../../ui/Sheet'
 import { Stepper } from '../../ui/Stepper'
 import { useToast } from '../../ui/Toast'
+import { useOnOpen } from '../../ui/useOnOpen'
 
 const FLAGS: { key: keyof RedFlags; label: string }[] = [
   { key: 'suddenPop', label: 'A sudden pop or snap' },
@@ -51,17 +52,15 @@ export function CheckinSheet({
   const [note, setNote] = useState('')
   const [result, setResult] = useState<ReturnType<typeof classifySymptom> | null>(null)
   const [busy, setBusy] = useState(false)
-  useEffect(() => {
-    if (open) {
-      setRegion(initialRegion ?? '')
-      setPain(0)
-      setQuality(null)
-      setStiff(null)
-      setFlags(NO_RED_FLAGS)
-      setNote('')
-      setResult(null)
-    }
-  }, [open, initialRegion])
+  useOnOpen(open, () => {
+    setRegion(initialRegion ?? '')
+    setPain(0)
+    setQuality(null)
+    setStiff(null)
+    setFlags(NO_RED_FLAGS)
+    setNote('')
+    setResult(null)
+  })
 
   async function save() {
     if (!region) return toast({ message: 'Choose the area.', tone: 'warn' })

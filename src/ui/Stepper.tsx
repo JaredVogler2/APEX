@@ -1,7 +1,9 @@
-import { useEffect, useId, useState } from 'react'
+import { useId, useState } from 'react'
 import { cleanFloat } from '../domain/units/mass'
 import { cx } from './cx'
 import { Icon } from './Icon'
+
+const written = (value: number | null) => (value === null ? '' : String(cleanFloat(value)))
 
 /**
  * Large +/- numeric control for gym use. The center value is a native input (numeric keypad on
@@ -36,10 +38,13 @@ export function Stepper({
   onStep?: (dir: 1 | -1) => number
 }) {
   const id = useId()
-  const [text, setText] = useState(value === null ? '' : String(value))
-  useEffect(() => {
-    setText(value === null ? '' : String(cleanFloat(value)))
-  }, [value])
+  const [text, setText] = useState(written(value))
+  // A new number from outside (a button, the next set) shows in the same frame, so nothing typed after it is lost.
+  const [shown, setShown] = useState(value)
+  if (!Object.is(value, shown)) {
+    setShown(value)
+    setText(written(value))
+  }
 
   const clamp = (n: number) => Math.min(max, Math.max(min, n))
   const bump = (dir: 1 | -1) => {
@@ -51,19 +56,18 @@ export function Stepper({
     const next = clamp(cleanFloat(Math.round((base + dir * step) / step) * step))
     onChange(next)
   }
+  const take = (next: number | null) => {
+    // Also when the number stays the same: "5000" that was cut to the limit must not stay on the screen.
+    setText(written(next))
+    onChange(next)
+  }
   const commit = (t: string) => {
     const trimmed = t.replace(',', '.').trim()
-    if (trimmed === '') {
-      onChange(allowNull ? null : min)
-      return
-    }
+    if (trimmed === '') return take(allowNull ? null : min)
     const n = Number(trimmed)
-    if (!Number.isFinite(n)) {
-      setText(value === null ? '' : String(value))
-      return
-    }
+    if (!Number.isFinite(n)) return setText(written(value))
     const f = 10 ** decimals
-    onChange(clamp(Math.round(n * f) / f))
+    take(clamp(Math.round(n * f) / f))
   }
   // A little smaller on short screens, so a whole set fits above the log button.
   const btn = size === 'lg' ? 'size-16 [@media(max-height:700px)]:size-14' : 'size-12'
