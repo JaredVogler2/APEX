@@ -8,7 +8,8 @@ import { applyEdits } from '../domain/planner/edits'
 import { templateById } from '../domain/planner/templates'
 import { localDateOf } from '../domain/time/time'
 import { onboardedDb } from '../test/fixtures'
-import { changeEveryWeek, changeForToday, keepEveryWeek, putBack, settleBalance, startPlan, withTodayEdits, type PlanView } from './planActions'
+import { tendonKey } from '../domain/planner/tendon'
+import { changeEveryWeek, changeForToday, keepEveryWeek, putBack, resumeTendonWork, settleExtra, startPlan, stopTendonWork, withTodayEdits, type PlanView } from './planActions'
 import { newestChoice, todayFrom } from './useToday'
 
 const apex4 = templateById('apex-4')!
@@ -145,7 +146,7 @@ describe('work the plan added to even out the week', () => {
 
   it('kept every week becomes a normal change, on the same day and for the same reason', async () => {
     const { db, ctx } = await onboardedDb()
-    const undo = await settleBalance(ctx, view(), { ...slot, prescription: [] }, { exerciseId: 'lateral-raise', sets: 4 })
+    const undo = await settleExtra(ctx, view(), { ...slot, prescription: [] }, { exerciseId: 'lateral-raise', sets: 4 })
     expect(activeEdits(await listPlanEdits(db))).toMatchObject([{ kind: 'add', exerciseId: 'lateral-raise', sets: 4, dayKey: 'U1', templateId: 'apex-4', suggestionKey: 'region-sets:side-delts', reason: 'For side delts.' }])
     await undo()
     expect(activeEdits(await listPlanEdits(db))).toEqual([])
@@ -153,7 +154,7 @@ describe('work the plan added to even out the week', () => {
 
   it('taken out for good, that muscle is left as it is until the "no" lapses', async () => {
     const { db, ctx, clock } = await onboardedDb()
-    const undo = await settleBalance(ctx, view(), { ...slot, prescription: [] }, 'leave-out')
+    const undo = await settleExtra(ctx, view(), { ...slot, prescription: [] }, 'leave-out')
     const declined = async () => [...declinedKeys(await listPlanEdits(db), localDateOf(clock.now(), clock.timeZone()))]
     expect(await declined()).toEqual(['region-sets:side-delts'])
     expect(activeEdits(await listPlanEdits(db))).toEqual([])
@@ -162,5 +163,41 @@ describe('work the plan added to even out the week', () => {
     clock.advance(-57 * 86_400_000)
     await undo()
     expect(await declined()).toEqual([])
+  })
+})
+
+describe('the weekly tendon work of a lift', () => {
+  const slot = { exerciseId: 'leg-extension-iso', role: 'resilience', priority: 2, optional: false, due: true, prescription: [], rationale: '', from: 'tendon', tendonFor: 'squat' } as const
+  const state = async (db: Awaited<ReturnType<typeof onboardedDb>>['db'], date = '2026-11-02') => ({ declined: [...declinedKeys(await listPlanEdits(db), date)], edits: activeEdits(await listPlanEdits(db)) })
+
+  it('another tendon exercise becomes a fixed part of the plan', async () => {
+    const { db, ctx } = await onboardedDb()
+    const undo = await settleExtra(ctx, view({ plan: { dayKey: 'L1' } }), { ...slot, prescription: [] }, { exerciseId: 'spanish-squat', sets: 2 })
+    expect(await state(db)).toMatchObject({ declined: [], edits: [{ kind: 'add', exerciseId: 'spanish-squat', dayKey: 'L1', purpose: 'tendon', suggestionKey: tendonKey('squat'), reason: 'Weekly tendon work for your squat.' }] })
+    await undo()
+    expect(await state(db)).toEqual({ declined: [], edits: [] })
+  })
+
+  it('something else in its place means no tendon work for that lift; undo brings back both', async () => {
+    const { db, ctx } = await onboardedDb()
+    const undo = await settleExtra(ctx, view({ plan: { dayKey: 'L1' } }), { ...slot, prescription: [] }, { exerciseId: 'plank', sets: 2 })
+    expect(await state(db)).toMatchObject({ declined: [tendonKey('squat')], edits: [{ exerciseId: 'plank' }] })
+    await undo()
+    expect(await state(db)).toEqual({ declined: [], edits: [] })
+  })
+
+  it('can be stopped and brought back, each with a way back', async () => {
+    const { db, ctx } = await onboardedDb()
+    await settleExtra(ctx, view({ plan: { dayKey: 'L1' } }), { ...slot, prescription: [] }, 'leave-out')
+    expect((await state(db)).declined).toEqual([tendonKey('squat')])
+    const undoResume = await resumeTendonWork(ctx, 'squat')
+    expect((await state(db)).declined).toEqual([])
+    await undoResume()
+    expect((await state(db)).declined).toEqual([tendonKey('squat')])
+    // The other lifts were never touched.
+    const undoStop = await stopTendonWork(ctx, 'bench', 'overhead-triceps-extension')
+    expect((await state(db)).declined.sort()).toEqual([tendonKey('bench'), tendonKey('squat')])
+    await undoStop()
+    expect((await state(db)).declined).toEqual([tendonKey('squat')])
   })
 })

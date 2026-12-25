@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { SimAthlete, type EffortLogging } from '../../test/athlete'
 import { followPlan, plannedLoads, type Followed } from '../../test/followPlan'
+import { dayNumber } from '../time/time'
+import { workSets } from './fit'
 import { TEMPLATES } from './templates'
 
 const LB = 0.45359237
@@ -100,5 +102,35 @@ describe('following a plan for 8 weeks', () => {
           expect(slot.rationale).not.toMatch(/Choose a weight/)
         }
     }
+  })
+
+  it('with only 20 minutes no lift waits longer than two weeks, and the plan says when one goes first for it', () => {
+    let swapped = 0
+    for (const t of TEMPLATES) {
+      const f = followPlan({ templateId: t.id, athlete: lifter(t.level), minutes: 20, balance: true })
+      for (const lift of ['bench', 'squat', 'deadlift'] as const) {
+        const days = f.sessions.filter((s) => s.plan.slots.some((x) => x.lift === lift)).map((s) => dayNumber(s.date))
+        const waits = [dayNumber(f.sessions[0]!.date), ...days].slice(0, -1).map((d, i) => days[i]! - d)
+        expect(Math.max(...waits), `${t.id} ${lift}`).toBeLessThanOrEqual(14)
+      }
+      swapped += f.sessions.filter((s) => s.plan.notes.some((n) => /goes first today: there isn’t time for every lift, and it has waited \d+ days/.test(n))).length
+    }
+    expect(swapped).toBeGreaterThan(0)
+  })
+
+  it('learns how long workouts really take, so they end in time', () => {
+    const minutes = (f: Followed) => f.sessions.map((s) => (s.endedAt - s.startedAt) / 60_000)
+    const slow = followPlan({ templateId: 'apex-3', athlete: lifter('intermediate'), weeks: 4, pace: 1.25, balance: true })
+    // The first three workouts run over; from then on the plan knows.
+    expect(Math.min(...minutes(slow).slice(0, 3))).toBeGreaterThan(55)
+    expect(Math.max(...minutes(slow).slice(3))).toBeLessThanOrEqual(51)
+    expect(slow.sessions.at(-1)!.plan.pace).toBe(1.25)
+    // Rests stay as they are; there is less work instead.
+    const usual = followPlan({ templateId: 'apex-3', athlete: lifter('intermediate'), weeks: 4, balance: true })
+    const work = (f: Followed) => f.sessions.slice(3).reduce((n, s) => n + s.plan.slots.reduce((t, x) => t + workSets(x.prescription), 0), 0)
+    const rests = (f: Followed) => f.sessions.at(-3)!.plan.slots[0]!.prescription.map((p) => p.restSec)
+    expect(work(slow)).toBeLessThan(work(usual))
+    for (const r of rests(slow)) expect(rests(usual)).toContain(r)
+    expect(usual.sessions.every((s) => s.plan.pace === 1)).toBe(true)
   })
 })

@@ -97,6 +97,8 @@ export interface SeedWorkout {
   dayKey?: string
   /** Minutes from start to finish. */
   minutes?: number
+  /** Minutes from one set to the next (1 when left out). */
+  every?: number
 }
 
 /** Finished workouts in the athlete's own database, as if they had been logged on those days (UTC). */
@@ -128,7 +130,7 @@ export async function seedWorkouts(page: Page, workouts: SeedWorkout[]): Promise
   const sets = workouts.flatMap((w, i) =>
     w.sets.map((s, n) => {
       const session = sessions[i]!
-      const at = session.startedAt + (n + 1) * 60_000
+      const at = session.startedAt + (n + 1) * (w.every ?? 1) * 60_000
       const id = `${session.id}-${n}`
       const timed = s.holdSec !== undefined
       return {

@@ -8,6 +8,7 @@ import {
   lastComparableSet,
   nextOpenSlot,
   remainingPlanSec,
+  restLeft,
   slotProgress,
   type LoggedSetLike,
   type PlannedSetLike,
@@ -142,6 +143,32 @@ describe('session state', () => {
         roundDown,
       }),
     ).toMatchObject({ load: null, source: 'none' })
+  })
+
+  it('a first workout goes on from what was just lifted', () => {
+    const kg = (v: number) => v
+    const draft = (planned: Partial<PlannedSetLike>, last: Partial<LoggedSetLike>) =>
+      initialDraft({ planned: P(planned), lastInSession: logged('a', last), lastComparable: null, baseline: null, toUnit: kg, roundDown: (v) => Math.floor(v / 2.5) * 2.5 })
+    // The last warm-up is where the first work set starts.
+    expect(draft({ setType: 'top' }, { setType: 'warmup', loadKg: 60, reps: 3, rir: null })).toMatchObject({ load: 60, source: 'this-session' })
+    // 80 × 5 with 1 left shows about 96; five reps with three left is then 75.8.
+    expect(draft({ setType: 'backoff', targetRir: 3 }, { setType: 'top', loadKg: 80, reps: 5, rir: 1 })).toMatchObject({ load: 75, source: 'this-session' })
+    // An easy first set never plans a heavier one by itself.
+    expect(draft({ setType: 'backoff', targetRir: 3 }, { setType: 'top', loadKg: 80, reps: 5, rir: 6 })).toMatchObject({ load: 80 })
+  })
+
+  it('counts a running rest only while its exercise has more sets', () => {
+    const now = 1_000_000
+    const slots = [slot('a', 0, 2), slot('b', 1, 1)]
+    const timer = (afterSetId: string | null) => ({ restTimer: { deadlineAt: now + 90_000, afterSetId } })
+    const one = [logged('a', { id: 's1' })]
+    expect(restLeft(timer('s1'), slots, one, now)).toBe(90)
+    expect(restLeft(timer('s1'), slots, one, now + 120_000)).toBe(0)
+    expect(restLeft({ restTimer: null }, slots, one, now)).toBe(0)
+    // After the last set of an exercise, resting and setting up the next one overlap.
+    expect(restLeft(timer('s2'), slots, [...one, logged('a', { id: 's2' })], now)).toBe(0)
+    // The set was deleted meanwhile.
+    expect(restLeft(timer('gone'), slots, one, now)).toBe(0)
   })
 })
 

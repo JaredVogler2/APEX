@@ -52,10 +52,9 @@ export async function simulate(f: Followed, o: SimOptions): Promise<Simulated> {
   const program = (await db.programs.toArray())[0]!
   const meta = (id: string, at: number) => ({ id, createdAt: at, updatedAt: at, source: 'user', rev: 1, deletedAt: null, tz: 'UTC' })
   await db.sessions.bulkAdd(
-    f.sessions.map((s) => {
-      const startedAt = Date.parse(`${s.date}T18:00:00Z`)
-      return SessionSchema.parse({
-        ...meta(`s${s.n}`, startedAt),
+    f.sessions.map((s) =>
+      SessionSchema.parse({
+        ...meta(`s${s.n}`, s.startedAt),
         localDate: s.date,
         status: 'completed',
         kind: 'generated',
@@ -63,16 +62,16 @@ export async function simulate(f: Followed, o: SimOptions): Promise<Simulated> {
         programId: program.id,
         dayKey: s.plan.dayKey,
         planEstimateSec: Math.round(s.plan.estimate.total),
-        startedAt,
-        endedAt: s.sets.at(-1)?.completedAt ?? startedAt,
+        startedAt: s.startedAt,
+        endedAt: s.endedAt,
         timeBudgetMin: minutes,
         pauses: [],
         restTimer: null,
         activeSlotId: null,
         endReason: 'completed',
         readinessId: null,
-      })
-    }),
+      }),
+    ),
   )
   await db.sets.bulkAdd(
     f.log.map((s, order) => {

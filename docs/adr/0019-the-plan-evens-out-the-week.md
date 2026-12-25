@@ -15,8 +15,9 @@ from week to week, so nothing could progress.
 - **A normal week decides.** `weekContext` (`domain/planner/week.ts`) plans every day of the athlete's
   own plan at their usual minutes, in a build week, ignoring what happened lately. For each day it
   picks up to two exercises for muscles the rest of that week leaves short. The same exercise then
-  comes back on the same day, so its weight can go up. The log is only used to catch up on work that
-  was cut short, and only with minutes to spare.
+  comes back on the same day, so its weight can go up. What the day had the last two times stays unless
+  something else helps clearly more. The log is otherwise only used to catch up on work that was cut
+  short, and only with minutes to spare.
 - **One measure of a good week.** `coverScore` (`domain/planner/coverage.ts`) scores a week by how close
   each muscle is to the low end of its typical range. Early sets count more than later ones, helper
   muscles such as front delts and forearms count half, and muscles with a goal count one and a half
@@ -38,8 +39,7 @@ from week to week, so nothing could progress.
   both sides and the same side behind in three of four. From 10% it says "worth watching", from 15%
   "clear gap" with one extra set for the weaker side, unless the gap is already closing. Workouts with
   pain of 3 or more are left out.
-- **Minutes left over after trimming** go back to tendon work that is due and to changes the athlete
-  accepted, before anything else.
+- **Minutes left over after trimming** go back to work that was cut, in order of importance (ADR 0022).
 
 ## Consequences
 - Short weeks change: at 50 minutes Foundations (3 days) now trains side delts and calves (0 → 3 sets

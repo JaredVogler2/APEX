@@ -8,14 +8,16 @@
  * first. Nothing changes until the athlete accepts it. Pure.
  */
 import type { Dashboard, LiftSummary } from '../analytics/dashboard'
-import { muscleBalance, REGION_INFO, type BodyRegionId } from '../body/muscleBalance'
+import { muscleBalance, REGION_INFO, regionOfExercise, type BodyRegionId } from '../body/muscleBalance'
 import { REGION_TISSUES, REGION_WORD } from '../body/regions'
 import { exerciseName, getExercise, inSentence } from '../catalog/catalog'
 import { inEffect } from '../planner/changes'
 import { regionWeight, targetsFor } from '../planner/coverage'
-import { fixSide, inWords, liftFix, liftKey, muscleFix, setsAWeek, sideKey, type PlanContext } from '../planner/fixes'
+import { fixSide, liftFix, liftKey, muscleFix, setsAWeek, sideKey, type PlanContext } from '../planner/fixes'
+import { inWords } from '../words'
 import { regionKey, type SuggestedEdit } from '../planner/suggest'
 import { recommendedTemplate, templateById, type Level, type LiftKey } from '../planner/templates'
+import { tendonWithoutRoom } from '../planner/tendon'
 import { LIFT_REGIONS, type Hypothesis, type HypothesisId } from '../plateau/diagnose'
 import type { DateRange, PlateauStatus } from '../plateau/engine'
 import { fitReport, optionDetail } from '../plateau/onPlan'
@@ -316,17 +318,29 @@ function missedWorkouts(i: LimiterInput, f: Facts): Candidate[] {
   ]
 }
 
-/** Muscles a plan has no room for. */
+/** What a normal week has no room for: muscles, and tendon work for these lifts. */
 interface Crowded {
-  region: BodyRegionId
-  sets: number
-  target: number
+  muscles: readonly { region: BodyRegionId; sets: number; target: number }[]
+  tendons: readonly LiftKey[]
 }
-const crowdedLine = (m: Crowded) => ({ label: REGION_INFO[m.region].label, value: `${r1(m.sets)} of ${m.target} sets a week` })
-const muscleNames = (xs: readonly Crowded[]) => inWords(xs.map((m) => REGION_INFO[m.region].label.toLowerCase()))
+const NOTHING: Crowded = { muscles: [], tendons: [] }
+const isCrowded = (x: Crowded) => x.muscles.length + x.tendons.length > 0
+const crowdedLines = (x: Crowded): Limiter['evidence'] => [
+  ...x.muscles.map((m) => ({ label: REGION_INFO[m.region].label, value: `${r1(m.sets)} of ${m.target} sets a week` })),
+  ...(x.tendons.length ? [{ label: 'Tendon work', value: `none for your ${names(x.tendons)}` }] : []),
+]
+/** "your calves and lats, or for tendon work for your squat" */
+const crowdedWords = (x: Crowded) =>
+  [
+    ...(x.muscles.length ? [`your ${inWords(x.muscles.map((m) => REGION_INFO[m.region].label.toLowerCase()))}`] : []),
+    ...(x.tendons.length ? [`tendon work for your ${names(x.tendons)}`] : []),
+  ].join(', or for ')
+/** Whether another version of the plan has room for all of it. */
+const hasRoomFor = (x: Crowded) => (c: PlanContext) =>
+  x.muscles.every((m) => c.week.sets(m.region) >= m.target * CLOSE) && !tendonWithoutRoom(c.input.tendon, c.week.days).some((l) => x.tendons.includes(l))
 
-/** Lifts a normal week has too little time for; `crowded` adds muscles it has no room for at all. */
-function shortOfTime(i: LimiterInput, f: Facts): { slows: boolean; item: (crowded: readonly Crowded[]) => Candidate } | null {
+/** Lifts a normal week has too little time for; `crowded` adds what it has no room for at all. */
+function shortOfTime(i: LimiterInput, f: Facts): { slows: boolean; item: (crowded: Crowded) => Candidate } | null {
   if (i.safety.trainingBlocked) return null
   const c = i.context()
   const room = liftRoom(c).filter((x) => f.matters(x.lift) && !f.held.has(x.lift))
@@ -337,14 +351,14 @@ function shortOfTime(i: LimiterInput, f: Facts): { slows: boolean; item: (crowde
   const slows = none.length > 0 || cut.some((x) => !f.improving.has(x.lift) && !f.unjudged.has(x.lift))
   const normal = `a normal week of ${Math.round(c.usualMin)}-minute workouts`
   const liftsFit = (m: PlanContext) => cut.every((x) => liftSets(m.week, x.lift) / x.full >= NEARLY_ALL)
-  const item = (crowded: readonly Crowded[]): Candidate => ({
+  const item = (crowded: Crowded): Candidate => ({
     key: 'time',
     step: slows ? STEP.time : STEP.gaps,
     // Among the gaps it comes first: one answer that makes room for several others.
     weight: slows ? Math.max(...cut.map((x) => 1 - x.sets / x.full)) : 10,
     make: () => {
-      const covers = (m: PlanContext) => crowded.every((x) => m.week.sets(x.region) >= x.target * CLOSE)
-      const all = crowded.length ? enoughMinutes(c, (m) => liftsFit(m) && covers(m)) : null
+      const covers = hasRoomFor(crowded)
+      const all = isCrowded(crowded) ? enoughMinutes(c, (m) => liftsFit(m) && covers(m)) : null
       const minutes = all ?? enoughMinutes(c, liftsFit)
       return {
         ...base,
@@ -355,10 +369,10 @@ function shortOfTime(i: LimiterInput, f: Facts): { slows: boolean; item: (crowde
           ? `There is no room for ${none.length > 1 ? 'them' : 'it'} in ${normal}.`
           : slows
             ? `In ${normal}, some of your main lifts’ sets don’t fit.`
-            : `Your lifts still go up, but ${normal} leaves out some of their sets${crowded.length ? ` and has no room for your ${muscleNames(crowded)}` : ''}.`,
+            : `Your lifts still go up, but ${normal} leaves out some of their sets${isCrowded(crowded) ? ` and has no room for ${crowdedWords(crowded)}` : ''}.`,
         confidence: slows ? 'likely' : 'possible',
         first: HOW_IT_RANKS[slows ? 2 : 6]!.why,
-        evidence: [...room.map((x) => ({ label: LIFT_NAMES[x.lift], value: `${x.sets} of ${x.full} sets a week` })), ...crowded.map(crowdedLine)],
+        evidence: [...room.map((x) => ({ label: LIFT_NAMES[x.lift], value: `${x.sets} of ${x.full} sets a week` })), ...crowdedLines(crowded)],
         lifts: cut.map((x) => x.lift),
         action: minutes
           ? { type: 'plan', templateId: i.plan.templateId, minutes, title: `Plan ${minutes}-minute workouts`, detail: `That is ${minutes - Math.round(c.usualMin)} minutes more, and nearly all of your lifts’ sets fit${all ? ', with room for the rest' : ''}. You can still pick fewer minutes on a busy day.`, test: slows ? 'Worked if your lifts go up again within six weeks.' : null, reviewDays: slows ? 42 : null }
@@ -594,6 +608,7 @@ function behind(i: LimiterInput, f: Facts): Candidate[] {
 
 /** Labels that take "gets" rather than "get". */
 const ONE: ReadonlySet<BodyRegionId> = new Set(['chest', 'upper-back', 'lower-back'])
+const LEGS: ReadonlySet<BodyRegionId | null> = new Set(['quads', 'hamstrings', 'glutes', 'adductors', 'calves'])
 const AGAINST: Partial<Record<BodyRegionId, string>> = { 'upper-back': 'pressing', lats: 'pressing', 'rear-delts': 'pressing', hamstrings: 'squatting' }
 
 function gaps(i: LimiterInput, f: Facts, time: ReturnType<typeof shortOfTime>): Candidate[] {
@@ -638,35 +653,50 @@ function gaps(i: LimiterInput, f: Facts, time: ReturnType<typeof shortOfTime>): 
       },
     ]
   })
-  const crowded = tried.filter((m) => m.because === 'no-room')
+  // Longer workouts are only worth asking for when the muscle does something for a goal, or is a large one.
+  const tight = tried.filter((m) => m.because === 'no-room' && (m.lifts.length > 0 || REGION_INFO[m.region].tier === 'major' || !!i.context().input.moreFor?.[m.region]))
+  const crowded: Crowded = { muscles: tight, tendons: tendonWithoutRoom(i.context().input.tendon, i.context().week.days).filter(f.matters) }
+  const several = tight.length + crowded.tendons.length > 1
   const noRoom = (): Limiter => {
     const c = i.context()
     return {
       ...base,
       key: 'room',
       kind: 'room',
-      title: `Your workouts have no room for your ${muscleNames(crowded)}`,
-      why: `Your ${Math.round(c.usualMin)} minutes are full, so ${crowded.length > 1 ? 'these muscles get' : 'this muscle gets'} too little work.`,
+      title: `Your workouts have no room for ${crowdedWords(crowded)}`,
+      why: `Your ${Math.round(c.usualMin)} minutes are full${tight.length ? `, so ${tight.length > 1 ? 'these muscles get' : 'this muscle gets'} too little work` : ''}.`,
       confidence: 'possible',
       first: HOW_IT_RANKS[6]!.why,
-      evidence: crowded.map(crowdedLine),
-      lifts: LIFTS.filter((l) => crowded.some((m) => m.lifts.includes(l))),
-      action: roomFor(i, c, crowded.length > 1 ? 'them' : 'it', (m) => crowded.every((x) => m.week.sets(x.region) >= x.target * CLOSE)),
-      details: 'muscles',
+      evidence: crowdedLines(crowded),
+      lifts: LIFTS.filter((l) => crowded.tendons.includes(l) || tight.some((m) => m.lifts.includes(l))),
+      action: roomFor(i, c, several ? 'them' : 'it', hasRoomFor(crowded)),
+      details: tight.length ? 'muscles' : 'resilience',
     }
   }
   // Lifts that are short of time too: one answer for both. A change that fits comes before 'room'.
-  const room: Candidate[] = time && !time.slows ? [time.item(crowded)] : crowded.length ? [{ key: 'room', step: STEP.gaps, weight: Math.max(...crowded.map((m) => m.weight)) / 2, make: noRoom }] : []
-  const sides = i.sides
-    .filter((g) => g.status === 'act' && !i.running.has(sideKey(g.exerciseId)) && !i.declined.has(sideKey(g.exerciseId)))
-    .map((g): Candidate => {
-      const key = sideKey(g.exerciseId)
+  const room: Candidate[] = time && !time.slows ? [time.item(crowded)] : isCrowded(crowded) ? [{ key: 'room', step: STEP.gaps, weight: Math.max(0.4, ...tight.map((m) => m.weight)) / 2, make: noRoom }] : []
+  // The same side behind on several exercises for the arms, or the legs, is one finding: one change at a time.
+  const limbs = new Map<string, SideGap[]>()
+  for (const g of i.sides.filter((x) => x.status === 'act')) {
+    const ex = getExercise(g.exerciseId)
+    const limb = `${g.weaker} ${LEGS.has(ex ? regionOfExercise(ex) : null) ? 'leg' : 'arm'}`
+    limbs.set(limb, [...(limbs.get(limb) ?? []), g])
+  }
+  const settled = (g: SideGap) => [i.running, i.declined, i.hidden].some((keys) => keys.has(sideKey(g.exerciseId)))
+  const sides = [...limbs.values()]
+    .filter((group) => !group.some(settled))
+    .map((group): Candidate => {
+      const first = group[0]!
       return {
-        key,
+        key: sideKey(first.exerciseId),
         step: STEP.gaps,
-        weight: g.gapPct / 20,
+        weight: first.gapPct / 20,
         make: () => {
-          const edit = fixSide(g, i.context())
+          // The clearest gap leads, unless only another one has a change that fits.
+          const [best] = group.flatMap((g) => fixSide(g, i.context()) ?? [])
+          const g = group.find((x) => x.exerciseId === best?.exerciseId) ?? first
+          const edit = best ?? null
+          const key = sideKey(g.exerciseId)
           return {
             ...base,
             key,
@@ -675,6 +705,7 @@ function gaps(i: LimiterInput, f: Facts, time: ReturnType<typeof shortOfTime>): 
             why: `It was behind in ${g.behind} of ${g.sessions} workouts, by about ${Math.round(g.gapPct)}%.`,
             confidence: g.behind >= g.sessions * 0.8 ? 'likely' : 'possible',
             first: HOW_IT_RANKS[6]!.why,
+            evidence: group.filter((x) => x !== g).slice(0, 3).map((x) => ({ label: 'Also behind', value: `${exerciseName(x.exerciseId)}, about ${Math.round(x.gapPct)}%` })),
             others: [{ title: 'Form', detail: 'The side you do last is more tired. Start with the weaker side for a few weeks and compare again.' }],
             sessionIds: [...g.sessionIds],
             action: edit ? { type: 'edit', edit } : open('muscles', `Start with your ${g.weaker} side`, 'Your workouts have no room for more sets. Do that side first, then stop the other side at the same number.'),
@@ -747,7 +778,7 @@ export function findLimiters(i: LimiterInput, limit = 4): LimiterAnswer {
     }
   }
   const time = shortOfTime(i, f)
-  const early = [...(i.withoutPain ? [] : pain(i, f)), ...missedWorkouts(i, f), ...(time?.slows ? [time.item([])] : []), ...stalls(i, f), ...behind(i, f)]
+  const early = [...(i.withoutPain ? [] : pain(i, f)), ...missedWorkouts(i, f), ...(time?.slows ? [time.item(NOTHING)] : []), ...stalls(i, f), ...behind(i, f)]
   take(early.filter((c) => c.step < STEP.gaps))
   // Gaps are tried on the plan one by one, which takes a moment, so only when there is room for them.
   if (found.length < limit) take([...early.filter((c) => c.step >= STEP.gaps), ...gaps(i, f, time), ...unseenEffort(i)])

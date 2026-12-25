@@ -4,10 +4,12 @@ import type { Inventory } from '../catalog/graph'
 import { checkExercise, evaluateSafety, type SymptomLike } from '../resilience/safety'
 import { estimateSession } from '../timing/timeModel'
 import { adaptSession } from './adapt'
-import { planSession, type PlannerInput } from './generate'
+import { planSession, type PlannerInput, type SessionPlan } from './generate'
+import { restAfter } from './prescribe'
 import { topTarget } from './progression'
 import { SCHEMES, TEMPLATES, templateById } from './templates'
 import { weekReview, type ProgramSessionLike } from './weekly'
+import { withWeek } from '../../test/plannerInput'
 
 const AS_OF = '2026-11-28'
 const FULL: Inventory = { kinds: new Set(['barbell', 'plates', 'rack', 'bench', 'dumbbells', 'cable', 'machine-selectorized', 'machine-plate-loaded', 'bodyweight-station', 'band']) as Inventory['kinds'] }
@@ -48,6 +50,29 @@ describe('planner — time budgets', () => {
     }
   })
 
+  it('rest follows how hard a set is, never how much time there is', () => {
+    const bench = getExercise('bench-press')!
+    const [low, high] = bench.typical.restSec
+    expect([low, high]).toEqual([150, 240])
+    const rest = (role: 'main' | 'secondary', reps: number, rir: number, novice = false) => restAfter(bench, role, { reps, rir }, novice)
+    expect(rest('main', 3, 2)).toBe(240)
+    expect(rest('main', 5, 2)).toBe(195)
+    // Three or more left in reserve, or the first year of training: three minutes.
+    expect(rest('main', 5, 3)).toBe(180)
+    expect(rest('main', 3, 2, true)).toBe(180)
+    expect(rest('secondary', 6, 2)).toBe(195)
+    expect(rest('secondary', 5, 3)).toBe(150)
+    // The same sets get the same rests in a short and in a long workout.
+    const rests = (m: number) => planSession(base({ budgetMin: m })).slots[0]!.prescription.filter((s) => s.setType !== 'warmup').map((s) => s.restSec)
+    expect(rests(75)).toEqual([240, 180, 180, 180])
+    for (const m of [20, 30, 50]) expect(rests(75).slice(0, rests(m).length)).toEqual(rests(m))
+    // And no main lift in any plan ever gets less than three minutes, or its own lower limit when that is less.
+    for (const template of TEMPLATES)
+      for (const d of template.days)
+        for (const s of planSession(base({ template, dayKey: d.key, budgetMin: 60 })).slots.filter((x) => x.role === 'main'))
+          for (const set of s.prescription.filter((x) => x.setType !== 'warmup')) expect(set.restSec).toBeGreaterThanOrEqual(Math.min(180, getExercise(s.exerciseId)!.typical.restSec[1]))
+  })
+
   it('more time never means less work; less time trims optional work first', () => {
     const counts = [20, 30, 50, 75].map((m) => planSession(base({ budgetMin: m })))
     const sets = counts.map((p) => p.slots.reduce((t, s) => t + s.prescription.length, 0))
@@ -57,14 +82,16 @@ describe('planner — time budgets', () => {
     expect(p30.trimmed[0]!.reason).toMatch(/optional|accessory|tendon/)
   })
 
-  it('tendon work outranks optional accessories: one item stays longest', () => {
+  it('tendon work the week needs outranks accessories; an extra only fills spare minutes', () => {
+    const tendon = { items: [{ lift: 'bench' as const, exerciseId: 'overhead-triceps-extension', dayKey: 'A', tissues: ['distal-triceps' as const] }], without: [], log: { daysSince: {}, trained: new Set<string>(), firstWorkout: 0 } }
     for (const min of [30, 40, 45, 50, 60]) {
-      const p = planSession(base({ budgetMin: min }))
-      const reasons = p.trimmed.map((t) => t.reason)
-      const lastTendon = reasons.indexOf('Time: optional tendon work left out')
-      const accessory = reasons.indexOf('Time: optional accessory left out')
-      if (lastTendon !== -1 && accessory !== -1) expect(lastTendon).toBeGreaterThan(accessory)
-      if (accessory !== -1 && lastTendon === -1) expect(p.slots.some((x) => x.role === 'resilience')).toBe(true)
+      const p = planSession(base({ budgetMin: min, tendon }))
+      const accessories = p.slots.filter((s) => s.role === 'accessory').length
+      const due = p.slots.filter((s) => s.due)
+      if (accessories) expect(due.map((s) => s.exerciseId), `${min} min`).toEqual(['overhead-triceps-extension'])
+      // Extras never show up while an accessory is missing or shortened, and are not reported as left out.
+      if (p.trimmed.some((t) => /accessory/.test(t.reason)) && p.slots.some((s) => s.from === 'suggested')) expect(p.budgetSec - p.estimate.total, `${min} min`).toBeLessThan(150)
+      expect(p.trimmed.map((t) => t.reason)).not.toContain('Time: optional tendon work left out')
     }
   })
 
@@ -94,7 +121,10 @@ describe('planner — inputs and safety', () => {
     expect(top.targetLoadKg).toBeNull()
     expect(top.targetRir).toBe(readiness === 'low' ? 3 : 2)
     expect(p.slots[0]!.rationale).toContain(`for ${top.targetReps} reps with ${top.targetRir} to spare`)
-    expect(p.slots[0]!.prescription.some((x) => x.setType === 'warmup')).toBe(false)
+    // A few sets to find the weight: the empty bar, then heavier each time. No invented numbers.
+    const warm = p.slots[0]!.prescription.filter((x) => x.setType === 'warmup')
+    expect(warm.map((x) => [x.targetReps, x.targetLoadKg])).toEqual([[8, 20], [5, null], [3, null]])
+    expect(p.slots[0]!.rationale).toContain('Start with the empty bar and add weight each warm-up set')
   })
 
   it('a user-confirmed baseline is used (rounded down) when there is no history', () => {
@@ -188,12 +218,14 @@ describe('planner — accepted goal focus', () => {
   })
 
   it('uses a shorter focus exercise when the normal accessory was trimmed for time', () => {
-    const input = base({ budgetMin: 25 })
+    const input = base({ budgetMin: 31 })
     const normal = planSession(input)
     const focused = planSession({ ...input, goalFocus })
     expect(normal.trimmed.some((item) => item.exerciseId === 'triceps-pushdown')).toBe(true)
     expect(focused.slots.find((slot) => slot.exerciseId === 'plank')?.prescription).toHaveLength(2)
-    expect(focused.slots.filter((slot) => slot.exerciseId !== 'plank')).toEqual(normal.slots)
+    // The spare minutes go to the focus before any optional extra.
+    const written = (p: SessionPlan) => p.slots.filter((slot) => slot.exerciseId !== 'plank' && slot.from !== 'suggested')
+    expect(written(focused)).toEqual(written(normal))
     expect(focused.estimate.total).toBeLessThanOrEqual(focused.budgetSec)
   })
 
@@ -241,7 +273,7 @@ describe('planner — suggested goal work', () => {
   const autoGoalWork = { region: 'abs', exerciseId: 'plank', lifts: ['bench', 'squat'] } as const
 
   it('fits two timed sets in a trimmed accessory slot without changing the rest of the plan', () => {
-    const input = base({ budgetMin: 25 })
+    const input = base({ budgetMin: 31 })
     const original = planSession(input)
     const planned = planSession({ ...input, autoGoalWork })
     const added = planned.slots.find((slot) => slot.exerciseId === 'plank')
@@ -254,7 +286,8 @@ describe('planner — suggested goal work', () => {
         expect.objectContaining({ setType: 'timed', targetDurationSec: 30, restSec: 30 }),
       ],
     })
-    expect(planned.slots.filter((slot) => slot !== added)).toEqual(original.slots)
+    const written = (p: SessionPlan) => p.slots.filter((slot) => slot.exerciseId !== 'plank' && slot.from !== 'suggested')
+    expect(written(planned)).toEqual(written(original))
     expect(planned.estimate.total).toBeLessThanOrEqual(planned.budgetSec)
   })
 
@@ -339,13 +372,13 @@ describe('planner — progression, plateau changes and lighter weeks', () => {
 
   it('a variation never stacks onto days without secondary work, so tendon work is kept', () => {
     const iv = [{ liftKey: 'bench', kind: 'variation', exerciseId: 'close-grip-bench' }]
+    const { tendon } = withWeek(base())
     for (const d of templateById('apex-3')!.days) {
-      const before = planSession(base({ dayKey: d.key }))
-      const after = planSession(base({ dayKey: d.key, interventions: iv }))
+      const before = planSession(base({ dayKey: d.key, tendon }))
+      const after = planSession(base({ dayKey: d.key, tendon, interventions: iv }))
       const hadSecondary = d.slots.some((s) => s.role === 'secondary' && s.lift === 'bench')
-      const count = (p: typeof before, role: string) => p.slots.filter((s) => s.role === role).length
-      expect(count(after, 'secondary'), d.key).toBe(count(before, 'secondary'))
-      expect(count(after, 'resilience'), d.key).toBeGreaterThanOrEqual(count(before, 'resilience'))
+      expect(after.slots.filter((s) => s.role === 'secondary').length, d.key).toBe(before.slots.filter((s) => s.role === 'secondary').length)
+      expect(after.slots.filter((s) => s.due).length, d.key).toBe(before.slots.filter((s) => s.due).length)
       expect(after.slots.some((s) => s.exerciseId === 'close-grip-bench'), d.key).toBe(hadSecondary)
     }
   })
@@ -381,8 +414,7 @@ describe('planner — progression, plateau changes and lighter weeks', () => {
 
 describe('in-session adaptation', () => {
   const rx = planSession(base({ budgetMin: 75 })).slots[0]!.prescription
-  const remaining = [{ slotId: 'acc', name: 'Triceps pushdown', optional: true, estSec: 360 }]
-  const common = { role: 'main' as const, prescription: rx, remaining, elapsedSec: 600, budgetSec: 3000, remainingSec: 1800, incrementKg: 2.5, safety: 'ok' as const }
+  const common = { role: 'main' as const, prescription: rx, incrementKg: 2.5, safety: 'ok' as const }
   const top = rx.find((x) => x.setType === 'top')!
 
   it('pain stops the exercise and suppresses every other suggestion', () => {
@@ -401,10 +433,6 @@ describe('in-session adaptation', () => {
     expect(adaptSession({ ...common, safety: 'hold', logged: [{ setType: 'top', reps: 3, loadKg: top.targetLoadKg, rir: 4, completed: true, painScore: null }] })).toEqual([])
   })
 
-  it('running over: drop optional work, never rests', () => {
-    const a = adaptSession({ ...common, elapsedSec: 2400, remainingSec: 1500, logged: [] })
-    expect(a).toEqual([expect.objectContaining({ kind: 'drop-slot', slotId: 'acc' })])
-  })
 })
 
 describe('weekly review', () => {

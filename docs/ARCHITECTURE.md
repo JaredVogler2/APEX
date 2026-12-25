@@ -70,7 +70,8 @@ src/
     stats/       Theil–Sen, medians/MAD, bootstrap (seeded), robust trend + uncertainty
     plates/      plate calculator (exact/round-down search over inventory)
     warmup/      warm-up ramp generator
-    timing/      rest timer deadline math, session time model
+    timing/      rest timer deadline math, session time model, the athlete's real pace
+    session/     draft of the next set, progress, fitting a running workout to the time left
     resilience/  tendon/region exposure, symptom rules, safety constraints
     plateau/     status classification, diagnostics, intervention ranking
     insights/    the ranked answer to "what's holding me back"
@@ -139,6 +140,12 @@ builder `plannerState` does this for the screens and the coach alike and also re
 that are due. `app/planActions.ts` is the only way screens change a plan; each action returns its
 undo. `domain/planner/swapOptions.ts` ranks replacements for the planner, the plan screen, the
 workout and the coach. `domain/planner/fit.ts` is the one order in which work is trimmed.
+
+**Time and tendon work (ADR 0022).** `planner/tendonWeek.ts` places one targeted tendon exercise a week
+for each lift; `planner/tendon.ts` says what is due today and how the week stands. `timing/pace.ts`
+measures how long finished workouts took against the time model, and `usePlanner` passes the factor to
+every estimate. `session/refit.ts` fits a running workout to the minutes left with the same `fitToTime`
+as the planner; `fitSession` saves it in one transaction and returns what Undo needs.
 
 **Lifts against each other (ADR 0020).** `strength/norms.ts` holds typical shares of the total from meet
 results; `strength/ratios.ts` compares every lift with a usable estimate and picks the next one worth a

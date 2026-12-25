@@ -5,13 +5,16 @@
  *   2. Equipment: unavailable exercises are swapped for the closest available alternative.
  *   3. Accepted plateau changes for the day's lifts (variation, accessory, volume tweaks). Changes
  *      to the plan itself are already part of the template (see edits.ts).
- *   4. Candidates in priority order: main lift, specific supporting work, accessories, then a few
- *      minutes of targeted tendon/stability work — no exercise twice in one session.
+ *   4. Candidates in priority order: main lift, specific supporting work, accessories, and the tendon
+ *      work the week still needs (see tendon.ts) — no exercise twice in one session.
  *   5. Time: estimate with the session time model (warm-ups, setup, work, safe rests, buffer) and
  *      trim in one fixed order (see fit.ts); rests are never shortened. If even the main lift
  *      doesn't fit, say so and suggest a shorter safe session instead of compressing it.
  *   6. When time allows, exchange one optional accessory for goal work.
- *   7. Add work for muscles the rest of the week leaves short (see balance.ts).
+ *   7. Add work for muscles the rest of the week leaves short (see balance.ts), then optional tendon
+ *      work if there are minutes left.
+ *   8. Order: the lifts, tendon work that is due, accessories, then optional tendon work, so running
+ *      late never costs what the week needs most.
  * Pure: the same inputs always give the same plan (ties broken by priority, then exercise id).
  */
 import { getExercise, liftFamily } from '../catalog/catalog'
@@ -25,7 +28,7 @@ import type { MuscleSets } from '../load/metrics'
 import { checkExercise, type SafetyConstraints } from '../resilience/safety'
 import type { PlannedSetLike } from '../session/state'
 import { estimateSession, type TimeBreakdown, type TimedItem, type TimeModelOptions } from '../timing/timeModel'
-import { addBalanceWork, chooseExtraWork } from './balance'
+import { addBalanceWork, chooseExtraWork, MAX_EXERCISES } from './balance'
 import { coverScore, weekTargets, withPlanned, type RegionTargets } from './coverage'
 import { fitToTime, type Trim } from './fit'
 import { schemeAfterSwap } from './edits'
@@ -33,6 +36,7 @@ import type { LastSetQuery } from './history'
 import { buildSlot, COMPETITION, supportWork, type Work } from './prescribe'
 import type { LastHold, LastSet, LoadChange } from './progression'
 import { swapOptions } from './swapOptions'
+import { tendonReason, tendonWorkFor, tissuesFor, type TendonPlan } from './tendon'
 import { restOfWeek, type WeekContext } from './week'
 import { blockPhase, SCHEMES, type LiftKey, type Phase, type ProgramTemplate, type Role, type SchemeKey, type SlotSpec } from './templates'
 
@@ -86,12 +90,18 @@ export interface PlannerInput {
    * the muscles that need it; without it, the plan is used as written.
    */
   week?: WeekContext
+  /** Exercises of each plan day the last two times it was trained. Extra work keeps its place there. */
+  lastTimes?: ReadonlyMap<string, ReadonlySet<string>>
+  /** The week's targeted tendon work and what was done of it (see tendon.ts). */
+  tendon?: TendonPlan
   /** Weekly sets for muscles the athlete has a goal for. */
   moreFor?: Partial<RegionTargets>
   /** Muscles the athlete doesn't want extra work for. */
   leaveAsIs?: ReadonlySet<BodyRegionId>
   /** Competition lifts trained hard in the last 48 hours (fatigue across days). */
   recentHeavyLifts?: readonly LiftKey[]
+  /** Days each lift has waited since it was last trained, or since the log began. Absent in a normal week. */
+  waited?: Partial<Record<LiftKey, number>>
   timeModel?: Partial<TimeModelOptions>
 }
 
@@ -116,10 +126,11 @@ export interface PlannedSlot {
   today?: boolean
   /** Tendon work this week still needs. */
   due?: boolean
-  /** Not part of the weekly plan: added by an accepted plateau change, suggested for today, or to even out the week. */
-  from?: 'plateau' | 'suggested' | 'balance'
-  /** The muscle group it was added for. */
+  /** Added to the written plan: by an accepted plateau change, as a suggestion for today, to even out the week, or as the week's tendon work. */
+  from?: 'plateau' | 'suggested' | 'balance' | 'tendon'
+  /** The muscle group, or the lift whose tendons, it was added for. */
   region?: BodyRegionId
+  tendonFor?: LiftKey
 }
 
 type GoalWorkState =
@@ -133,6 +144,8 @@ export interface SessionPlan {
   blockWeek: number
   budgetSec: number
   estimate: TimeBreakdown
+  /** The athlete's own pace the estimate counts with; 1 = the time model alone. */
+  pace: number
   slots: PlannedSlot[]
   trimmed: Trim[]
   warnings: string[]
@@ -174,6 +187,12 @@ function twoDaysOf(template: ProgramTemplate, lift: string): string[] {
 
 const exName = (pool: readonly CatalogExercise[], id: string) => pool.find((e) => e.id === id)?.name ?? id
 
+/** The lifts, a test set, tendon work the week still needs, accessories, then optional tendon work. */
+function inOrder(slots: readonly PlannedSlot[]): PlannedSlot[] {
+  const place = (s: PlannedSlot) => (s.role === 'main' || s.role === 'secondary' ? 0 : s.scheme === 'check' ? 1 : s.role !== 'resilience' ? 3 : s.due ? 2 : 4)
+  return [...slots].sort((a, b) => place(a) - place(b))
+}
+
 function itemOf(ex: CatalogExercise, sets: readonly PlannedSetLike[]): TimedItem {
   return {
     setupSec: ex.typical.setupSec,
@@ -182,11 +201,45 @@ function itemOf(ex: CatalogExercise, sets: readonly PlannedSetLike[]): TimedItem
   }
 }
 
+/** A lift that waited this long goes first when there is time for only one. */
+const WAITED_DAYS = 7
+
+/** The lift that didn't fit although it has waited longest, and longer than the ones that did. */
+function leftWaiting(input: PlannerInput, plan: SessionPlan): { lift: LiftKey; days: number } | null {
+  const specs = input.template.days.find((d) => d.key === plan.dayKey)?.slots ?? []
+  const lifts = [...new Set(specs.flatMap((s) => (s.lift && (s.role === 'main' || s.role === 'secondary') ? [s.lift] : [])))]
+  const stays = lifts.filter((l) => plan.slots.some((s) => s.lift === l))
+  const days = (l: LiftKey) => input.waited?.[l] ?? 0
+  const next = lifts.filter((l) => !stays.includes(l) && days(l) >= WAITED_DAYS && stays.every((x) => days(l) > days(x))).sort((a, b) => days(b) - days(a))[0]
+  return next ? { lift: next, days: days(next) } : null
+}
+
+/** The same day with another of its lifts in first place. */
+const leadWith = (template: ProgramTemplate, dayKey: string, lift: LiftKey): ProgramTemplate => ({
+  ...template,
+  days: template.days.map((d) => {
+    const lead = d.slots.find((s) => s.lift === lift && (s.role === 'main' || s.role === 'secondary'))
+    if (d.key !== dayKey || !lead) return d
+    const others = d.slots.filter((s) => s !== lead).map((s): SlotSpec => (s.role === 'main' ? { ...s, role: 'secondary', priority: 2 } : s))
+    return { ...d, slots: [{ ...lead, role: 'main', priority: 1 }, ...others] }
+  }),
+})
+
 /**
- * Plans one session. `others` is only for working out a normal week: with what the other days hold,
- * the day chooses the extra work it should always have.
+ * Plans one session. When there is time for only one of the day's lifts, the one that has waited
+ * longest gets it. `others` is only for working out a normal week: with what the other days hold, the
+ * day chooses the extra work it should always have.
  */
 export function planSession(input: PlannerInput, others?: MuscleSets): SessionPlan {
+  const plan = planDay(input, others)
+  const next = plan.feasible && !others ? leftWaiting(input, plan) : null
+  if (!next) return plan
+  const again = planDay({ ...input, template: leadWith(input.template, plan.dayKey, next.lift) })
+  const lead = again.slots.find((s) => s.lift === next.lift)
+  return again.feasible && lead ? { ...again, notes: [`${exName(input.pool, lead.exerciseId)} goes first today: there isn’t time for every lift, and it has waited ${next.days} days.`, ...again.notes] } : plan
+}
+
+function planDay(input: PlannerInput, others?: MuscleSets): SessionPlan {
   const { template, pool, constraints } = input
   const day = template.days.find((d) => d.key === input.dayKey) ?? template.days[0]!
   const { phase: scheduled, blockWeek } = blockPhase(input.weekIndex)
@@ -197,7 +250,8 @@ export function planSession(input: PlannerInput, others?: MuscleSets): SessionPl
   const notes: string[] = []
   const trimmed: Trim[] = []
   const byId = (id: string) => pool.find((e) => e.id === id)
-  const empty = (blocked: boolean): SessionPlan => ({ dayKey: day.key, title: day.label, phase, blockWeek, budgetSec, estimate: estimateSession([], input.timeModel), slots: [], trimmed, warnings, notes, feasible: !blocked, blocked })
+  const pace = input.timeModel?.pace ?? 1
+  const empty = (blocked: boolean): SessionPlan => ({ dayKey: day.key, title: day.label, phase, blockWeek, budgetSec, pace, estimate: estimateSession([], input.timeModel), slots: [], trimmed, warnings, notes, feasible: !blocked, blocked })
 
   if (constraints.trainingBlocked) {
     warnings.push("Training is paused because urgent symptoms were reported. Get medical help; APEX won't plan sessions until a calm check-in.")
@@ -289,6 +343,8 @@ export function planSession(input: PlannerInput, others?: MuscleSets): SessionPl
       ...(ivFor.some((i) => i.kind === 'reduce-volume') ? { fewerSets: true } : {}),
       extra: leads ? [...(ivFor.some((i) => i.kind === 'heavy-single') ? (['heavy-single'] as const) : []), ...(ivFor.some((i) => i.kind === 'technique-practice') ? (['technique'] as const) : [])] : [],
       incrementFactor: ivFor.some((i) => i.kind === 'smaller-increments') ? 0.5 : 1,
+      ...(spec.role === 'secondary' && spec.lift && !works.some((w) => w.spec.lift === spec.lift) ? { coldStart: true } : {}),
+      ...(spec.scheme === 'check' && works.some((w) => w.spec.lift && w.spec.lift === liftFamily(ex.id)) ? { warm: true } : {}),
     })
   }
 
@@ -300,22 +356,29 @@ export function planSession(input: PlannerInput, others?: MuscleSets): SessionPl
     ? slots.findLast((slot) => slot.role === 'accessory' && slot.optional)
     : undefined
 
-  // A few minutes of targeted tendon/stability work, if it adds something new.
-  const lifts = [...new Set(works.flatMap((w) => (w.spec.lift ? [w.spec.lift] : [])))]
-  const tendonPlanned = slots.filter((s) => s.role === 'resilience').length
-  const suggestions = tendonPlanned >= 2 ? [] : suggestConditioning({ pool: wanted.filter((e) => !used.has(e.id)), exposure: input.exposure, constraints, inventory: input.inventory, mainLifts: lifts, liftContext: 'today', maxSec: 6 * 60, maxItems: 2 - tendonPlanned })
-  for (const s of suggestions) {
-    used.add(s.exercise.id)
-    const work = supportWork(s.exercise, input, phase, { sets: 2, role: 'resilience', hold: false, maxLoadKg: null })
-    slots.push({ exerciseId: s.exercise.id, role: 'resilience', priority: 4, optional: true, from: 'suggested', ...work, rationale: `${s.reason}. ${work.rationale}`.trim() })
+  // The tendon work this week still needs.
+  for (const d of input.tendon ? tendonWorkFor(input.tendon, day.key) : []) {
+    const reason = tendonReason(d, (key) => template.days.find((x) => x.key === key)?.label ?? 'your last workout')
+    // Other targeted work for the same lift, picked for today, does the job too.
+    const planned = slots.find((s) => s.exerciseId === d.item.exerciseId) ?? slots.find((s) => tissuesFor(byId(s.exerciseId), d.item.lift).length)
+    if (planned) {
+      if (planned.role === 'resilience') Object.assign(planned, { due: true, optional: false, rationale: `${reason} ${planned.rationale}` })
+      continue
+    }
+    const ex = wanted.find((e) => e.id === d.item.exerciseId)
+    const check = ex && checkExercise(ex, constraints)
+    if (!ex || used.has(ex.id) || check?.mode === 'blocked') continue
+    used.add(ex.id)
+    const work = supportWork(ex, input, phase, { sets: 2, role: 'resilience', hold: check?.mode === 'hold', maxLoadKg: check?.maxLoadKg ?? null })
+    slots.push({ exerciseId: ex.id, role: 'resilience', priority: 4, optional: false, due: true, from: 'tendon', tendonFor: d.item.lift, ...work, rationale: `${reason} ${work.rationale}`.trim() })
   }
 
   const estimate = (xs: readonly PlannedSlot[]) => estimateSession(xs.map((s) => itemOf(byId(s.exerciseId)!, s.prescription)), input.timeModel)
   const around = input.week && restOfWeek(input.week, day.key)
   const rest = others ?? around?.muscles
   const rules = rest && { targets: weekTargets(withPlanned(rest, slots, byId), { raise: input.moreFor }), raise: input.moreFor }
-  const fit = fitToTime({
-    slots,
+  const fit = fitToTime<PlannedSlot, TimeBreakdown>({
+    slots: inOrder(slots),
     budgetSec,
     estimate,
     nameOf: (id) => exName(pool, id),
@@ -325,14 +388,27 @@ export function planSession(input: PlannerInput, others?: MuscleSets): SessionPl
   })
   trimmed.push(...fit.trimmed)
   if (!fit.fits)
-    warnings.push(`Even the main lift needs about ${Math.ceil(fit.estimate.total / 60)} minutes with safe warm-ups and rests. Do a shorter main-lift-only session, or plan this day when you have more time — rests are never cut to fit.`)
+    warnings.push(`The shortest safe version of this day takes about ${Math.ceil(fit.estimate.total / 60)} minutes. Warm-ups and rests are never cut to fit. If you run out of time, stop early: what you logged counts.`)
 
-  const goals = applyGoalFocus(input, { dayKey: day.key, title: day.label, phase, blockWeek, budgetSec, estimate: fit.estimate, slots: fit.slots, trimmed, warnings, notes, feasible: fit.fits, blocked: false }, originalAccessory)
-  const plan = others
+  const goals = applyGoalFocus(input, { dayKey: day.key, title: day.label, phase, blockWeek, budgetSec, pace, estimate: fit.estimate, slots: fit.slots, trimmed, warnings, notes, feasible: fit.fits, blocked: false }, originalAccessory)
+  const filled = others
     ? chooseExtraWork(input, goals, estimate, others)
     : around
       ? addBalanceWork(input, goals, estimate, input.week!.days.get(day.key)?.extra ?? [], around)
       : goals
+  // With minutes to spare: something for tendons the week leaves out.
+  const complete = [...filled.slots]
+  if (filled.feasible) {
+    const lifts = [...new Set(works.flatMap((w) => (w.spec.lift ? [w.spec.lift] : [])))]
+    const extras = suggestConditioning({ pool: wanted.filter((e) => !complete.some((s) => s.exerciseId === e.id)), exposure: input.exposure, constraints, inventory: input.inventory, mainLifts: lifts, liftContext: 'today', maxSec: 6 * 60, covered: new Set(input.tendon?.items.flatMap((i) => i.tissues)) })
+    for (const s of extras) {
+      const work = supportWork(s.exercise, input, phase, { sets: 2, role: 'resilience', hold: false, maxLoadKg: null })
+      const slot: PlannedSlot = { exerciseId: s.exercise.id, role: 'resilience', priority: 4, optional: true, from: 'suggested', ...work, rationale: `${s.reason}. ${work.rationale}`.trim() }
+      if (complete.length < MAX_EXERCISES && complete.filter((x) => x.role === 'resilience').length < 2 && estimate([...complete, slot]).total <= budgetSec) complete.push(slot)
+    }
+  }
+  const ordered = inOrder(complete)
+  const plan = { ...filled, slots: ordered, estimate: estimate(ordered) }
   if (plan.feasible && budgetSec - plan.estimate.total > 12 * 60) plan.notes.push('Finishes early — that’s fine; extra filler isn’t added.')
   return plan
 }

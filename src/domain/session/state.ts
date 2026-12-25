@@ -93,12 +93,14 @@ export function isPaused(pauses: readonly { end: number | null }[]): boolean {
 
 /**
  * Remaining planned time (seconds): setup for exercises not yet started, the rest of the work,
- * and rests between remaining sets. Excludes general warm-up once the session has begun.
+ * and rests between remaining sets, at the athlete's own pace. Excludes general warm-up once the
+ * session has begun.
  */
 export function remainingPlanSec(
   slots: readonly SlotLike[],
   sets: readonly LoggedSetLike[],
   exerciseOf: (id: string) => CatalogExercise | undefined,
+  pace = 1,
 ): number {
   const items: TimedItem[] = []
   for (const slot of slots) {
@@ -121,8 +123,24 @@ export function remainingPlanSec(
     })
   }
   if (!items.length) return 0
-  const est = estimateSession(items, { generalWarmupSec: 0, minBufferSec: 0, bufferPct: 0.05 })
+  const est = estimateSession(items, { generalWarmupSec: 0, minBufferSec: 0, bufferPct: 0.05, pace })
   return est.total
+}
+
+/**
+ * What is left of a running rest, when the exercise it belongs to has more sets. After an exercise's
+ * last set, resting and setting up the next one overlap.
+ */
+export function restLeft(
+  session: { restTimer: { deadlineAt: number; afterSetId: string | null } | null },
+  slots: readonly SlotLike[],
+  sets: readonly LoggedSetLike[],
+  now: number,
+): number {
+  const { restTimer } = session
+  const after = restTimer?.afterSetId ? sets.find((s) => s.id === restTimer.afterSetId) : undefined
+  const slot = after && slots.find((s) => s.id === after.slotId)
+  return restTimer && slot && !slotProgress(slot, sets).complete ? Math.max(0, (restTimer.deadlineAt - now) / 1000) : 0
 }
 
 export interface DraftValues {
@@ -165,6 +183,13 @@ export function initialDraft(args: {
   }
   if (lastComparable && lastComparable.loadKg !== null)
     return { load: toUnit(lastComparable.loadKg), reps, durationSec, source: 'last-time' }
+  // First time with this lift: the warm-up shows where to start, the first set what the next can be.
+  if (lastInSession && lastInSession.loadKg !== null && planned) {
+    const { loadKg, setType, reps: did, rir } = lastInSession
+    const e = setType !== 'warmup' && did && planned.targetReps ? estimate1rm(loadKg, did + (rir ?? 2), 'epley', 15) : null
+    const kg = e ? Math.min(loadKg, loadForReps(e, planned.targetReps!, planned.targetRir ?? 2)) : loadKg
+    return { load: roundDown(toUnit(kg)), reps, durationSec, source: 'this-session' }
+  }
   if (baseline && planned && planned.setType !== 'warmup' && planned.targetReps) {
     const e = estimate1rm(baseline.loadKg, baseline.reps, 'epley', 12)
     if (e)

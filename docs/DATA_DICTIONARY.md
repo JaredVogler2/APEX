@@ -80,7 +80,8 @@ count), `collarsKg`, `dumbbellKg[]`, `stack` (min/max/step, add-on weights), `ca
 `startedAt`, `endedAt?`, `tz`, `localDate`, `timeBudgetMin`, `pauses[]` (start/end),
 `restTimer?` (`startedAt`, `durationSec`, `deadlineAt`, `afterSetId`) — the timer is an absolute
 deadline so reloads, background throttling and screen lock cannot drift it — `activeSlotId?`,
-`endReason?`, `notes?`, `nextSessionNote?`, `readinessId?`.
+`endReason?`, `notes?`, `nextSessionNote?`, `readinessId?`, `pace?` (how long this athlete's workouts take
+against the time model, when it was planned; 0.5–2.5; absent means 1).
 
 ### `slots` (planned exercises within a session)
 `sessionId`, `order`, `exerciseId`, `equipmentId?`, `role` (`main`/`secondary`/`accessory`/
@@ -88,6 +89,9 @@ deadline so reloads, background throttling and screen lock cannot drift it — `
 targetRir?, targetDurationSec?, restSec, tempo?, side?}`), `status` (`pending`/`active`/`done`/
 `skipped`), `skipReason?`, `substitutedFrom?`, `supersetGroup?`, `addedMidSession`, `planEditId?`
 (the plan change that put it there), `test?` (a test set, to compare this lift with the main one).
+For fitting a running workout to the time left: `priority?` (1–4), `due?` (tendon work the week still
+needs), `chosen?` (the athlete's own choice, last to go) and `fullPrescription?` (the sets as planned,
+kept only while the exercise is cut short, so more time brings them back).
 
 ### `sets` (actual performed sets — the ground truth)
 `sessionId`, `slotId?`, `exerciseId`, `equipmentId?`, `opId` (client idempotency key: a repeated
@@ -190,7 +194,8 @@ Home's For you; pruned of expired entries on write; safety notices ignore it), `
 (choices for today's workout only: day, minutes, readiness — `good`, `normal`, `low` or null for "not
 said" — and one-off exercise changes, where
 `check` marks an added test set; ignored once the date has passed, cleared when a workout starts), `training.autoBalance` (spare minutes go to
-muscles the week leaves short; default on). (AI configuration
+muscles the week leaves short; default on), `training.realPace` (estimates follow how long the last
+workouts really took; default on). (AI configuration
 lives in the separate device-level `apex-ai` database below.)
 
 ### `coachThreads`, `coachMessages`, `coachMemories` (v6)

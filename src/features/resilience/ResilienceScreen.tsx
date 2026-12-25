@@ -4,6 +4,7 @@ import { useDb } from '../../app/db-context'
 import { back, navigate } from '../../app/router'
 import { useCatalog, useEquipment } from '../../app/useCatalog'
 import { useResilience } from '../../app/useResilience'
+import { useTodayPlan } from '../../app/useToday'
 import { RepoError } from '../../data/errors'
 import { addSlot, getActiveSession, startSession } from '../../data/repositories/sessions'
 import { deleteSymptomPermanently } from '../../data/repositories/symptoms'
@@ -24,6 +25,7 @@ import { AskApex } from '../coach/AskApex'
 import { HoldTimer } from '../session/HoldTimer'
 import { CheckinSheet } from './CheckinSheet'
 import { TempoGuide } from './TempoGuide'
+import { TendonWeek } from './TendonWeek'
 import { BodyMapPanel } from '../body/BodyMapPanel'
 
 export function ResilienceScreen() {
@@ -37,12 +39,15 @@ export function ResilienceScreen() {
   const [tool, setTool] = useState<null | 'iso' | 'tempo'>(null)
   const [iso, setIso] = useState<{ sec: number | null; measured: boolean }>({ sec: null, measured: false })
   const areas = useMemo(() => (res ? summarizeAreas(res.exposure, res.constraints) : []), [res])
+  const { state: planner } = useTodayPlan()
+  // The weekly plan has its own tendon work; these are for tendons it leaves out.
+  const tendon = planner?.input.tendon
   const suggestions = useMemo(
-    () => (res ? suggestConditioning({ pool: exercises, exposure: res.exposure, constraints: res.constraints, inventory: (equipment?.length ?? 0) > 0 ? inventory : null, mainLifts: ['bench', 'squat', 'deadlift'], maxItems: 2 }) : []),
-    [res, exercises, inventory, equipment],
+    () => (res ? suggestConditioning({ pool: exercises, exposure: res.exposure, constraints: res.constraints, inventory: (equipment?.length ?? 0) > 0 ? inventory : null, mainLifts: ['bench', 'squat', 'deadlift'], maxItems: 2, covered: new Set(tendon?.items.flatMap((i) => i.tissues)) }) : []),
+    [res, exercises, inventory, equipment, tendon],
   )
 
-  if (!res) return <div className="mx-auto max-w-3xl space-y-3 px-4 pt-10"><Skeleton className="h-40" /><Skeleton className="h-40" /></div>
+  if (!res || !planner) return <div className="mx-auto max-w-3xl space-y-3 px-4 pt-10"><Skeleton className="h-40" /><Skeleton className="h-40" /></div>
 
   async function addConditioning() {
     const drafts = suggestions.map((s) => ({ exerciseId: s.exercise.id, equipmentId: null, role: 'resilience' as const, prescription: defaultPrescription(s.exercise, { sets: 2, role: 'resilience' }), supersetGroup: null, rationale: s.reason }))
@@ -97,7 +102,9 @@ export function ResilienceScreen() {
         </div>
       ) : null}
 
-      <div className="mt-4">
+      <TendonWeek planner={planner} />
+
+      <div className="mt-6">
         <BodyMapPanel
           defaultMode="focus"
           areas={areas}
@@ -131,7 +138,7 @@ export function ResilienceScreen() {
         />
       </div>
 
-      <SectionTitle>Suggested conditioning</SectionTitle>
+      <SectionTitle>Extra conditioning</SectionTitle>
       <Card>
         {suggestions.length ? (
           <div className="space-y-3">

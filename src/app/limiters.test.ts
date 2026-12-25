@@ -69,6 +69,10 @@ describe('what is holding this athlete back?', () => {
     expect(action(twenty.answer.items[0], 'plan').minutes).toBeGreaterThan(20)
     const thirty = await knownAthlete({ templateId: 'apex-3', minutes: 30 })
     expect(thirty.answer).toMatchObject({ state: 'improve', items: [{ key: 'time', confidence: 'possible' }] })
+    // One answer for the sets, the muscles and the tendon work that don't fit.
+    expect(thirty.answer.items[0]!.why).toContain('no room for your upper back, or for tendon work for your bench press')
+    expect(thirty.answer.items[0]!.evidence).toContainEqual({ label: 'Tendon work', value: 'none for your bench press' })
+    expect(action(thirty.answer.items[0], 'plan')).toMatchObject({ minutes: 50, detail: expect.stringContaining('with room for the rest') })
   })
 
   it('one lift that stopped while the others go up: a variation of it', async () => {
@@ -120,6 +124,9 @@ describe('what is holding this athlete back?', () => {
     const { answer } = await knownAthlete(CASES.weakLeft)
     expect(answer.items[0]).toMatchObject({ key: 'side-gap:db-row', kind: 'side' })
     expect(action(answer.items[0], 'edit').edit).toMatchObject({ kind: 'sets', exerciseId: 'db-row', side: 'left' })
+    // The same arm behind on another exercise is more evidence, not a second finding.
+    expect(answer.items.filter((x) => x.kind === 'side')).toHaveLength(1)
+    expect(answer.items[0]!.evidence).toContainEqual({ label: 'Also behind', value: 'Side-lying external rotation, about 26%' })
   })
 
   it('effort that is never logged', async () => {

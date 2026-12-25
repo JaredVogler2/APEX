@@ -64,6 +64,7 @@ export const TOOL_LABEL: Record<ToolName, string> = {
   propose_plan_edit: 'Preparing a plan change',
   propose_workout: 'Preparing a workout proposal',
   propose_set_log: 'Preparing a set to log',
+  propose_shorter_workout: 'Fitting the workout to your time',
   propose_intervention: 'Preparing a plateau change',
 }
 

@@ -94,7 +94,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 onClick={() => {
                   const a = toast.action
                   setToast(null)
-                  void a?.run()
+                  // An Undo that fails must say so.
+                  void Promise.resolve(a?.run()).catch((e: { userMessage?: string } | null) => show({ message: e?.userMessage ?? 'That didn’t work. Try again.', tone: 'bad' }))
                 }}
               >
                 {toast.action.label}

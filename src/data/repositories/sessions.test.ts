@@ -11,6 +11,7 @@ import {
   deleteSet,
   draftsFromSession,
   endSession,
+  fitSession,
   getActiveSession,
   logSet,
   pauseSession,
@@ -18,10 +19,13 @@ import {
   restoreSet,
   resumeSession,
   sessionBundle,
+  setActiveSlot,
   skipSlot,
   startSession,
   substituteSlot,
+  undoFit,
   updateSet,
+  updateSlotPrescription,
   type LogSetInput,
 } from './sessions'
 import type { PlannedSet } from '../records'
@@ -402,5 +406,111 @@ describe('sessions', () => {
     expect(drafts).toHaveLength(1)
     expect(drafts[0]!.prescription[0]).toMatchObject({ targetReps: 6, setType: 'working' })
     expect(drafts[0]!.prescription[0]!.targetLoadKg).toBeCloseTo(230 * 0.45359237, 9)
+  })
+})
+
+describe('fitting a running workout to the time left', () => {
+  const hold = { ...work(0, null, 60), setType: 'timed' as const, targetReps: null, targetDurationSec: 30 }
+  async function running() {
+    const env = await onboardedDb()
+    const session = await startSession(env.ctx, {
+      kind: 'generated', title: 'Bench heavy', timeBudgetMin: 50, planEstimateSec: 2900, pace: 1.1,
+      slots: [
+        { exerciseId: 'bench-press', equipmentId: null, role: 'main', prescription: [work(5, 225), work(5, 225), work(5, 225)], supersetGroup: null, priority: 1 },
+        { exerciseId: 'leg-extension-iso', equipmentId: null, role: 'resilience', prescription: [hold, hold], supersetGroup: null, priority: 4, due: true },
+        { exerciseId: 'barbell-row', equipmentId: null, role: 'accessory', prescription: [work(10, 135, 90), work(10, 135, 90), work(10, 135, 90)], supersetGroup: null, priority: 2 },
+      ],
+    })
+    const slots = async () => (await sessionBundle(env.db, session.id))!.slots
+    const now = async () => (await db().get(session.id))!
+    const db = () => env.db.sessions
+    return { ...env, session, slots, now }
+  }
+
+  it('keeps what the planner knows about each exercise, and the pace it counted with', async () => {
+    const { slots, now } = await running()
+    expect((await slots()).map((s) => [s.priority, s.due])).toEqual([[1, undefined], [4, true], [2, undefined]])
+    expect((await now()).pace).toBe(1.1)
+  })
+
+  it('leaves out and shortens in one step, and takes it back in one step', async () => {
+    const { ctx, clock, session, slots, now } = await running()
+    clock.advance(10 * 60_000)
+    const was = await slots()
+    const { changes, before } = await fitSession(ctx, session.id, 14)
+    expect(changes.map((c) => [c.exerciseId, c.kind])).toEqual([['barbell-row', 'out']])
+    const row = (await slots())[2]!
+    expect(row).toMatchObject({ status: 'skipped', skipReason: 'time' })
+    expect(row.fullPrescription).toHaveLength(3)
+    expect((await now()).timeBudgetMin).toBe(24)
+    await undoFit(ctx, before)
+    expect((await slots()).map(({ rev: _r, updatedAt: _u, ...s }) => s)).toEqual(was.map(({ rev: _r, updatedAt: _u, ...s }) => s))
+    expect((await now()).timeBudgetMin).toBe(50)
+  })
+
+  it('moves on when the exercise under way is left out, and back again', async () => {
+    const { ctx, session, slots, now } = await running()
+    const row = (await slots())[2]!
+    await setActiveSlot(ctx, session.id, row.id)
+    const { before } = await fitSession(ctx, session.id, 14)
+    expect((await now()).activeSlotId).toBe((await slots())[0]!.id)
+    await undoFit(ctx, before)
+    expect((await now()).activeSlotId).toBe(row.id)
+  })
+
+  it('brings everything back, with time for it', async () => {
+    const { ctx, clock, session, slots, now } = await running()
+    clock.advance(45 * 60_000)
+    await fitSession(ctx, session.id, 5)
+    expect((await slots()).filter((s) => s.status === 'skipped')).toHaveLength(2)
+    const { changes } = await fitSession(ctx, session.id, null)
+    expect(changes.length).toBeGreaterThan(1)
+    expect((await slots()).map((s) => [s.prescription.length, s.status, s.fullPrescription])).toEqual([[3, 'pending', undefined], [2, 'pending', undefined], [3, 'pending', undefined]])
+    expect((await now()).timeBudgetMin).toBeGreaterThan(60)
+  })
+
+  it('keeps sets logged after fitting when it is taken back', async () => {
+    const { ctx, clock, session, slots } = await running()
+    const { before } = await fitSession(ctx, session.id, 6)
+    const [bench] = await slots()
+    expect(bench!.prescription).toHaveLength(2)
+    for (let i = 0; i < 2; i++) {
+      clock.advance(180_000)
+      await logSet(ctx, benchSet(session.id, bench!.id))
+    }
+    expect((await slots())[0]!.status).toBe('done')
+    await undoFit(ctx, before)
+    expect((await slots())[0]).toMatchObject({ status: 'active' })
+    expect((await slots())[0]!.prescription).toHaveLength(3)
+    expect((await sessionBundle(ctx.db, session.id))!.sets).toHaveLength(2)
+  })
+
+  it('an exercise picked by hand comes back whole and counts as the athlete’s choice', async () => {
+    const { ctx, session, slots } = await running()
+    await fitSession(ctx, session.id, 14)
+    const row = (await slots())[2]!
+    await setActiveSlot(ctx, session.id, row.id)
+    const back = (await slots())[2]!
+    expect(back).toMatchObject({ status: 'pending', skipReason: null, chosen: true })
+    expect(back.prescription).toHaveLength(3)
+    expect(back.fullPrescription).toBeUndefined()
+  })
+
+  it('takes sets the athlete changed as the plan', async () => {
+    const { ctx, session, slots } = await running()
+    await fitSession(ctx, session.id, 6)
+    const bench = (await slots())[0]!
+    expect(bench.fullPrescription).toHaveLength(3)
+    await updateSlotPrescription(ctx, bench.id, bench.prescription.map((p) => ({ ...p, targetLoadKg: 90 })))
+    await fitSession(ctx, session.id, null)
+    expect((await slots())[0]!.prescription.map((p) => p.targetLoadKg)).toEqual([90, 90])
+  })
+
+  it('does nothing to a workout that has ended', async () => {
+    const { ctx, session } = await running()
+    const { before } = await fitSession(ctx, session.id, 14)
+    await endSession(ctx, session.id, { reason: 'time' })
+    await expect(fitSession(ctx, session.id, 20)).rejects.toMatchObject({ code: 'state' })
+    await expect(undoFit(ctx, before)).rejects.toMatchObject({ code: 'state' })
   })
 })

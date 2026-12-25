@@ -20,7 +20,7 @@ import {
   addMessage,
 } from '../data/repositories/coach'
 import { getActiveProgram, listPrograms, startProgram } from '../data/repositories/programs'
-import { startSession } from '../data/repositories/sessions'
+import { endSession, startSession } from '../data/repositories/sessions'
 import { startTrainingFocus } from '../data/repositories/trainingFocus'
 import { ctxFor } from '../data/repo'
 import { testDb } from '../test/fixtures'
@@ -741,6 +741,45 @@ describe('proposals', () => {
     )
     expect(sets).toHaveLength(1)
     expect(sets[0]).toMatchObject({ reps: 5, rir: 3, entered: { value: 135, unit: 'lb' } })
+  }, 60_000)
+
+  it('fits the workout in progress to the time left, only when accepted and while it still holds', async () => {
+    const { db, env } = await demoEnv()
+    const at = (minutes: number) => ctxFor(db, 'coach-proposal', { ...clock, now: () => NOW + minutes * 60_000 })
+    const plan = planSession({ ...env.planner!.input, budgetMin: 60 })
+    const started = await applyProposal(at(0), buildWorkout(env, plan, { minutes: 60, reason: 'x' }))
+    const id = started.sessionId!
+    const open = async () => (await db.slots.where('sessionId').equals(id).toArray()).filter((s) => s.status !== 'skipped').length
+    const planned = await open()
+    const ask = async (minutesLeft: number) => {
+      const proposals = new ProposalStore()
+      const now = await buildCoachEnv(db, { now: NOW, tz: 'UTC', consent: { ...NO_CONSENT, training: true }, demo: true })
+      const r = await runTool('propose_shorter_workout', { minutesLeft, reason: 'Short on time' }, TOOL_NAMES, now, { proposals })
+      expect(r.ok, r.error).toBe(true)
+      return { said: r.result!.data as { everythingFits: boolean; leavesOut: string[]; stays: unknown[] }, proposal: proposals.list()[0] }
+    }
+
+    expect(await ask(180)).toMatchObject({ said: { everythingFits: true, leavesOut: [] }, proposal: undefined })
+    const { said, proposal } = await ask(20)
+    expect(said.leavesOut.length).toBeGreaterThan(0)
+    expect(said.stays.length).toBeGreaterThan(0)
+    expect(await open()).toBe(planned)
+
+    // Half an hour later "20 minutes left" is no longer true.
+    expect((await applyProposal(at(30), proposal!)).proposal).toMatchObject({ status: 'stale' })
+    expect(await open()).toBe(planned)
+    expect((await applyProposal(at(1), proposal!)).proposal).toMatchObject({ status: 'accepted' })
+    expect(await open()).toBeLessThan(planned)
+    expect(await db.sessions.get(id)).toMatchObject({ timeBudgetMin: 20 })
+
+    // In three minutes the last extra goes too. After that nothing more can go, and it still doesn't fit.
+    const least = await ask(3)
+    expect(least.said).toMatchObject({ everythingFits: false, leavesOut: [expect.any(String)] })
+    expect((await applyProposal(at(1), least.proposal!)).proposal).toMatchObject({ status: 'accepted' })
+    expect(await ask(3)).toMatchObject({ said: { everythingFits: false, note: expect.stringMatching(/Rests are never shortened/) }, proposal: undefined })
+
+    await endSession(at(2), id, { reason: 'completed' })
+    expect((await applyProposal(at(2), { ...proposal!, id: 'again' })).proposal).toMatchObject({ status: 'stale' })
   }, 60_000)
 
   it('stale workout proposal is refused while another workout is running', async () => {

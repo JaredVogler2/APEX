@@ -5,6 +5,8 @@
  */
 import { getExercise } from '../../domain/catalog/catalog'
 import type { CatalogExercise } from '../../domain/catalog/types'
+import { refitWorkout, type RefitChange } from '../../domain/session/refit'
+import { activeElapsedSec, nextOpenSlot, restLeft } from '../../domain/session/state'
 import { localDateOf } from '../../domain/time/time'
 import { adjustRest, startRest } from '../../domain/timing/restTimer'
 import { enteredToKg, type EnteredMass } from '../../domain/units/mass'
@@ -93,6 +95,9 @@ function makeSlot(
       ...(d.focusId && d.focusTrial ? { focusId: d.focusId, focusTrial: d.focusTrial } : {}),
       ...(d.planEditId ? { planEditId: d.planEditId } : {}),
       ...(d.test ? { test: true } : {}),
+      ...(d.priority ? { priority: d.priority } : {}),
+      ...(d.due ? { due: true } : {}),
+      ...(d.chosen ? { chosen: true } : {}),
     },
     'planned exercise',
   )
@@ -106,6 +111,8 @@ export interface StartSessionInput {
   programId?: string | null
   dayKey?: string | null
   planEstimateSec?: number | null
+  /** The athlete's own pace the estimate counts with. */
+  pace?: number
   readinessId?: string | null
 }
 
@@ -137,6 +144,7 @@ export async function startSession(ctx: RepoCtx, input: StartSessionInput): Prom
       startedAt: now,
       endedAt: null,
       timeBudgetMin: input.timeBudgetMin,
+      ...(input.pace ? { pace: input.pace } : {}),
       pauses: [],
       restTimer: null,
       activeSlotId: slots[0]?.id ?? null,
@@ -276,14 +284,18 @@ export async function setActiveSlot(
     const slot = await db.slots.get(slotId)
     if (!slot || slot.sessionId !== sessionId)
       throw new RepoError('reference', 'Exercise is not part of this session.')
-    if (slot.status === 'skipped')
+    if (slot.status === 'skipped') {
+      // Left out for time and picked by hand: it is what the athlete wants, all of it.
+      const { fullPrescription, ...rest } = slot
       await db.slots.put({
-        ...slot,
+        ...rest,
+        ...(fullPrescription ? { chosen: true } : {}),
         status: 'pending',
         skipReason: null,
         rev: slot.rev + 1,
         updatedAt: ctx.clock.now(),
       })
+    }
     await bumpSession(ctx, s, { activeSlotId: slotId })
   })
 }
@@ -645,12 +657,7 @@ async function refreshSlotStatus(ctx: RepoCtx, slotId: string | null): Promise<v
   const n = (await ctx.db.sets.where('slotId').equals(slotId).toArray()).filter(
     (x) => x.deletedAt === null,
   ).length
-  const status: Slot['status'] =
-    slot.prescription.length > 0 && n >= slot.prescription.length
-      ? 'done'
-      : n > 0
-        ? 'active'
-        : 'pending'
+  const status = statusFor(n, slot.prescription.length)
   if (status !== slot.status)
     await ctx.db.slots.put({ ...slot, status, rev: slot.rev + 1, updatedAt: ctx.clock.now() })
 }
@@ -772,6 +779,103 @@ export async function setTimeBudget(
       action: 'update',
       summary: `Time budget → ${minutes} min`,
     })
+  })
+}
+
+/** What a workout looked like before it was fitted to the time left. */
+export interface FitBefore {
+  sessionId: string
+  timeBudgetMin: number
+  /** The exercise under way, when fitting moved on from it. */
+  activeSlotId?: string | null
+  slots: Pick<Slot, 'id' | 'prescription' | 'fullPrescription' | 'status' | 'skipReason'>[]
+}
+
+const statusFor = (logged: number, planned: number): Slot['status'] =>
+  planned > 0 && logged >= planned ? 'done' : logged > 0 ? 'active' : 'pending'
+
+/**
+ * Fits the rest of a running workout to the minutes left, or brings everything back (null). Works
+ * from what is stored at that moment, in one transaction, so a set logged meanwhile is never lost.
+ */
+export async function fitSession(
+  ctx: RepoCtx,
+  sessionId: string,
+  minutesLeft: number | null,
+): Promise<{ changes: RefitChange[]; before: FitBefore }> {
+  const { db } = ctx
+  return tx(ctx, [db.sessions, db.slots, db.sets, db.exercises], async () => {
+    const s = await mustSession(db, sessionId, { inProgress: true })
+    const now = ctx.clock.now()
+    const { slots, sets } = (await sessionBundle(db, sessionId))!
+    const known = new Map<string, CatalogExercise | undefined>()
+    for (const { exerciseId } of slots) known.set(exerciseId, await resolveExercise(db, exerciseId))
+    const fit = refitWorkout({
+      slots,
+      sets,
+      leftSec: minutesLeft === null ? Infinity : minutesLeft * 60 - restLeft(s, slots, sets, now),
+      pace: s.pace,
+      exerciseOf: (id) => known.get(id),
+    })
+    const elapsed = activeElapsedSec(s.startedAt, s.pauses, now)
+    const budget = minutesLeft === null
+      ? Math.max(s.timeBudgetMin, Math.ceil((elapsed + fit.remainingSec) / 60))
+      : Math.round(elapsed / 60 + minutesLeft)
+    const before: FitBefore = { sessionId, timeBudgetMin: s.timeBudgetMin, slots: [] }
+    const changed = new Map<string, Slot>()
+    for (const c of fit.changes) {
+      const { fullPrescription, ...slot } = slots.find((x) => x.id === c.slotId)!
+      before.slots.push({ id: slot.id, prescription: slot.prescription, status: slot.status, skipReason: slot.skipReason, ...(fullPrescription ? { fullPrescription } : {}) })
+      const out = c.kind === 'out'
+      const next = validate(SlotSchema, {
+        ...slot,
+        prescription: c.prescription,
+        ...(c.fullPrescription ? { fullPrescription: c.fullPrescription } : {}),
+        status: out ? 'skipped' : statusFor(sets.filter((x) => x.slotId === slot.id).length, c.prescription.length),
+        skipReason: out ? 'time' : null,
+        rev: slot.rev + 1,
+        updatedAt: now,
+      }, 'planned exercise')
+      changed.set(slot.id, next)
+      await db.slots.put(next)
+    }
+    const patch: Partial<SessionRecord> = { timeBudgetMin: Math.min(240, Math.max(5, budget)) }
+    if (s.activeSlotId && changed.get(s.activeSlotId)?.status === 'skipped') {
+      before.activeSlotId = s.activeSlotId
+      patch.activeSlotId = nextOpenSlot(slots.map((x) => changed.get(x.id) ?? x), sets, s.activeSlotId)?.id ?? null
+    }
+    await bumpSession(ctx, s, patch)
+    await writeAudit(ctx, {
+      entity: 'session',
+      entityId: sessionId,
+      action: 'update',
+      summary: `${minutesLeft === null ? 'Brought everything back' : `Fitted the rest to ${Math.round(minutesLeft)} min`}: ${fit.changes.length} exercises changed`,
+    })
+    return { changes: fit.changes, before }
+  })
+}
+
+/** Takes the last fit back. Sets logged since then stay. */
+export async function undoFit(ctx: RepoCtx, before: FitBefore): Promise<void> {
+  const { db } = ctx
+  await tx(ctx, [db.sessions, db.slots, db.sets], async () => {
+    const s = await mustSession(db, before.sessionId, { inProgress: true })
+    for (const was of before.slots) {
+      const cur = await db.slots.get(was.id)
+      if (!cur || cur.deletedAt !== null) continue
+      const { fullPrescription: _, ...slot } = cur
+      const logged = (await db.sets.where('slotId').equals(was.id).toArray()).filter((x) => x.deletedAt === null).length
+      await db.slots.put({
+        ...slot,
+        ...was,
+        status: was.status === 'skipped' && !logged ? 'skipped' : statusFor(logged, was.prescription.length),
+        ...(logged ? { skipReason: null } : {}),
+        rev: slot.rev + 1,
+        updatedAt: ctx.clock.now(),
+      })
+    }
+    await bumpSession(ctx, s, { timeBudgetMin: before.timeBudgetMin, ...(before.activeSlotId ? { activeSlotId: before.activeSlotId } : {}) })
+    await writeAudit(ctx, { entity: 'session', entityId: s.id, action: 'restore', summary: 'Took back fitting the workout to the time left' })
   })
 }
 
@@ -987,10 +1091,12 @@ export async function updateSlotPrescription(
     const keep = slot.prescription.slice(0, logged)
     const same = prescription.slice(0, logged).every((p, i) => p.setType === keep[i]?.setType)
     if (!same) throw new RepoError('state', 'Sets already logged cannot be re-planned.')
+    // Sets the athlete changed are the plan now; nothing is left to bring back for this exercise.
+    const { fullPrescription: _, ...rest } = slot
     const next = validate(
       SlotSchema,
       {
-        ...slot,
+        ...rest,
         prescription,
         status:
           logged >= prescription.length && prescription.length > 0

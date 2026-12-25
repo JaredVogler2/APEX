@@ -20,6 +20,7 @@ const TITLE: Record<Proposal['kind'], string> = {
   'set-log': 'Set to log',
   intervention: 'Proposed plateau change',
   'plan-edit': 'Proposed plan change',
+  'fit-workout': 'Fit the workout to your time',
 }
 
 const STATUS: Record<
@@ -115,6 +116,13 @@ function Body({ p }: { p: Proposal }) {
       )
     case 'plan-edit':
       return <PlanEditBody p={p} />
+    case 'fit-workout':
+      return (
+        <div className="space-y-1 rounded-2xl border border-line bg-surface-2/60 p-3 text-[14px]">
+          <p className="font-semibold">{p.minutesLeft} minutes left · about {p.workMinutes} min of work</p>
+          {p.changes.map((c) => <p key={c} className="text-text-2">{c}</p>)}
+        </div>
+      )
   }
 }
 
@@ -163,6 +171,11 @@ const CONFIRM: Record<Proposal['kind'], { title: string; body: string; label: st
     title: 'Change your weekly plan?',
     body: 'You can stop it any time under Plan changes. APEX checks whether it worked at the review.',
     label: 'Change plan',
+  },
+  'fit-workout': {
+    title: 'Fit the rest of the workout?',
+    body: 'Rests stay as they are. Tap the time in your workout to bring everything back.',
+    label: 'Fit workout',
   },
 }
 
@@ -219,7 +232,7 @@ export function ProposalCard({
   const edit =
     p.kind === 'intervention'
       ? () => navigate({ name: 'plateau' })
-      : p.kind === 'set-log'
+      : p.kind === 'set-log' || p.kind === 'fit-workout'
         ? () => navigate({ name: 'session', id: p.sessionId })
         : () => navigate({ name: 'plan' })
   return (

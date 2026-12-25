@@ -10,11 +10,9 @@ import { Banner } from '../../ui/primitives'
 export function AdaptNotice({ adjustments, onApply }: { adjustments: readonly Adjustment[]; onApply: (a: Adjustment) => Promise<void> }) {
   const [dismissed, setDismissed] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
-  const shown = adjustments.filter((a) => !dismissed.includes(a.kind + ('slotId' in a ? a.slotId : '')))
-  if (!shown.length) return null
-  const a = shown[0]!
-  const key = a.kind + ('slotId' in a ? a.slotId : '')
-  const label = a.kind === 'stop-exercise' ? 'Stop exercise' : a.kind === 'reduce-load' ? `Apply −${a.pct}%` : a.kind === 'increase-load' ? 'Apply small increase' : 'Skip it'
+  const a = adjustments.find((x) => !dismissed.includes(x.kind))
+  if (!a) return null
+  const label = a.kind === 'stop-exercise' ? 'Stop exercise' : a.kind === 'reduce-load' ? `Apply −${a.pct}%` : 'Apply small increase'
   return (
     <div className="mt-3" data-testid="adapt-notice">
       <Banner
@@ -27,12 +25,12 @@ export function AdaptNotice({ adjustments, onApply }: { adjustments: readonly Ad
               setBusy(true)
               try {
                 await onApply(a)
-                setDismissed((d) => [...d, key])
+                setDismissed((d) => [...d, a.kind])
               } finally {
                 setBusy(false)
               }
             }}>{label}</Button>
-            <Button size="sm" variant="ghost" onClick={() => setDismissed((d) => [...d, key])}>{a.kind === 'stop-exercise' ? 'Not now' : 'Keep plan'}</Button>
+            <Button size="sm" variant="ghost" onClick={() => setDismissed((d) => [...d, a.kind])}>{a.kind === 'stop-exercise' ? 'Not now' : 'Keep plan'}</Button>
           </div>
         }
       >

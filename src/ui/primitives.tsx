@@ -68,7 +68,7 @@ export function PageHeader({
   )
 }
 
-type Tone = 'info' | 'good' | 'warn' | 'bad' | 'neutral' | 'accent'
+export type Tone = 'info' | 'good' | 'warn' | 'bad' | 'neutral' | 'accent'
 const TONE_BG: Record<Tone, string> = {
   info: 'bg-info-soft text-info',
   good: 'bg-good-soft text-good',

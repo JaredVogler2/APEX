@@ -1,7 +1,8 @@
 /**
  * Session time model: general warm-up + per-exercise setup/transition + working time + safe
- * inter-set rest + buffer. Conservative priors come from exercise metadata; measured history can
- * override set and rest durations. Used for planning, live "time left" and session review.
+ * inter-set rest + buffer. Conservative priors come from exercise metadata. How long the athlete's
+ * own workouts take (see pace.ts) stretches or shrinks the whole; it never shortens a rest. Used for
+ * planning, live "time left" and session review.
  */
 export interface TimedSet {
   reps: number | null
@@ -23,12 +24,15 @@ export interface TimeModelOptions {
   generalWarmupSec: number
   bufferPct: number
   minBufferSec: number
+  /** Real time compared with this model: 1.1 = the athlete's workouts take 10% longer. */
+  pace: number
 }
 
 export const DEFAULT_TIME_MODEL: TimeModelOptions = {
   generalWarmupSec: 240,
   bufferPct: 0.05,
   minBufferSec: 60,
+  pace: 1,
 }
 
 export interface ItemTime {
@@ -44,6 +48,8 @@ export interface TimeBreakdown {
   work: number
   rest: number
   buffer: number
+  /** Extra time because this athlete's workouts take longer than the model; negative when shorter. */
+  pace: number
   total: number
   items: ItemTime[]
 }
@@ -82,5 +88,6 @@ export function estimateSession(
   const generalWarmup = items.length ? o.generalWarmupSec : 0
   const subtotal = generalWarmup + setup + work + rest
   const buffer = items.length ? Math.max(o.minBufferSec, Math.round(subtotal * o.bufferPct)) : 0
-  return { generalWarmup, setup, work, rest, buffer, total: subtotal + buffer, items: per }
+  const pace = Math.round((subtotal + buffer) * (o.pace - 1))
+  return { generalWarmup, setup, work, rest, buffer, pace, total: subtotal + buffer + pace, items: per }
 }

@@ -9,7 +9,7 @@
 import { applyEdits, type PlanEdit } from '../planner/edits'
 import { planSession, type PlannerInput } from '../planner/generate'
 import { templateById } from '../planner/templates'
-import { weekContext } from '../planner/week'
+import { inputFor } from '../planner/week'
 
 export type LiftKey = 'bench' | 'squat' | 'deadlift'
 
@@ -53,7 +53,7 @@ export function compareScenarios(
     if (!published) return []
     const { template } = applyEdits(published, edits, (id) => base.pool.find((e) => e.id === id))
     // Every plan compared gets its own week, evened out the same way as the athlete's.
-    const input = { ...base, template, ...(base.week ? { week: weekContext({ ...base, template }, sc.minutes) } : {}) }
+    const input = inputFor(base, template, sc.minutes)
     const hardSets: Record<LiftKey, number> = { bench: 0, squat: 0, deadlift: 0 }
     let totalSec = 0
     let tendonSec = 0

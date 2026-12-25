@@ -5,13 +5,14 @@
 import type { Consent } from '../ai/consent'
 import { inventoryOf } from '../app/useCatalog'
 import { loadFocusReviewSamples } from '../app/useTrainingFocus'
-import { plannerState, RECENT_DAYS } from '../app/usePlanner'
+import { plannerState } from '../app/usePlanner'
 import { plateauOnPlan, plateauState } from '../app/usePlateau'
 import { resilienceState } from '../app/useResilience'
 import { limiterAnswer } from '../app/useLimiters'
 import { todayFrom } from '../app/useToday'
 import { loadDashboardInput } from '../data/analyticsInput'
 import type { ApexDB } from '../data/db'
+import { loadRecentWork } from '../data/recentWork'
 import { listMemories } from '../data/repositories/coach'
 import { listEquipment } from '../data/repositories/equipment'
 import { listCustomExercises, listPrefs } from '../data/repositories/exercises'
@@ -86,6 +87,7 @@ export async function buildCoachEnv(
     strengthBenchmarks,
     autoGoalWork,
     autoBalance,
+    usePace,
     planEdits,
     prefs,
     storedToday,
@@ -104,6 +106,7 @@ export async function buildCoachEnv(
     getSetting(db, SETTINGS.strengthBenchmarks),
     getSetting(db, SETTINGS.autoGoalWork),
     getSetting(db, SETTINGS.autoBalance),
+    getSetting(db, SETTINGS.realPace),
     listPlanEdits(db),
     listPrefs(db),
     getSetting(db, SETTINGS.today),
@@ -113,11 +116,10 @@ export async function buildCoachEnv(
   const today = todayFrom(storedToday, asOf)
   const goalFocus = focuses.find((focus) => focus.status !== 'closed')
   const reviewDue = !!goalFocus && asOf >= goalFocus.reviewOn
-  const [sets70, sessions7, sets84, sessions84, focusSamples, fueling, feelings] = await Promise.all([
+  const [sets70, sessions7, recent, focusSamples, fueling, feelings] = await Promise.all([
     db.sets.where('localDate').aboveOrEqual(addDays(asOf, -70)).toArray(),
     db.sessions.where('localDate').aboveOrEqual(addDays(asOf, -7)).toArray(),
-    db.sets.where('localDate').aboveOrEqual(addDays(asOf, -RECENT_DAYS)).toArray(),
-    db.sessions.where('localDate').aboveOrEqual(addDays(asOf, -RECENT_DAYS)).toArray(),
+    loadRecentWork(db, asOf, goalFocus?.id),
     goalFocus ? loadFocusReviewSamples(db, goalFocus, asOf, reviewDue) : null,
     readFueling(db, asOf),
     readFeelings(db, asOf),
@@ -154,11 +156,8 @@ export async function buildCoachEnv(
           strengthBenchmarks,
           autoGoalWork,
           autoBalance,
-          recent: {
-            sets: live(sets84),
-            sessions: live(sessions84) as SessionRecord[],
-            focusSlots: focusSamples?.slots,
-          },
+          usePace,
+          recent,
           programSessions,
         },
         { dayKey: today.dayKey, budgetMin: today.budgetMin, readiness: planReadiness(today.readiness), todayEdits: today.edits },

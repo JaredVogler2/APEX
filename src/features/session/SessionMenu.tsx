@@ -7,7 +7,6 @@ import {
   endSession,
   reorderSlots,
   restoreSession,
-  setTimeBudget,
   skipSlot,
   type EndReason,
   type SkipReason,
@@ -19,8 +18,9 @@ import { Button, IconButton } from '../../ui/Button'
 import { Chip, Field, ListRow, TextArea } from '../../ui/primitives'
 import { Sheet } from '../../ui/Sheet'
 import { useToast } from '../../ui/Toast'
+import { TimeLeftView, type WorkoutTime } from './TimeLeft'
 
-type MenuView = 'main' | 'end' | 'cancel' | 'budget' | 'reorder' | 'skip'
+type MenuView = 'main' | 'end' | 'cancel' | 'time' | 'reorder' | 'skip'
 
 const END_REASONS: { value: EndReason; label: string }[] = [
   { value: 'completed', label: 'Done' },
@@ -50,11 +50,13 @@ export function SessionMenu({
   canCancel,
   onPause,
   onResume,
+  time,
   startView = 'main',
 }: {
   open: boolean
-  startView?: 'main' | 'end' | 'cancel'
+  startView?: 'main' | 'end' | 'cancel' | 'time'
   onClose: () => void
+  time: WorkoutTime
   session: SessionRecord
   slots: Slot[]
   sets: SetLog[]
@@ -115,8 +117,8 @@ export function SessionMenu({
           ? 'Finish workout'
           : view === 'cancel'
             ? 'Cancel workout?'
-            : view === 'budget'
-              ? 'Time budget'
+            : view === 'time'
+              ? 'How much longer do you have?'
               : view === 'reorder'
                 ? 'Reorder exercises'
                 : view === 'skip'
@@ -139,9 +141,9 @@ export function SessionMenu({
           />
           <ListRow
             icon="timer"
-            title="Change time budget"
-            subtitle={`${session.timeBudgetMin} minutes`}
-            onClick={() => setView('budget')}
+            title="More or less time"
+            subtitle={`Planned for ${session.timeBudgetMin} minutes`}
+            onClick={() => setView('time')}
           />
           <ListRow
             icon="arrowUpDown"
@@ -211,27 +213,8 @@ export function SessionMenu({
         </div>
       ) : null}
 
-      {view === 'budget' ? (
-        <div className="space-y-3 pb-2">
-          <div className="flex flex-wrap gap-2">
-            {[20, 30, 40, 50, 60, 75, 90].map((m) => (
-              <Chip
-                key={m}
-                selected={session.timeBudgetMin === m}
-                onClick={async () => {
-                  await setTimeBudget(ctx(), session.id, m)
-                  close()
-                }}
-              >
-                {m} min
-              </Chip>
-            ))}
-          </div>
-          <p className="text-[13px] text-text-2">
-            APEX shows how far over or under you're tracking. It never shortens rest between hard
-            sets to fit the clock — trim or skip lower-priority work instead.
-          </p>
-        </div>
+      {view === 'time' ? (
+        <TimeLeftView session={session} slots={slots} sets={sets} time={time} onDone={close} />
       ) : null}
 
       {view === 'reorder' ? (

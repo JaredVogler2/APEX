@@ -8,11 +8,15 @@ import { declinePlanEdit } from '../data/repositories/planEdits'
 import { completeOnboarding, standardFor } from '../data/repositories/profile'
 import { getActiveProgram } from '../data/repositories/programs'
 import { endSession, logSet, sessionBundle, startSession } from '../data/repositories/sessions'
-import { changeToday } from '../data/repositories/settings'
+import { changeToday, setSetting } from '../data/repositories/settings'
+import { SETTINGS } from '../data/settings'
 import { getExercise } from '../domain/catalog/catalog'
 import { liftFix } from '../domain/planner/fixes'
 import { checkKey } from '../domain/planner/suggest'
+import { SimAthlete } from '../test/athlete'
 import { fixedClock, SYNTHETIC_ONBOARDING, testCtx, testDb } from '../test/fixtures'
+import { followPlan } from '../test/followPlan'
+import { simulate } from '../test/simState'
 import { changeForToday } from './planActions'
 import { clipReason, plannedSession, startPlannedSession } from './startPlan'
 
@@ -207,4 +211,30 @@ describe('starting a planned workout', () => {
     expect(input.slots.every((s) => (s.rationale ?? '').length <= 200)).toBe(true)
     db.close()
   })
+})
+
+describe('planning with the athlete’s real pace', () => {
+  it('uses what finished workouts really took, tells the workout, and can be turned off', async () => {
+    const athlete = new SimAthlete({ maxKg: { 'bench-press': 100, 'back-squat': 140, deadlift: 170 } })
+    const f = followPlan({ templateId: 'apex-3', athlete, weeks: 3, pace: 1.3, balance: true })
+    const s = await simulate(f, { templateId: 'apex-3' })
+    const on = s.env.planner!
+    expect(on.pace).toMatchObject({ factor: 1.3, workouts: 8 })
+    expect(on.usePace).toBe(true)
+    expect(on.plan.pace).toBe(1.3)
+    expect(on.plan.estimate.pace).toBeGreaterThan(300)
+
+    const session = await startPlannedSession(s.ctx, on.plan, { programId: s.env.programs[0]!.id, budgetMin: 50 })
+    expect(session).toMatchObject({ pace: 1.3 })
+    await endSession(s.ctx, session.id, { reason: 'other' })
+
+    await setSetting(s.ctx, SETTINGS.realPace, false)
+    const off = (await s.again()).planner!
+    // It is still measured, so the switch can say what it would change.
+    expect(off).toMatchObject({ usePace: false, pace: { factor: 1.3 } })
+    expect(off.plan.pace).toBe(1)
+    const sets = (p: typeof on.plan) => p.slots.reduce((n, x) => n + x.prescription.length, 0)
+    expect(sets(off.plan)).toBeGreaterThan(sets(on.plan))
+    expect(off.plan.estimate.pace ?? 0).toBe(0)
+  }, 60_000)
 })

@@ -255,6 +255,8 @@ export const SessionSchema = z.object({
   startedAt: EpochSchema,
   endedAt: EpochSchema.nullable(),
   timeBudgetMin: z.number().int().min(5).max(240),
+  /** How long this athlete's workouts take compared with the time model, when it was planned that way. */
+  pace: z.number().min(0.5).max(2.5).optional(),
   pauses: z.array(z.object({ start: EpochSchema, end: EpochSchema.nullable() })).max(200),
   restTimer: RestTimerSchema.nullable(),
   activeSlotId: IdSchema.nullable(),
@@ -264,6 +266,16 @@ export const SessionSchema = z.object({
   readinessId: IdSchema.nullable(),
 })
 export type Session = z.infer<typeof SessionSchema>
+
+/** What the planner knows about an exercise, so a running workout is trimmed in the same order. */
+const fitFields = {
+  /** 1 = main lift … 4 = tendon work. */
+  priority: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).optional(),
+  /** Tendon work the week still needs. */
+  due: z.boolean().optional(),
+  /** Picked by the athlete for this workout. */
+  chosen: z.boolean().optional(),
+}
 
 export const SlotSchema = z.object({
   ...meta,
@@ -288,6 +300,9 @@ export const SlotSchema = z.object({
   planEditId: IdSchema.optional(),
   /** One test set, to compare this lift with the others. */
   test: z.boolean().optional(),
+  ...fitFields,
+  /** Every planned set, while some or all of them are left out for time. More time brings them back. */
+  fullPrescription: z.array(PlannedSetSchema).max(40).optional(),
 })
 export type Slot = z.infer<typeof SlotSchema>
 
@@ -582,6 +597,7 @@ export const SlotDraftSchema = z.object({
   focusTrial: z.number().int().positive().optional(),
   planEditId: IdSchema.optional(),
   test: z.boolean().optional(),
+  ...fitFields,
 })
 export type SlotDraft = z.infer<typeof SlotDraftSchema>
 

@@ -139,6 +139,8 @@ describe('what an option costs in a normal week', () => {
 
   it('names what a new variation takes the place of', () => {
     expect(trialCost(trial('variation', 'bench', 'close-grip-bench') as never, context('apex-3', 60))).toMatch(/^It takes the place of Long-pause bench on Deadlift \+ bench volume\.$/)
+    // The lift itself makes way on one day and stays on the others.
+    expect(trialCost(trial('variation', 'bench', 'paused-bench') as never, context('novice-3', 50))).toBe('It takes the place of Bench press on Squat + bench 2.')
   })
 })
 

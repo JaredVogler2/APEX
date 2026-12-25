@@ -39,9 +39,10 @@ import {
   lastComparableSet,
   nextOpenSlot,
   remainingPlanSec,
+  restLeft,
   slotProgress,
 } from '../../domain/session/state'
-import { formatDuration, formatLocalDate, formatMinutes } from '../../domain/time/time'
+import { formatDuration, formatLocalDate } from '../../domain/time/time'
 import { formatMass, fromKg, toKg, type MassUnit } from '../../domain/units/mass'
 import { warmupRamp } from '../../domain/warmup/warmup'
 import { Button, IconButton } from '../../ui/Button'
@@ -58,6 +59,7 @@ import { HoldTimer } from './HoldTimer'
 import { loadingContext, toUnit, type LoadingContext } from './loading'
 import { RestPanel } from './RestPanel'
 import { SessionMenu } from './SessionMenu'
+import { TimeNotice, type WorkoutTime } from './TimeLeft'
 import { SetEntrySheet, type EntryValues } from './SetEntrySheet'
 import { useFlag } from '../../app/useFlag'
 import { screenIntents } from '../../coach/intents'
@@ -68,7 +70,6 @@ import { ResilienceExtras } from './ResilienceExtras'
 import { AdaptNotice } from './AdaptNotice'
 import { adaptSession, type Adjustment } from '../../domain/planner/adapt'
 import { swapOptions } from '../../domain/planner/swapOptions'
-import { estimateItem } from '../../domain/timing/timeModel'
 import { useResilience } from '../../app/useResilience'
 import { checkExercise, type SafetyConstraints } from '../../domain/resilience/safety'
 
@@ -130,6 +131,7 @@ export function SessionRunner({ id }: { id: string }) {
     | 'add'
     | 'swap'
     | 'menu'
+    | 'time'
     | 'finish'
     | 'cancel'
     | 'details'
@@ -346,7 +348,9 @@ export function SessionRunner({ id }: { id: string }) {
 
   const paused = isPaused(session.pauses)
   const elapsed = activeElapsedSec(session.startedAt, session.pauses, now)
-  const remaining = remainingPlanSec(slots, sets, getExercise)
+  const resting = restLeft(session, slots, sets, now)
+  const remaining = remainingPlanSec(slots, sets, getExercise, session.pace) + resting
+  const time: WorkoutTime = { elapsed, remaining, resting }
   const projected = elapsed + remaining
   const budgetSec = session.timeBudgetMin * 60
   const overBudget = !paused && projected > budgetSec + 60
@@ -358,11 +362,6 @@ export function SessionRunner({ id }: { id: string }) {
       if (a.kind === 'stop-exercise') {
         await skipSlot(ctx(), activeSlot.id, 'pain')
         toast({ message: 'Exercise stopped. Logged with reason "pain".' })
-        return
-      }
-      if (a.kind === 'drop-slot') {
-        await skipSlot(ctx(), a.slotId, 'time')
-        toast({ message: 'Skipped to stay on time.' })
         return
       }
       const inc = unitPref === 'lb' ? (ex.increments?.lb ?? 5) * 0.45359237 : (ex.increments?.kg ?? 2.5)
@@ -539,27 +538,31 @@ export function SessionRunner({ id }: { id: string }) {
             label="Minimize workout"
             onClick={() => navigate({ name: 'train' })}
           />
-          <div className="min-w-0 flex-1 text-center">
-            <p className="truncate text-[15px] font-semibold">
+          <button type="button" aria-haspopup="dialog" disabled={readOnly} onClick={() => setSheet('time')} className="min-h-11 min-w-0 flex-1 text-center">
+            <span className="block truncate text-[15px] font-semibold">
               {session.title}
               {mode === 'demo' ? ' · demo' : ''}
-            </p>
-            <p className={cx('num text-[13px]', overBudget ? 'font-semibold text-warn' : 'text-text-2')}>
+            </span>
+            <span className={cx('num flex items-center justify-center gap-1 text-[13px]', overBudget ? 'font-semibold text-warn' : 'text-text-2')}>
               {paused ? (
                 `Paused · ${formatDuration(elapsed)} active`
               ) : (
                 <>
-                  {formatDuration(elapsed)} ·{' '}
-                  {remaining > 0
-                    ? `~${Math.max(1, Math.round(remaining / 60))} min left`
-                    : 'plan complete'}
-                  {overBudget
-                    ? ` · ${formatMinutes(projected - budgetSec)} over ${session.timeBudgetMin} min`
-                    : ` of ${session.timeBudgetMin} min`}
+                  <span className="min-w-0 truncate">
+                    {formatDuration(elapsed)} ·{' '}
+                    {remaining > 0
+                      ? `~${Math.max(1, Math.round(remaining / 60))} min left`
+                      : 'plan complete'}
+                    {overBudget
+                      ? ` · ${Math.round((projected - budgetSec) / 60)} over`
+                      : ` of ${session.timeBudgetMin} min`}
+                  </span>
+                  <Icon name="chevronDown" size={12} className="shrink-0" />
                 </>
               )}
-            </p>
-          </div>
+            </span>
+            <span className="sr-only">Change the time</span>
+          </button>
           <AskApex
             variant="icon"
             intents={screenIntents('session', {
@@ -617,13 +620,14 @@ export function SessionRunner({ id }: { id: string }) {
                   className={cx(
                     'flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border px-3 text-[13px] font-semibold',
                     active ? 'border-text bg-text text-bg' : 'border-line bg-surface text-text-2',
-                    s.status === 'skipped' && 'line-through opacity-60',
+                    s.status === 'skipped' && 'line-through',
+                    s.status === 'skipped' && !active && 'font-normal',
                   )}
                 >
                   {p.complete ? <Icon name="check" size={14} strokeWidth={3} /> : null}
                   <span className="max-w-[9rem] truncate">{e?.name ?? 'Exercise'}</span>
                   {p.planned ? (
-                    <span className="num opacity-70">
+                    <span className="num font-normal">
                       {p.logged}/{p.planned}
                     </span>
                   ) : null}
@@ -775,26 +779,13 @@ export function SessionRunner({ id }: { id: string }) {
               role: activeSlot.role,
               prescription: activeSlot.prescription,
               logged: sets.filter((x) => x.slotId === activeSlot.id && x.deletedAt === null).map((x) => ({ setType: x.setType, reps: x.reps, loadKg: x.loadKg, rir: x.rir ?? (x.rpe !== null ? 10 - x.rpe : null), completed: x.completed, painScore: x.painScore })),
-              remaining: slots
-                .filter((x) => x.id !== activeSlot.id && x.status !== 'skipped' && x.status !== 'done')
-                .map((x) => {
-                  const e2 = getExercise(x.exerciseId)
-                  return {
-                    slotId: x.id,
-                    name: e2?.name ?? x.exerciseId,
-                    optional: x.role === 'accessory' || x.role === 'resilience',
-                    estSec: e2 ? estimateItem({ setupSec: e2.typical.setupSec, secPerRep: e2.typical.secPerRep, sets: x.prescription.map((p) => ({ reps: p.targetReps ?? e2.typical.repRange[0], durationSec: p.targetDurationSec, restSec: p.restSec, tempo: p.tempo })) }).total : 0,
-                  }
-                }),
-              elapsedSec: elapsed,
-              budgetSec,
-              remainingSec: remaining,
               incrementKg: unitPref === 'lb' ? (ex.increments?.lb ?? 5) * 0.45359237 : (ex.increments?.kg ?? 2.5),
               safety: checkExercise(ex, resilience.constraints).mode,
             })}
             onApply={(a) => applyAdjustment(a)}
           />
         ) : null}
+        {!paused && !readOnly ? <TimeNotice session={session} slots={slots} sets={sets} time={time} /> : null}
         {ex && activeSlot ? <ResilienceExtras key={activeSlot.id} ex={ex} tempo={planned?.tempo ?? ex.resilience?.tempo ?? null} reps={planned?.targetReps ?? null} sessionId={session.id} /> : null}
 
         {showWarmupOffer && draft?.load && loading ? (
@@ -1003,9 +994,10 @@ export function SessionRunner({ id }: { id: string }) {
       ) : null}
 
       <SessionMenu
-        open={sheet === 'menu' || sheet === 'finish' || sheet === 'cancel'}
-        startView={sheet === 'finish' ? 'end' : sheet === 'cancel' ? 'cancel' : 'main'}
+        open={sheet === 'menu' || sheet === 'time' || sheet === 'finish' || sheet === 'cancel'}
+        startView={sheet === 'finish' ? 'end' : sheet === 'cancel' || sheet === 'time' ? sheet : 'main'}
         onClose={() => setSheet(null)}
+        time={time}
         session={session}
         slots={slots}
         sets={sets}

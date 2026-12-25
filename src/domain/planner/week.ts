@@ -12,6 +12,8 @@ import { dayNumber, type LocalDate } from '../time/time'
 import { withPlanned } from './coverage'
 import { workSets } from './fit'
 import { planSession, type PlannerInput, type SessionPlan } from './generate'
+import { WEEK_DAYS, type ProgramTemplate } from './templates'
+import { withTendonWork } from './tendonWeek'
 
 /** Work a plan day always has on top of the written plan, for a muscle the week leaves short. */
 export interface ExtraWork {
@@ -36,16 +38,13 @@ export interface DoneWork {
   localDate: LocalDate
 }
 
-/** Work this recent still counts toward the week. */
-export const WEEK_DAYS = 6
-
 const add = (into: MuscleSets, from: MuscleSets): MuscleSets => {
   for (const [m, n] of Object.entries(from) as [keyof MuscleSets, number][]) into[m] = (into[m] ?? 0) + n
   return into
 }
 
 /** An ordinary session: the usual minutes, a build week, nothing chosen just for today or read from the last few days. */
-const ordinary = (input: PlannerInput, dayKey: string, budgetMin: number): PlannerInput => ({
+export const ordinary = (input: PlannerInput, dayKey: string, budgetMin: number): PlannerInput => ({
   ...input,
   dayKey,
   budgetMin,
@@ -53,8 +52,10 @@ const ordinary = (input: PlannerInput, dayKey: string, budgetMin: number): Plann
   readiness: 'normal',
   skip: undefined,
   recentHeavyLifts: [],
+  waited: undefined,
   exposure: new Map(),
   week: undefined,
+  ...(input.tendon ? { tendon: { ...input.tendon, log: undefined } } : {}),
   interventions: input.interventions.filter((i) => i.kind !== 'deload' && i.kind !== 'reduce-volume'),
   ...(input.goalFocus ? { goalFocus: { ...input.goalFocus, weeklyDoseReached: false } } : {}),
   ...(input.autoGoalWork ? { autoGoalWork: { ...input.autoGoalWork, weeklyDoseReached: false } } : {}),
@@ -92,6 +93,20 @@ export function doneLately(sets: readonly DoneWork[], o: { asOf: LocalDate; dayO
   return { muscles, days }
 }
 
+/** The exercises of each plan day, from the last two times it was trained. */
+export function lastTimes(sets: readonly DoneWork[], dayOf: (sessionId: string) => string | null): Map<string, Set<string>> {
+  const byDay = new Map<string, Map<string, { date: LocalDate; ids: Set<string> }>>()
+  for (const s of sets) {
+    const day = s.completed && s.setType !== 'warmup' ? dayOf(s.sessionId) : null
+    if (!day) continue
+    const sessions = byDay.get(day) ?? new Map<string, { date: LocalDate; ids: Set<string> }>()
+    const session = sessions.get(s.sessionId) ?? { date: s.localDate, ids: new Set<string>() }
+    session.ids.add(s.exerciseId)
+    byDay.set(day, sessions.set(s.sessionId, session))
+  }
+  return new Map([...byDay].map(([day, sessions]) => [day, new Set([...sessions.values()].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 2).flatMap((x) => [...x.ids]))]))
+}
+
 export interface RestOfWeek {
   /** What the other plan days give in a normal week. */
   planned: MuscleSets
@@ -123,8 +138,15 @@ export interface PlannedWeek {
   sets: (region: BodyRegionId) => number
 }
 
+/** The planner's input for another version of the plan: its own week, and its own days for tendon work. */
+export function inputFor(input: PlannerInput, template: ProgramTemplate, usualMin: number): PlannerInput {
+  const next = withTendonWork({ ...input, template }, usualMin)
+  return next.week ? { ...next, week: weekContext(next, usualMin, next.week.done) } : next
+}
+
 /** The sessions of a normal week, as the athlete would see them. */
-export function plannedWeek(input: PlannerInput, usualMin: number): PlannedWeek {
+export function plannedWeek(own: PlannerInput, usualMin: number): PlannedWeek {
+  const input = withTendonWork(own, usualMin)
   const exerciseOf = (id: string) => input.pool.find((e) => e.id === id)
   const week = input.week ? weekContext(input, usualMin) : undefined
   const days = input.template.days.map((d) => planSession({ ...ordinary(input, d.key, usualMin), week }))

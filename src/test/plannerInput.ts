@@ -1,6 +1,7 @@
 import { allExercises, getExercise } from '../domain/catalog/catalog'
 import type { PlannerInput } from '../domain/planner/generate'
 import { templateById } from '../domain/planner/templates'
+import { planTendonWork } from '../domain/planner/tendonWeek'
 import { weekContext } from '../domain/planner/week'
 import { evaluateSafety } from '../domain/resilience/safety'
 
@@ -30,5 +31,8 @@ export function plannerInput(over: Partial<PlannerInput> & { templateId?: string
   }
 }
 
-/** The same input as the app would build it, with the week worked out. */
-export const withWeek = (input: PlannerInput, done?: Parameters<typeof weekContext>[2], usualMin = 50): PlannerInput => ({ ...input, week: weekContext(input, usualMin, done) })
+/** The same input as the app would build it, with the week and its tendon work worked out. */
+export function withWeek(input: PlannerInput, done?: Parameters<typeof weekContext>[2], usualMin = 50): PlannerInput {
+  const own = { ...input, tendon: input.tendon ?? planTendonWork(input, usualMin) }
+  return { ...own, week: weekContext(own, usualMin, done) }
+}

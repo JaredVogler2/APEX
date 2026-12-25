@@ -12,8 +12,10 @@ import { resolveIntent, type IntentCall } from './intents'
 import { buildFromLimiter, buildIntervention, buildWorkout, ProposalError, ProposalStore } from './proposals'
 import { runTool, toolCategory, TOOL_NAMES, type ToolName } from './tools'
 import type { Limiter, LimiterAnswer } from '../domain/insights/limiters'
+import { inSentence } from '../domain/catalog/catalog'
 import { planSession } from '../domain/planner/generate'
 import { LIFT_NAMES } from '../domain/strength/goalPaths'
+import { inWords } from '../domain/words'
 import { composeWeaknessReview, type WeaknessPacket } from './weakness'
 
 type Point = CoachAnswer['points'][number]
@@ -498,35 +500,25 @@ export async function localAnswer(call: IntentCall, env: CoachEnv): Promise<Loca
     }
     case 'shorten-session': {
       const minutes = p.minutes as number
-      const active = await read('get_active_session')
-      if (!active || active.active === false)
-        return answer({ kind: 'insufficient-data', headline: 'No workout is in progress.' })
-      const ref = active.ref as string
-      const remaining = ((active.exercises as Row[]) ?? []).filter(
-        (x) => x.status === 'pending' || x.status === 'active',
-      )
-      const order: Record<string, number> = { accessory: 0, secondary: 1, resilience: 2, main: 3 }
-      const sorted = [...remaining].sort(
-        (a, b) => (order[a.role as string] ?? 0) - (order[b.role as string] ?? 0),
-      )
-      const skip = sorted.filter((x) => x.role === 'accessory')
-      const keep = remaining.filter((x) => !skip.includes(x))
+      const data = await read('propose_shorter_workout', { minutesLeft: minutes, reason: `You have about ${minutes} minutes left.` })
+      if (!data) return answer({ kind: 'insufficient-data', headline: 'No workout is in progress.' })
+      const evidence = [data.ref as string]
+      const out = data.leavesOut as string[]
+      const fewer = data.fewerSets as { exercise: string; sets: number; of: number }[]
+      const stays = data.stays as { exercise: string; left: string }[]
+      const names = (xs: string[]) => inWords(xs.map(inSentence))
       return answer({
-        headline: skip.length
-          ? `Skip ${skip.map((x) => x.exercise as string).join(', ')}; keep the rest.`
-          : 'Keep what is left; trim back-off sets if needed.',
-        summary: `About ${minutes} minutes left. Warm-ups, rests and safety work stay.`,
+        headline: out.length
+          ? `Skip ${names(out)}; keep the rest.`
+          : fewer.length
+            ? `Do fewer sets of ${names(fewer.map((x) => x.exercise))}; keep the rest.`
+            : data.everythingFits
+              ? `Everything left fits in ${minutes} minutes.`
+              : 'Only the most important work is left.',
+        summary: (data.note as string | null) ?? `That is about ${data.workMinutesAfter as number} minutes of work. Warm-ups and rests stay as they are.`,
         points: [
-          ...keep.map((x): Point => ({
-            type: 'recommendation',
-            text: `Keep ${x.exercise as string} (${x.role as string}).`,
-            evidence: [ref],
-          })),
-          ...skip.map((x): Point => ({
-            type: 'recommendation',
-            text: `Skip ${x.exercise as string} today (optional accessory).`,
-            evidence: [ref],
-          })),
+          ...stays.map((x): Point => ({ type: 'recommendation', text: `Keep ${inSentence(x.exercise)}: ${x.left}.`, evidence })),
+          ...fewer.map((x): Point => ({ type: 'recommendation', text: `Do ${x.sets} of ${x.of} sets of ${inSentence(x.exercise)}.`, evidence })),
         ].slice(0, 8),
       })
     }

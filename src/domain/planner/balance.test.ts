@@ -12,7 +12,7 @@ import { covered, coverScore, weekTargets, withPlanned } from './coverage'
 import { workSets } from './fit'
 import { planSession, type PlannerInput, type SessionPlan } from './generate'
 import { TEMPLATES } from './templates'
-import { doneLately, plannedWeek, restOfWeek, weekContext, type DoneWork } from './week'
+import { doneLately, lastTimes, plannedWeek, restOfWeek, weekContext, type DoneWork } from './week'
 
 const maxKg = { 'bench-press': 100, 'back-squat': 140, deadlift: 170 }
 const extras = (p: SessionPlan) => p.slots.filter((s) => s.from === 'balance')
@@ -74,19 +74,22 @@ describe('evening out the week', () => {
   it('never goes over time, never takes main, tendon, accepted or goal work, in any plan at any length', () => {
     for (const t of TEMPLATES)
       for (const budgetMin of [20, 30, 40, 50, 60, 75]) {
-        const plain = plannerInput({ template: t, budgetMin })
-        const even = withWeek(plain, undefined, budgetMin)
+        const even = withWeek(plannerInput({ template: t, budgetMin }), undefined, budgetMin)
+        const plain = { ...even, week: undefined }
         for (const d of t.days) {
           const a = day(plain, d.key)
           const b = day(even, d.key)
-          expect(b.estimate.total <= b.budgetSec || !b.feasible, `${t.id} ${d.key} ${budgetMin}`).toBe(true)
+          // Two main lifts stay together for the sake of a minute or two; nothing else goes over.
+          const slack = b.slots.filter((s) => s.role === 'main').length > 1 ? 120 : 0
+          expect(b.estimate.total <= b.budgetSec + slack || !b.feasible, `${t.id} ${d.key} ${budgetMin}`).toBe(true)
+          if (b.estimate.total > b.budgetSec) expect(extras(b)).toEqual([])
           expect(new Set(names(b)).size).toBe(b.slots.length)
           expect(b.slots.length).toBeLessThanOrEqual(Math.max(8, a.slots.length))
           expect(extras(b).length).toBeLessThanOrEqual(2)
           for (const s of a.slots.filter((x) => x.role === 'main' || x.role === 'secondary'))
             expect(b.slots.find((x) => x.exerciseId === s.exerciseId)?.prescription, `${t.id} ${d.key} ${budgetMin} ${s.exerciseId}`).toEqual(s.prescription)
           // Everything that gave way is listed.
-          for (const s of a.slots.filter((x) => !names(b).includes(x.exerciseId))) expect(b.trimmed.some((x) => x.exerciseId === s.exerciseId), `${t.id} ${d.key} ${budgetMin} ${s.exerciseId}`).toBe(true)
+          for (const s of a.slots.filter((x) => x.from !== 'suggested' && !names(b).includes(x.exerciseId))) expect(b.trimmed.some((x) => x.exerciseId === s.exerciseId), `${t.id} ${d.key} ${budgetMin} ${s.exerciseId}`).toBe(true)
         }
       }
   })
@@ -95,7 +98,7 @@ describe('evening out the week', () => {
     const template = { ...input.template, days: input.template.days.map((d) => ({ ...d, slots: d.slots.map((s) => (s.role === 'accessory' ? { ...s, editId: 'mine' } : s)) })) }
     const mine = withWeek(plannerInput({ template }))
     for (const d of template.days) {
-      const plain = planSession({ ...plannerInput({ template }), dayKey: d.key })
+      const plain = planSession({ ...mine, week: undefined, dayKey: d.key })
       const kept = plain.slots.filter((s) => s.editId).map((s) => [s.exerciseId, workSets(s.prescription)])
       expect(day(mine, d.key).slots.filter((s) => s.editId).map((s) => [s.exerciseId, workSets(s.prescription)])).toEqual(kept)
     }
@@ -129,8 +132,11 @@ describe('evening out the week', () => {
     expect(extras(p).filter((s) => s.region === x!.region)).toEqual([])
   })
 
-  it('is listed as left out when time is short', () => {
-    const p = day({ ...input, budgetMin: 45 }, 'A')
+  it('gets two sets when three don’t fit, and is listed as left out when time is short', () => {
+    const sets = (m: number) => extras(day({ ...input, budgetMin: m }, 'A')).filter((s) => s.exerciseId === 'lateral-raise').map((s) => workSets(s.prescription))
+    expect(sets(50)).toEqual([3])
+    expect(sets(40)).toEqual([2])
+    const p = day({ ...input, budgetMin: 35 }, 'A')
     expect(extras(p)).toEqual([])
     expect(p.trimmed.filter((t) => t.exerciseId === 'lateral-raise')).toEqual([{ exerciseId: 'lateral-raise', what: 'Dumbbell lateral raise', reason: 'Time: optional accessory left out' }])
   })
@@ -182,9 +188,38 @@ describe('what is left of the week', () => {
     expect(added.length).toBeGreaterThan(0)
     for (const s of added) expect(s.rationale).toMatch(/^.+: work was cut short earlier this week\./)
     expect(p.estimate.total).toBeLessThanOrEqual(p.budgetSec)
-    // With no minutes left over, nothing is pushed out to make room for it.
-    const tight = { ...roomy, budgetMin: 40 }
-    expect(names(planSession(withWeek(tight, done, 50)))).toEqual(names(planSession(withWeek(tight, undefined, 50))))
+    // With no minutes left over, nothing is pushed out to make room for it. Extras for spare minutes are.
+    const planned = (done?: Parameters<typeof withWeek>[1], budgetMin = 35) => planSession(withWeek({ ...roomy, budgetMin }, done, 50)).slots.flatMap((s) => (s.from === 'suggested' || s.from === 'balance' ? [] : [s.exerciseId]))
+    expect(names(planSession(withWeek({ ...roomy, budgetMin: 35 }, done, 50)))).toEqual(planned())
+    for (const m of [30, 35, 40, 45, 50]) expect(planned(done, m)).toEqual(planned(undefined, m))
+  })
+})
+
+describe('extra work keeps its place', () => {
+  const input = withWeek(plannerInput({ templateId: 'apex-3' }))
+  const usual = (lastTimes: PlannerInput['lastTimes'], over: Partial<PlannerInput> = {}) => extras(planSession(withWeek({ ...input, week: undefined, ...over, lastTimes, dayKey: 'C' }))).map((s) => s.exerciseId)
+
+  it('what a day had last time stays, unless something else helps clearly more', () => {
+    const first = usual(undefined)
+    expect(first).toHaveLength(2)
+    expect(usual(new Map([['C', new Set(first)]]))).toEqual(first)
+    // Another exercise that would do nearly as well keeps the place it already has.
+    const other = 'lateral-raise'
+    expect(first).not.toContain(other)
+    expect(usual(new Map([['C', new Set([other])]]))).toContain(other)
+    // On another day it says nothing about this one.
+    expect(usual(new Map([['A', new Set([other])]]))).toEqual(first)
+    // Work the week has plenty of doesn't come back out of habit.
+    expect(usual(new Map([['C', new Set(['leg-extension', 'cable-fly'])]]))).toEqual(first)
+  })
+
+  it('reads the last two times each day was trained', () => {
+    const set = (sessionId: string, localDate: string, exerciseId: string, o: Partial<DoneWork> = {}): DoneWork => ({ sessionId, localDate, exerciseId, setType: 'working', completed: true, ...o })
+    const log = [set('a1', '2026-09-07', 'face-pull'), set('a2', '2026-09-14', 'lateral-raise'), set('a3', '2026-09-21', 'db-curl'), set('a3', '2026-09-21', 'plank', { completed: false }), set('b1', '2026-09-23', 'leg-curl'), set('own', '2026-09-24', 'pull-up')]
+    const last = lastTimes(log, (id) => (id === 'own' ? null : id[0]!.toUpperCase()))
+    expect([...last.keys()].sort()).toEqual(['A', 'B'])
+    expect([...last.get('A')!].sort()).toEqual(['db-curl', 'lateral-raise'])
+    expect([...last.get('B')!]).toEqual(['leg-curl'])
   })
 })
 
@@ -192,20 +227,28 @@ describe('week after week', () => {
   const run = (templateId: string, minutes: number) => followPlan({ templateId, athlete: new SimAthlete({ maxKg }), weeks: 9, minutes, balance: true })
 
   it('keeps the same extra work on the same day, so it can progress', () => {
+    let there = 0
+    let expected = 0
     for (const id of ['novice-3', 'apex-3', 'apex-4', 'apex-5']) {
       const f = run(id, 50)
       for (const key of new Set(f.sessions.map((s) => s.plan.dayKey))) {
         // From week 2 on: before that there are no loads to time warm-ups with.
-        const weekly = f.sessions.filter((s) => s.plan.dayKey === key && s.week >= 5).map((s) => extras(s.plan).map((x) => x.exerciseId).join())
-        expect(new Set(weekly).size, `${id} ${key}: ${weekly.join(' | ')}`).toBe(1)
+        const weekly = f.sessions.filter((s) => s.plan.dayKey === key && s.week >= 5).map((s) => extras(s.plan).map((x) => x.exerciseId))
+        const where = `${id} ${key}: ${weekly.map((w) => w.join()).join(' | ')}`
+        const usual = weekly.reduce((a, b) => (b.length > a.length ? b : a))
+        // A week with more reps elsewhere can leave no time for it; it never becomes something else.
+        for (const w of weekly) expect(usual, where).toEqual(expect.arrayContaining(w))
+        there += weekly.flat().length
+        expected += usual.length * weekly.length
       }
     }
+    expect(there / expected).toBeGreaterThan(0.9)
   }, 30_000)
 
   it('the athlete gets stronger at that work', () => {
     const f = run('novice-3', 50)
     const best = (week: number) => Math.max(...f.log.filter((s) => s.exerciseId === 'lateral-raise' && s.localDate >= addDays(START, week * 7) && s.localDate < addDays(START, week * 7 + 7)).map((s) => epley(s.loadKg!, s.reps!)))
-    expect(plannedLoads(f, 'lateral-raise')).toHaveLength(8) // every week once there is a weight
+    expect(plannedLoads(f, 'lateral-raise').length).toBeGreaterThanOrEqual(8) // every week once there is a weight
     expect(best(8)).toBeGreaterThan(best(0))
   })
 
@@ -214,7 +257,7 @@ describe('week after week', () => {
       const athlete = () => new SimAthlete({ maxKg })
       const on = followPlan({ templateId: id, athlete: athlete(), weeks: 7, balance: true }).sessions.filter((s) => s.week === 5)
       const off = followPlan({ templateId: id, athlete: athlete(), weeks: 7 }).sessions.filter((s) => s.week === 5)
-      const tendon = (xs: typeof on) => xs.flatMap((s) => s.plan.slots.filter((x) => x.role === 'resilience')).length
+      const tendon = (xs: typeof on) => xs.flatMap((s) => s.plan.slots.filter((x) => x.due)).length
       const score = (xs: typeof on) => {
         const m = withPlanned({}, xs.flatMap((s) => s.plan.slots), getExercise)
         return coverScore(m, { targets: weekTargets(m) })

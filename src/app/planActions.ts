@@ -5,16 +5,17 @@
 import type { PlanEditRecord } from '../data/records'
 import type { RepoCtx } from '../data/repo'
 import { acceptIntervention, planDeload, rejectIntervention, undoIntervention, type InterventionDraft } from '../data/repositories/interventions'
-import { acceptPlanEdit, declinePlanEdit, stopPlanEdit, undoPlanEdit, type PlanEditDraft } from '../data/repositories/planEdits'
+import { acceptPlanEdit, declinePlanEdit, stopPlanEdit, takeBackDecline, undoPlanEdit, type PlanEditDraft } from '../data/repositories/planEdits'
 import { getActiveProgram, startProgram, undoProgram, type ProgramInput } from '../data/repositories/programs'
 import { changeToday } from '../data/repositories/settings'
 import { NOTHING_CHOSEN, type Today, type TodayChoice } from '../data/settings'
 import { REGION_INFO } from '../domain/body/muscleBalance'
-import { exerciseName } from '../domain/catalog/catalog'
+import { exerciseName, getExercise } from '../domain/catalog/catalog'
 import { describeEdit, mergeEdit, type PlanEdit } from '../domain/planner/edits'
 import type { PlannedSlot } from '../domain/planner/generate'
 import { regionKey } from '../domain/planner/suggest'
-import type { ProgramTemplate } from '../domain/planner/templates'
+import type { LiftKey, ProgramTemplate } from '../domain/planner/templates'
+import { tendonKey, tissuesFor } from '../domain/planner/tendon'
 
 export type Undo = () => Promise<void>
 type TodayEdits = TodayChoice['edits']
@@ -104,18 +105,47 @@ export function changeEveryWeek(ctx: RepoCtx, view: PlanView, edit: PlanEdit): P
   return acceptChange(ctx, view, { ...edit, purpose: 'preference', origin: 'athlete', title: describeEdit(edit, exerciseName, day), reason: '' })
 }
 
+/** No weekly tendon work for a lift, until the athlete turns it back on. */
+export const stopTendonWork = (ctx: RepoCtx, lift: LiftKey, exerciseId: string): Promise<Undo> =>
+  declineChange(ctx, { kind: 'add', exerciseId, purpose: 'tendon', origin: 'athlete', title: `No weekly tendon work for your ${lift}`, reason: '', suggestionKey: tendonKey(lift) })
+
+export async function resumeTendonWork(ctx: RepoCtx, lift: LiftKey): Promise<Undo> {
+  const [last] = await takeBackDecline(ctx, tendonKey(lift))
+  return async () => {
+    if (last) await stopTendonWork(ctx, lift, last.exerciseId)
+  }
+}
+
 /**
- * Every week, for an exercise the plan added to even out the week. Choosing it, or another one for
- * the same muscle, makes it a fixed part of the plan. Leaving it out keeps that muscle as it is.
+ * Every week, for an exercise the plan added by itself: to even out the week, or as a lift's tendon
+ * work. Choosing it, or another one, makes it a fixed part of the plan. Leaving it out keeps that
+ * muscle, or that lift's tendons, as they are.
  */
-export async function settleBalance(ctx: RepoCtx, view: Pick<PlanView, 'baseTemplate' | 'plan'>, slot: PlannedSlot, choice: { exerciseId: string; sets: number } | 'leave-out'): Promise<Undo> {
+export async function settleExtra(ctx: RepoCtx, view: Pick<PlanView, 'baseTemplate' | 'plan'>, slot: PlannedSlot, choice: { exerciseId: string; sets: number } | 'leave-out'): Promise<Undo> {
+  const lift = slot.tendonFor
   const region = slot.region ? REGION_INFO[slot.region].label : exerciseName(slot.exerciseId)
-  const suggestionKey = slot.region ? regionKey(slot.region) : null
+  const suggestionKey = lift ? tendonKey(lift) : slot.region ? regionKey(slot.region) : null
   if (choice === 'leave-out')
-    return declineChange(ctx, { kind: 'add', exerciseId: slot.exerciseId, purpose: 'muscle', origin: 'balance', title: `No extra work for ${region.toLowerCase()}`, reason: '', suggestionKey })
+    return lift
+      ? stopTendonWork(ctx, lift, slot.exerciseId)
+      : declineChange(ctx, { kind: 'add', exerciseId: slot.exerciseId, purpose: 'muscle', origin: 'balance', title: `No extra work for ${region.toLowerCase()}`, reason: '', suggestionKey })
   const edit: PlanEdit = { kind: 'add', ...choice, dayKey: view.plan.dayKey }
   const day = view.baseTemplate.days.find((d) => d.key === view.plan.dayKey)?.label
-  return acceptChange(ctx, view, { ...edit, purpose: 'muscle', origin: 'athlete', title: describeEdit(edit, exerciseName, day), reason: `For ${region.toLowerCase()}.`, suggestionKey })
+  const undo = await acceptChange(ctx, view, {
+    ...edit,
+    purpose: lift ? 'tendon' : 'muscle',
+    origin: 'athlete',
+    title: describeEdit(edit, exerciseName, day),
+    reason: lift ? `Weekly tendon work for your ${lift}.` : `For ${region.toLowerCase()}.`,
+    suggestionKey,
+  })
+  if (!lift || tissuesFor(getExercise(choice.exerciseId), lift).length) return undo
+  // It took the place of the tendon work, so no other exercise should turn up for it.
+  const undoStop = await stopTendonWork(ctx, lift, slot.exerciseId)
+  return async () => {
+    await undoStop()
+    await undo()
+  }
 }
 
 const todayEditOf = (slot: Pick<PlannedSlot, 'exerciseId'>) => (e: PlanEdit) => (e.withExerciseId ?? e.exerciseId) === slot.exerciseId

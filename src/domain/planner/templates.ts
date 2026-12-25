@@ -16,6 +16,9 @@ export type Level = 'novice' | 'intermediate' | 'advanced'
 export type SchemeKey = 'heavy' | 'medium' | 'volume' | 'range' | 'light' | 'technique' | 'accessory' | 'check'
 export type Role = 'main' | 'secondary' | 'accessory' | 'resilience'
 
+/** Plans follow each other in order rather than by weekday; work this recent still counts toward the week. */
+export const WEEK_DAYS = 6
+
 export interface Scheme {
   label: string
   /** One top set, then back-offs with one more rep left; their weight follows from that. */

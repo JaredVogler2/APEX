@@ -147,6 +147,17 @@ export function declinePlanEdit(ctx: RepoCtx, draft: PlanEditDraft): Promise<Pla
   })
 }
 
+/** Takes back every "no" to a suggestion, so it can be planned or suggested again. Newest first. */
+export function takeBackDecline(ctx: RepoCtx, key: string): Promise<PlanEditRecord[]> {
+  return tx(ctx, [ctx.db.planEdits], async () => {
+    const now = ctx.clock.now()
+    const said = (await listPlanEdits(ctx.db)).filter((e) => e.status === 'rejected' && e.suggestionKey === key).reverse()
+    for (const e of said) await ctx.db.planEdits.put({ ...e, deletedAt: now, rev: e.rev + 1, updatedAt: now })
+    if (said[0]) await writeAudit(ctx, { entity: 'plan-edit', entityId: said[0].id, action: 'restore', summary: `Allowed again: ${said[0].title}` })
+    return said
+  })
+}
+
 /** Ends a change: the plan goes back to how it was without it. */
 export function stopPlanEdit(ctx: RepoCtx, id: string): Promise<void> {
   return tx(ctx, [ctx.db.planEdits], async () => {

@@ -130,11 +130,11 @@ export async function seedDemoTraining(db: ApexDB, now: number, weeks = 10): Pro
       t = dayStart
       const session = await startSession(ctx, { kind: 'template', title, timeBudgetMin: 50, slots })
       const bundleSlots = await db.slots.where('sessionId').equals(session.id).sortBy('order')
-      t += 6 * 60_000
+      t += 5 * 60_000
       for (const [i, it] of plan.entries()) {
         const slot = bundleSlots[i]!
         const ex = getExercise(it.exerciseId)!
-        for (const planned of slot.prescription) {
+        for (const [n, planned] of slot.prescription.entries()) {
           const loadLb =
             it.pct && it.base
               ? Math.floor((e1rm[it.base] * it.pct) / 5) * 5
@@ -173,9 +173,10 @@ export async function seedDemoTraining(db: ApexDB, now: number, weeks = 10): Pro
             restAfterSec: planned.restSec,
             planned,
           })
-          t += (planned.restSec + 30) * 1000
+          // After the last set the next exercise is set up instead of resting.
+          t += (n < slot.prescription.length - 1 ? planned.restSec + 35 : 35) * 1000
         }
-        t += 90_000
+        t += 130_000
       }
       // A confirmed heavy bench single near the end of the block.
       if (w === weeks - 2 && dayOffset === 4) {
@@ -199,7 +200,7 @@ export async function seedDemoTraining(db: ApexDB, now: number, weeks = 10): Pro
           restAfterSec: null,
         })
       }
-      t += 5 * 60_000
+      t += 60_000
       await endSession(ctx, session.id, { reason: 'completed' })
     }
   }

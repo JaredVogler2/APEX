@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useDb } from '../../app/db-context'
-import { changeEveryWeek, changeForToday, keepEveryWeek, putBack, settleBalance, type Undo } from '../../app/planActions'
+import { changeEveryWeek, changeForToday, keepEveryWeek, putBack, settleExtra, type Undo } from '../../app/planActions'
 import { navigate } from '../../app/router'
 import { useCatalog, useEquipment } from '../../app/useCatalog'
 import type { PlannerState } from '../../app/usePlanner'
@@ -8,13 +8,16 @@ import { RepoError } from '../../data/errors'
 import { setHidden } from '../../data/repositories/exercises'
 import type { TodayChoice } from '../../data/settings'
 import { REGION_INFO } from '../../domain/body/muscleBalance'
+import { TISSUE_LABEL } from '../../domain/body/regions'
 import { exerciseName, getExercise } from '../../domain/catalog/catalog'
 import { TYPICAL_GYM } from '../../domain/catalog/graph'
 import { SOURCE_LABEL } from '../../domain/planner/changes'
 import type { PlanEdit } from '../../domain/planner/edits'
 import { workSets } from '../../domain/planner/fit'
 import type { PlannedSlot } from '../../domain/planner/generate'
-import { swapOptions } from '../../domain/planner/swapOptions'
+import { inWords } from '../../domain/words'
+import { swapOptions, type SwapOption } from '../../domain/planner/swapOptions'
+import { tendonExercises, tissuesFor } from '../../domain/planner/tendon'
 import { formatLocalDate } from '../../domain/time/time'
 import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/Icon'
@@ -49,24 +52,27 @@ export function ChangeExerciseSheet({ slot, state, today, onClose }: {
   const daysWith = state.template.days.filter((d) => d.slots.some((s) => s.exerciseId === plannedId))
   const inPlan = !slot.from && daysWith.some((d) => d.key === state.plan.dayKey)
   // The plan's own extra work can be fixed in place, changed for good or turned down for good.
-  const extra = slot.from === 'balance' && !slot.today
+  const extra = (slot.from === 'balance' || slot.from === 'tendon') && !slot.today
   const week = scope === 'week' && (inPlan || extra) && !slot.today
   const [everyDay, setEveryDay] = useState(slot.role === 'accessory' || slot.role === 'resilience')
   const current = workSets(slot.prescription)
   const [sets, setSets] = useState(current)
   const planned = useMemo(() => new Set(state.plan.slots.map((s) => s.exerciseId)), [state.plan.slots])
-  const options = useMemo(
-    () =>
-      ex
-        ? swapOptions(ex, exercises.filter((e) => !state.input.avoid?.has(e.id)), {
-            inventory: equipment?.length ? inventory : TYPICAL_GYM,
-            constraints: state.input.constraints,
-            exclude: planned,
-            prefer: state.input.prefer,
-          }, 5)
-        : [],
-    [ex, exercises, equipment, inventory, planned, state.input],
-  )
+  const lift = slot.tendonFor
+  const options = useMemo((): SwapOption[] => {
+    if (!ex) return []
+    // For tendon work, other exercises for the same tendons.
+    if (lift)
+      return tendonExercises(lift, state.input, planned)
+        .slice(0, 5)
+        .map((e) => ({ exercise: e, reasons: [`Loads your ${inWords(tissuesFor(e, lift).map((t) => TISSUE_LABEL[t].toLowerCase()))}`], hold: false }))
+    return swapOptions(ex, exercises.filter((e) => !state.input.avoid?.has(e.id)), {
+      inventory: equipment?.length ? inventory : TYPICAL_GYM,
+      constraints: state.input.constraints,
+      exclude: planned,
+      prefer: state.input.prefer,
+    }, 5)
+  }, [ex, lift, exercises, equipment, inventory, planned, state.input])
   if (!ex) return null
   const saved = slot.editId ? state.planEdits.find((e) => e.id === slot.editId) : undefined
   const day = state.plan.title
@@ -85,7 +91,7 @@ export function ChangeExerciseSheet({ slot, state, today, onClose }: {
       () => (week ? changeEveryWeek(ctx(), state, { ...edits[0]!, dayKey: everyDay ? null : state.plan.dayKey }) : changeForToday(ctx(), state, edits)),
       `${message} ${week ? (everyDay || daysWith.length < 2 ? 'every week' : `every ${day} day`) : 'today'}.`,
     )
-  const settle = (choice: Parameters<typeof settleBalance>[3], message: string) => run(() => settleBalance(ctx(), state, slot, choice), message)
+  const settle = (choice: Parameters<typeof settleExtra>[3], message: string) => run(() => settleExtra(ctx(), state, slot, choice), message)
   const swap = (id: string) =>
     extra && week ? settle({ exerciseId: id, sets: Math.max(1, current) }, `${exerciseName(id)} every ${day} day.`) :
     apply(
@@ -103,7 +109,7 @@ export function ChangeExerciseSheet({ slot, state, today, onClose }: {
       : apply([{ kind: 'sets', exerciseId: plannedId, sets }], count)
   const leaveOut = () =>
     extra && week
-      ? settle('leave-out', `${slot.region ? REGION_INFO[slot.region].label : ex.name} stays as it is in your plan.`)
+      ? settle('leave-out', lift ? `No weekly tendon work for your ${lift}. Turn it back on in Resilience.` : `${slot.region ? REGION_INFO[slot.region].label : ex.name} stays as it is in your plan.`)
       : apply([{ kind: 'remove', exerciseId: inPlan ? plannedId : slot.exerciseId }], `${ex.name} left out`)
   const hide = () =>
     run(async () => {
@@ -140,7 +146,11 @@ export function ChangeExerciseSheet({ slot, state, today, onClose }: {
               {slot.today ? 'Next week goes back to your plan.' : `${saved!.reason ? `${saved!.reason} ` : ''}${SOURCE_LABEL[saved!.origin]} · since ${formatLocalDate(saved!.startedOn)}`}
             </Banner>
           ) : null}
-          {extra ? (
+          {lift && extra ? (
+            <Banner tone="info" title={`Weekly tendon work for your ${lift}`}>
+              Once a week, so it can get stronger along with the lift. If you leave it out today, your next workout has it.
+            </Banner>
+          ) : extra ? (
             <Banner tone="info" title="Added to even out your week">
               {slot.region ? `${REGION_INFO[slot.region].label} would get too little without it. ` : ''}It makes way first when time is short.
             </Banner>

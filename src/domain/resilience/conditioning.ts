@@ -35,6 +35,8 @@ export function suggestConditioning(args: {
   liftContext?: 'today' | 'general'
   maxSec?: number
   maxItems?: number
+  /** Tendons the weekly plan already takes care of. */
+  covered?: ReadonlySet<TissueId>
 }): ConditioningSuggestion[] {
   const maxSec = args.maxSec ?? 8 * 60
   const maxItems = args.maxItems ?? 2
@@ -49,6 +51,7 @@ export function suggestConditioning(args: {
     if (!e.targetedRecent) bump(t, (score.get(t)?.s ?? 0) + 1, 'No targeted work in 2 weeks')
     if (e.status === 'gap') bump(t, 2.5, 'Exposure gap — keep tissues used to load')
   }
+  for (const t of args.covered ?? []) score.delete(t)
   for (const [t] of args.constraints.tissueLimits) score.delete(t)
   for (const t of args.constraints.holdTissues) score.delete(t)
 

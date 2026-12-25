@@ -74,3 +74,7 @@ encrypted backup round-trip and wrong-passphrase failure; cross-tab live-query p
     put aside, undo, try, take back; a new athlete is told what to log; pain always comes first and
     can't be put aside; axe; 320–430 px. The plateau check (`plateau.spec.ts`) uses the same cards, and
     a lighter week shows in the plan.
+17. Time, tendon work and pace (`workout-time.spec.ts`): fewer minutes in a running workout show what
+    goes first, apply with one tap, survive a reload and can be undone or brought back; running late
+    offers to trim or keep everything; estimates follow the athlete's pace and that can be turned off;
+    the weekly tendon card, doing it on its own, swapping it, turning it off and on; axe; no overflow.

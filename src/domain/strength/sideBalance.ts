@@ -34,6 +34,8 @@ export interface SideSet {
 export type Side = 'left' | 'right'
 export const SIDE_DAYS = 56
 const MIN_SESSIONS = 3
+/** From this many workouts on, only the size of the gap counts for the order. */
+const PLENTY = 6
 const AGREE = 0.75
 export const SIDE_WATCH = 10
 export const SIDE_ACT = 15
@@ -150,8 +152,10 @@ export function sideGaps(
       sessionIds: days.map((d) => d.sessionId),
     })
   }
+  // The biggest gap first; one seen in only a few workouts counts for less.
   const rank = { act: 0, watch: 1, even: 2 }
-  return out.sort((a, b) => rank[a.status] - rank[b.status] || b.gapPct - a.gapPct || a.exerciseId.localeCompare(b.exerciseId))
+  const weight = (g: SideGap) => g.gapPct * Math.min(1, g.sessions / PLENTY)
+  return out.sort((a, b) => rank[a.status] - rank[b.status] || weight(b) - weight(a) || a.exerciseId.localeCompare(b.exerciseId))
 }
 
 /** Where an exercise's gap stands now: the last four weeks when there is enough of them. */

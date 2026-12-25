@@ -81,8 +81,8 @@ test.describe('planner', () => {
     await page.goto('/train/plan')
     await page.getByRole('radio', { name: '75 min' }).click()
     const long = await page.locator('[data-testid^="plan-slot-"]').count()
-    await page.getByRole('radio', { name: '20 min' }).click()
-    await expect(page.getByText('Left out to fit 20 min')).toBeVisible()
+    await page.getByRole('radio', { name: '30 min' }).click()
+    await expect(page.getByText('Left out to fit 30 min')).toBeVisible()
     const short = await page.locator('[data-testid^="plan-slot-"]').count()
     expect(short).toBeLessThan(long)
     const est = await page.getByTestId('plan-estimate').textContent()
@@ -92,6 +92,11 @@ test.describe('planner', () => {
     await expect(page.getByTestId('plan-slot-0')).toContainText(/@ \d+ lb/)
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()
     expect(results.violations.map((v) => `${v.id}: ${v.nodes.length}`)).toEqual([])
+
+    // Less than the main lift alone takes at this athlete's pace: the plan says so and still doesn't cut rests.
+    await page.getByRole('radio', { name: '20 min' }).click()
+    await expect(page.getByText(/The shortest safe version of this day takes about 2\d minutes\. Warm-ups and rests are never cut to fit\./)).toBeVisible()
+    await expect(page.locator('[data-testid^="plan-slot-"]')).toHaveCount(1)
   })
 
   test('start a planned session; a missed top set proposes a lighter remainder (applied only on tap)', async ({ page }) => {

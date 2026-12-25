@@ -15,9 +15,12 @@ import { muscleBalance, REGION_INFO } from '../domain/body/muscleBalance'
 import { supportersOf, TYPICAL_GYM } from '../domain/catalog/graph'
 import { energyBodyMassOn, estimatePlanEnergy, formatEnergyRange } from '../domain/energy/workout'
 import { planSession, type SessionPlan } from '../domain/planner/generate'
+import { refitWorkout } from '../domain/session/refit'
+import { restLeft } from '../domain/session/state'
 import { SOURCE_LABEL } from '../domain/planner/changes'
 import { swapOptions } from '../domain/planner/swapOptions'
 import { TEMPLATES, templateById } from '../domain/planner/templates'
+import { inputFor } from '../domain/planner/week'
 import { STATUS_LABEL } from '../domain/plateau/engine'
 import { areaStatusLabel, summarizeAreas } from '../domain/resilience/groups'
 import { estimate1rm } from '../domain/strength/e1rm'
@@ -36,6 +39,7 @@ import {
   buildPlanEdit,
   buildProgramChange,
   buildSetLog,
+  buildFitWorkout,
   buildWorkout,
   describePrescription,
   ProposalError,
@@ -163,8 +167,7 @@ function plannerPlan(
         ? template.days[0]!.key
         : p.input.dayKey
   return planSession({
-    ...p.input,
-    template,
+    ...(opts.templateId ? inputFor(p.input, template, minutes) : p.input),
     dayKey,
     budgetMin: minutes,
     readiness: opts.readiness ?? p.input.readiness,
@@ -1488,6 +1491,55 @@ export const TOOLS = {
     },
   }),
 
+  propose_shorter_workout: def({
+    name: 'propose_shorter_workout',
+    description:
+      'Fits the rest of the workout in progress to the minutes the athlete has left. APEX decides what goes, in the same order as for a new plan: optional work first, tendon work that is due and the lifts last; rests and warm-ups stay. Says what stays and what goes, and prepares it for the athlete to accept. No proposal when nothing more can go.',
+    category: 'training',
+    input: z.object({
+      minutesLeft: z.number().int().min(1).max(180),
+      reason: z.string().min(1).max(300),
+    }),
+    async run(input, env, ctx) {
+      const s = await env.data.activeSession()
+      if (!s) throw new ProposalError('No workout is in progress.')
+      const sets = (await env.data.setsForSession(s.id)).filter((x) => x.deletedAt === null)
+      const slots = (await env.data.slotsForSession(s.id)).filter((x) => x.deletedAt === null)
+      const refit = refitWorkout({
+        slots,
+        sets,
+        leftSec: input.minutesLeft * 60 - restLeft(s, slots, sets, env.now),
+        pace: s.pace,
+        exerciseOf: (id) => env.exercises.find((e) => e.id === id),
+      })
+      const changed = new Map(refit.changes.map((c) => [c.slotId, c]))
+      const p = refit.changes.length ? ctx.proposals.add(guard(() => buildFitWorkout(env, s, refit, input))) : null
+      const id = `session:${s.id}`
+      return {
+        title: 'Proposal: fit the workout to the time left',
+        data: {
+          ref: id,
+          minutesLeft: input.minutesLeft,
+          everythingFits: refit.fits && !p,
+          leavesOut: refit.changes.filter((c) => c.kind === 'out').map((c) => exName(env, c.exerciseId)),
+          fewerSets: refit.changes.filter((c) => c.kind === 'shorter').map((c) => ({ exercise: exName(env, c.exerciseId), sets: c.sets, of: c.of })),
+          bringsBack: refit.changes.filter((c) => c.kind === 'back' || c.kind === 'longer').map((c) => ({ exercise: exName(env, c.exerciseId), sets: c.sets })),
+          // Only what still has sets to do.
+          stays: slots.flatMap((x) => {
+            const c = changed.get(x.id)
+            if (c?.kind === 'out' || (x.status === 'skipped' && !c)) return []
+            const open = (c?.prescription ?? x.prescription).slice(sets.filter((y) => y.slotId === x.id).length)
+            return open.length ? [{ exercise: exName(env, x.exerciseId), left: describePrescription(open, env.unit) }] : []
+          }),
+          workMinutesAfter: Math.round(refit.remainingSec / 60),
+          note: refit.fits ? null : 'Even the main work takes longer than that. Rests are never shortened; the athlete can stop whenever they like.',
+          ...(p ? proposalData(p) : {}),
+        },
+        evidence: [{ id, kind: 'session', label: `${s.title} (in progress)`, date: s.localDate }],
+      }
+    },
+  }),
+
   propose_intervention: def({
     name: 'propose_intervention',
     description:
@@ -1521,6 +1573,7 @@ export const PROPOSAL_TOOLS: readonly ToolName[] = [
   'propose_plan_edit',
   'propose_workout',
   'propose_set_log',
+  'propose_shorter_workout',
   'propose_intervention',
 ]
 

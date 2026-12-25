@@ -151,8 +151,8 @@ export const INTENTS = {
     params: z.object({ minutes: z.number().int().min(5).max(180) }),
     label: (p) => `Only ${p.minutes} min left — what to cut?`,
     question: (p) =>
-      `I only have about ${p.minutes} minutes left in this workout. What should I keep and what should I skip? Keep safety work and warm-ups.`,
-    tools: ['get_active_session', 'get_program', 'get_recovery_profile', 'get_tendon_exposure'],
+      `I only have about ${p.minutes} minutes left in this workout. Fit the rest to that with propose_shorter_workout, and tell me what stays and what goes. Short.`,
+    tools: ['propose_shorter_workout', 'get_active_session', 'get_program', 'get_recovery_profile', 'get_tendon_exposure'],
     needs: ['training'],
     available: () => true,
   }),

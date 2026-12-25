@@ -11,6 +11,7 @@ import { listBaselines, standardFor } from '../data/repositories/profile'
 import { getActiveProgram, listPrograms } from '../data/repositories/programs'
 import { getSetting } from '../data/repositories/settings'
 import { listTrainingFocuses } from '../data/repositories/trainingFocus'
+import { loadRecentWork, RECENT_DAYS, type RecentWork } from '../data/recentWork'
 import { SETTINGS } from '../data/settings'
 import type {
   Baseline,
@@ -22,7 +23,6 @@ import type {
   Program,
   SessionRecord,
   SetLog,
-  Slot,
   TrainingFocus,
 } from '../data/records'
 import type { Dashboard } from '../domain/analytics/dashboard'
@@ -49,19 +49,20 @@ import {
   type LiftKey,
   type ProgramTemplate,
 } from '../domain/planner/templates'
-import { doneLately, plannedWeek, weekContext } from '../domain/planner/week'
+import { TENDON_LIFTS, tendonKey, tendonLog } from '../domain/planner/tendon'
+import { planTendonWork } from '../domain/planner/tendonWeek'
+import { doneLately, lastTimes, plannedWeek, weekContext } from '../domain/planner/week'
 import { nextPlanDay, weekReview, type WeekReview } from '../domain/planner/weekly'
 import { targetedDaysPerWeek } from '../domain/resilience/targets'
 import { trainingFocusDose } from '../domain/strength/focusReview'
 import { goalPriorities, weaknessEvidenceIsFresh, type GoalPriority } from '../domain/strength/goalPriorities'
 import { investigateWeaknesses, type WeaknessInvestigation } from '../domain/strength/weaknessInvestigation'
 import { addDays, dayNumber, isoWeekKey, localDateOf, type LocalDate } from '../domain/time/time'
+import { pacedWorkouts, realPace, type Pace } from '../domain/timing/pace'
 import type { TissueId } from '../domain/body/regions'
 import { formatEstimate, formatMass } from '../domain/units/mass'
 
 const LB = 0.45359237
-/** How far back the planner's sets go. */
-export const RECENT_DAYS = 84
 
 export interface PlannerState {
   program: Program | null
@@ -85,6 +86,9 @@ export interface PlannerState {
   autoGoalWork: boolean
   /** Optional work goes to the muscles the week leaves short. */
   autoBalance: boolean
+  /** How long the athlete's own workouts take; null with too few of them. Used when `usePace` is on. */
+  pace: Pace | null
+  usePace: boolean
   /** Left against right on one-sided exercises, the biggest gap first. */
   sides: SideGap[]
   /** How the lifts compare with each other: weak spots that were always there. */
@@ -119,11 +123,12 @@ export function usePlanner(opts: {
   const { exercises } = useCatalog()
   const { equipment, inventory } = useEquipment()
   const goalSettings = useLiveQuery(async () => {
-    const [focuses, strengthBenchmarks, autoGoalWork, autoBalance] = await Promise.all([
+    const [focuses, strengthBenchmarks, autoGoalWork, autoBalance, usePace] = await Promise.all([
       listTrainingFocuses(db),
       getSetting(db, SETTINGS.strengthBenchmarks),
       getSetting(db, SETTINGS.autoGoalWork),
       getSetting(db, SETTINGS.autoBalance),
+      getSetting(db, SETTINGS.realPace),
     ])
     return {
       goalFocus: focuses.find((focus) => focus.status !== 'closed'),
@@ -131,6 +136,7 @@ export function usePlanner(opts: {
       strengthBenchmarks,
       autoGoalWork,
       autoBalance,
+      usePace,
     }
   }, [db])
   const program = useLiveQuery(() => getActiveProgram(db), [db])
@@ -140,21 +146,10 @@ export function usePlanner(opts: {
   const planEdits = useLiveQuery(() => listPlanEdits(db), [db])
   const prefs = useLiveQuery(() => listPrefs(db), [db])
   const asOf = dash?.asOf ?? null
-  const recent = useLiveQuery(async () => {
-    if (!asOf) return null
-    const since = addDays(asOf, -RECENT_DAYS)
-    const focusId = goalSettings?.goalFocus?.id
-    const [sets, sessions, focusSlots] = await Promise.all([
-      db.sets.where('localDate').aboveOrEqual(since).toArray(),
-      db.sessions.where('localDate').aboveOrEqual(since).toArray(),
-      focusId ? db.slots.where('focusId').equals(focusId).toArray() : [],
-    ])
-    return {
-      sets: sets.filter((s) => s.deletedAt === null),
-      sessions: sessions.filter((s) => s.deletedAt === null) as SessionRecord[],
-      focusSlots,
-    }
-  }, [db, asOf, goalSettings?.goalFocus?.id])
+  const recent = useLiveQuery(
+    () => (asOf ? loadRecentWork(db, asOf, goalSettings?.goalFocus?.id) : null),
+    [db, asOf, goalSettings?.goalFocus?.id],
+  )
   const programSessions = useLiveQuery(
     async () =>
       program ? (await db.sessions.toArray()).filter((s) => s.programId === program.id) : [],
@@ -238,7 +233,8 @@ export interface PlannerSources {
   strengthBenchmarks: Record<string, number>
   autoGoalWork: boolean
   autoBalance?: boolean
-  recent: { sets: SetLog[]; sessions: SessionRecord[]; focusSlots?: Slot[] }
+  usePace?: boolean
+  recent: RecentWork
   programSessions: SessionRecord[]
 }
 
@@ -276,6 +272,7 @@ export function plannerState(
     strengthBenchmarks,
     autoGoalWork,
     autoBalance = true,
+    usePace = true,
     recent,
     programSessions,
   } = src
@@ -368,6 +365,7 @@ export function plannerState(
   const declined = declinedKeys(planEdits, dash.asOf)
   const usualMin = program?.minutesPerSession ?? profile.sessionMinutes
   const activeCheck = activeGoalFocus?.investigation?.stage === 'check' ? activeGoalFocus.investigation : null
+  const pace = realPace(pacedWorkouts(recent.sessions, dash.asOf), recent.sets, recent.slots, exerciseOf)
   const input: PlannerInput = {
     template: applyEdits(template, today, exerciseOf).template,
     dayKey,
@@ -425,12 +423,19 @@ export function plannerState(
     readiness: opts.readiness,
     recentHeavyLifts,
     leaveAsIs: new Set(BODY_REGIONS.filter((r) => declined.has(regionKey(r)))),
+    ...(usePace && pace && pace.factor !== 1 ? { timeModel: { pace: pace.factor } } : {}),
   }
-  if (autoBalance) {
-    // A day counts as done when it was trained under this plan (or, without one, the suggested days).
-    const dayOf = new Map(recent.sessions.flatMap((s) => (s.dayKey && (s.programId ?? null) === (program?.id ?? null) ? [[s.id, s.dayKey] as const] : [])))
-    input.week = weekContext({ ...input, template }, usualMin, doneLately(done, { asOf: dash.asOf, dayOf: (id) => dayOf.get(id) ?? null, exerciseOf }))
+  // A day counts as done when it was trained under this plan (or, without one, the suggested days).
+  const dayOf = new Map(recent.sessions.flatMap((s) => (s.dayKey && (s.programId ?? null) === (program?.id ?? null) ? [[s.id, s.dayKey] as const] : [])))
+  const lately = doneLately(done, { asOf: dash.asOf, dayOf: (id) => dayOf.get(id) ?? null, exerciseOf })
+  input.lastTimes = lastTimes(done, (id) => dayOf.get(id) ?? null)
+  const began = done.length ? Math.max(...done.map((s) => dayNumber(dash.asOf) - dayNumber(s.localDate))) : null
+  if (began !== null) input.waited = Object.fromEntries((Object.entries(COMPETITION) as [LiftKey, string][]).map(([lift, id]) => [lift, history.daysSinceTrained(id) ?? began]))
+  input.tendon = {
+    ...planTendonWork({ ...input, template }, usualMin, { declined: new Set(TENDON_LIFTS.filter((l) => declined.has(tendonKey(l)))) }),
+    log: tendonLog(done, { asOf: dash.asOf, trained: lately.days, exerciseOf }),
   }
+  if (autoBalance) input.week = weekContext({ ...input, template }, usualMin, lately)
   const measure: MeasureSources = {
     asOf: dash.asOf,
     weeks: dash.weeks,
@@ -483,5 +488,5 @@ export function plannerState(
     const base = { ...input, template, skip: undefined }
     return { input: base, usualMin, week: plannedWeek(base, usualMin), measure, formatKg: (kg) => formatEstimate(kg, unit) }
   })
-  return { program, programs, baseTemplate, template, planEdits, editEffects: own.effects, dueReviews: due, measure, review, goalFocus: goalFocus ?? null, maintenanceFocus, goalCandidates, investigation, suggestedGoalWork, autoGoalWork, autoBalance, sides: sideGaps(done, getExercise, dash.asOf), comparisons, nextTest, test: nextTest && checkOffer(input, nextTest), plan, input, planContext }
+  return { program, programs, baseTemplate, template, planEdits, editEffects: own.effects, dueReviews: due, measure, review, goalFocus: goalFocus ?? null, maintenanceFocus, goalCandidates, investigation, suggestedGoalWork, autoGoalWork, autoBalance, pace, usePace, sides: sideGaps(done, getExercise, dash.asOf), comparisons, nextTest, test: nextTest && checkOffer(input, nextTest), plan, input, planContext }
 }

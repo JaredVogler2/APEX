@@ -28,6 +28,10 @@ export interface Work {
   fewerSets?: boolean
   extra: ('heavy-single' | 'technique')[]
   incrementFactor: number
+  /** The first work for this lift today, so it gets its own warm-up sets even as the second lift. */
+  coldStart?: boolean
+  /** A test right after other work for the same lift: two warm-up sets are enough. */
+  warm?: boolean
 }
 
 /** The competition lift itself uses the lift's estimate and baseline whatever its role today. */
@@ -39,6 +43,16 @@ export const reviewSets = (n: number, phase: Phase) => (phase === 'review' ? Mat
 const fewer = (n: number, w: Pick<Work, 'fewerSets'>) => (w.fewerSets ? Math.max(1, Math.round((n * 2) / 3)) : n)
 
 const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x))
+
+/** Warm-up sets of a second lift: the body is warm by then, the movement is not. */
+const SECOND_LIFT_WARMUPS = 3
+
+/** With no known weight, a few sets to find it. They take time too, so the plan counts them. */
+const FINDING_SETS = [
+  { reps: 8, restSec: 45 },
+  { reps: 5, restSec: 60 },
+  { reps: 3, restSec: 90 },
+] as const
 
 /** The rep range an accessory progresses through, from its catalog entry. */
 export function accessoryRange(ex: CatalogExercise): [number, number] {
@@ -160,7 +174,7 @@ const LIFT_NAME: Record<LiftKey, string> = { bench: 'bench press', squat: 'back 
  * A test set: warm-ups, then five reps that stop about two short. An untested lift starts at the low
  * end of what is typical for this athlete, so nobody begins too heavy.
  */
-export function checkWork(ex: CatalogExercise, input: PlannerInput, sets = 1): SupportWork {
+export function checkWork(ex: CatalogExercise, input: PlannerInput, sets = 1, warm = false): SupportWork {
   const { reps, rir } = SCHEMES.check.straight!
   const inc = Math.max(0.5, input.incrementKg(ex.id))
   const roundDown = (kg: number) => Math.floor(kg / inc + 1e-6) * inc
@@ -171,7 +185,7 @@ export function checkWork(ex: CatalogExercise, input: PlannerInput, sets = 1): S
   const bar = input.barKg(ex.id)
   const load = max === null ? null : Math.max(bar ?? 0, roundDown(loadForReps(max, reps, rir)))
   const base = { targetDurationSec: null, tempo: null, side: 'both' as const, targetRepsMax: null }
-  const warmups = load === null ? [] : warmupRamp({ working: load, bar, round: roundDown, workingReps: reps })
+  const warmups = load === null ? [] : warmupRamp({ working: load, bar, round: roundDown, workingReps: reps, ...(warm ? { maxSets: 2 } : {}) })
   return {
     prescription: [
       ...warmups.map((wu): PlannedSetLike => ({ ...base, setType: 'warmup', targetReps: wu.reps, targetLoadKg: wu.load, targetRir: null, restSec: wu.restSec })),
@@ -180,6 +194,23 @@ export function checkWork(ex: CatalogExercise, input: PlannerInput, sets = 1): S
     rationale: `Test set${against ? `, to compare with your ${LIFT_NAME[against.against]}` : ''}: ${reps} reps with about ${rir} left. Log how many you had left. If it was easy, add weight and do one more.`,
     change: 'new',
   }
+}
+
+/** Rest between main-lift sets that leave three or more reps in reserve, and for beginners, within the exercise’s own range. */
+const MAIN_REST_SEC = 180
+
+/**
+ * Rest after a set of a lift, by how hard it was: the longest for heavy triples, the middle of the
+ * lift's range for other hard sets, three minutes for sets that leave three or more in reserve and for
+ * the first year of training. Based on trials of 2 against 4–5 minutes (docs/SCIENCE.md), not on the
+ * time available: a short workout never gets shorter rests.
+ */
+export function restAfter(ex: CatalogExercise, role: SlotSpec['role'], set: { reps: number; rir: number }, novice: boolean): number {
+  const [low, high] = ex.typical.restSec
+  const middle = Math.round((low + high) / 2 / 15) * 15
+  if (role !== 'main') return role === 'secondary' && set.rir < 3 ? middle : low
+  if (novice || set.rir >= 3) return Math.max(low, Math.min(MAIN_REST_SEC, middle))
+  return set.reps <= 3 ? high : middle
 }
 
 export function buildSlot(w: Work, input: PlannerInput, phase: Phase): PlannedSlot {
@@ -200,7 +231,7 @@ export function buildSlot(w: Work, input: PlannerInput, phase: Phase): PlannedSl
   // A number picked for today is used as it is; the weekly number shrinks in lighter weeks.
   const exact = spec.today ? spec.sets : undefined
 
-  if (spec.scheme === 'check') return { ...common, role: 'accessory', scheme: 'check', ...checkWork(ex, input, spec.sets) }
+  if (spec.scheme === 'check') return { ...common, role: 'accessory', scheme: 'check', ...checkWork(ex, input, spec.sets, w.warm) }
 
   if (spec.role === 'resilience' || ex.category === 'resilience' || ex.tracking === 'time' || spec.scheme === 'accessory') {
     const role = spec.role === 'resilience' || ex.category === 'resilience' ? 'resilience' : 'accessory'
@@ -225,7 +256,7 @@ export function buildSlot(w: Work, input: PlannerInput, phase: Phase): PlannedSl
 
   const inc = Math.max(0.5, input.incrementKg(ex.id) * w.incrementFactor)
   const roundDown = (kg: number) => Math.floor(kg / inc + 1e-6) * inc
-  const rest = defaultRest(ex, spec.role === 'main' ? 'main' : spec.role === 'secondary' ? 'secondary' : 'accessory')
+  const rest = (set: { reps: number; rir: number }) => restAfter(ex, spec.role, set, input.template.level === 'novice')
   const liftState = spec.lift && COMPETITION[spec.lift] === ex.id ? input.lifts[spec.lift] : undefined
   const e1rm = liftState?.e1rmKg ?? input.exerciseE1rm(ex.id)
   const reps = scheme.top?.reps ?? scheme.straight!.reps
@@ -248,15 +279,23 @@ export function buildSlot(w: Work, input: PlannerInput, phase: Phase): PlannedSl
   const sets: PlannedSetLike[] = []
   const base = { targetDurationSec: null, tempo: ex.resilience?.tempo ?? null, side: 'both' as const }
   const load = target.loadKg
-  // Warm-ups before main work when the load is known.
-  if (spec.role === 'main' && load !== null && load > 0) {
-    for (const wu of warmupRamp({ working: load, bar: input.barKg(ex.id), round: roundDown, workingReps: reps, heavy: reps <= 3 }))
+  // Warm-ups: a full ramp before main work, a short one before a second lift, a search for the weight
+  // when there is none yet.
+  const warmsUp = spec.role === 'main' || w.coldStart
+  if (warmsUp && load === null && !UNLOADED[ex.loadConvention]) {
+    const bar = input.barKg(ex.id)
+    FINDING_SETS.forEach((f, i) => sets.push({ ...base, setType: 'warmup', targetReps: f.reps, targetRepsMax: null, targetLoadKg: i === 0 ? bar : null, targetRir: null, restSec: f.restSec }))
+    rationale.push(`${bar === null ? 'Start light' : 'Start with the empty bar'} and add weight each warm-up set to find it.`)
+  }
+  if (warmsUp && load !== null && load > 0) {
+    const second = spec.role !== 'main'
+    for (const wu of warmupRamp({ working: load, bar: input.barKg(ex.id), round: roundDown, workingReps: reps, heavy: reps <= 3 && !second, ...(second ? { maxSets: SECOND_LIFT_WARMUPS } : {}) }))
       sets.push({ ...base, setType: 'warmup', targetReps: wu.reps, targetRepsMax: null, targetLoadKg: wu.load, targetRir: null, restSec: wu.restSec })
   }
   if (scheme.top) {
-    sets.push({ ...base, setType: 'top', targetReps: scheme.top.reps, targetRepsMax: null, targetLoadKg: load, targetRir: target.rir, restSec: rest })
+    sets.push({ ...base, setType: 'top', targetReps: scheme.top.reps, targetRepsMax: null, targetLoadKg: load, targetRir: target.rir, restSec: rest({ reps: scheme.top.reps, rir: target.rir }) })
     if (w.extra.includes('heavy-single') && e1rm !== null)
-      sets.push({ ...base, setType: 'top', targetReps: 1, targetRepsMax: null, targetLoadKg: roundDown(Math.min(loadForReps(e1rm, 1, 2), (load ?? 0) * 1.08)), targetRir: 2, restSec: rest })
+      sets.push({ ...base, setType: 'top', targetReps: 1, targetRepsMax: null, targetLoadKg: roundDown(Math.min(loadForReps(e1rm, 1, 2), (load ?? 0) * 1.08)), targetRir: 2, restSec: rest({ reps: 1, rir: 2 }) })
     // One work set in total means the top set alone.
     const backoffs = spec.sets !== undefined ? spec.sets - 1 : scheme.backoff!.sets
     const n = backoffs === 0 || exact ? backoffs : Math.max(1, fewer(reviewSets(backoffs, phase), w) + w.moreSets - (input.readiness === 'low' ? 1 : 0))
@@ -267,16 +306,16 @@ export function buildSlot(w: Work, input: PlannerInput, phase: Phase): PlannedSl
     const shown = last && last.rir !== null && !last.missed ? epley(last.loadKg, last.reps + last.rir) : null
     const backoffLoad = hoped === null ? null : roundDown(loadForReps(Math.min(hoped, shown ?? hoped), back.reps, back.rir))
     for (let i = 0; i < n; i++)
-      sets.push({ ...base, setType: 'backoff', targetReps: back.reps, targetRepsMax: null, targetLoadKg: backoffLoad, targetRir: back.rir, restSec: rest })
+      sets.push({ ...base, setType: 'backoff', targetReps: back.reps, targetRepsMax: null, targetLoadKg: backoffLoad, targetRir: back.rir, restSec: rest(back) })
   } else {
     const st = scheme.straight!
     const n = exact ?? Math.max(1, fewer(reviewSets(spec.sets ?? st.sets, phase), w) + w.moreSets - (spec.role === 'main' && input.readiness === 'low' ? 1 : 0))
     for (let i = 0; i < n; i++)
-      sets.push({ ...base, setType: 'working', targetReps: st.reps, targetRepsMax: target.repsMax, targetLoadKg: load, targetRir: target.rir, restSec: rest })
+      sets.push({ ...base, setType: 'working', targetReps: st.reps, targetRepsMax: target.repsMax, targetLoadKg: load, targetRir: target.rir, restSec: rest({ reps: st.reps, rir: target.rir }) })
   }
   if (w.extra.includes('technique') && load !== null)
     for (let i = 0; i < 2; i++)
-      sets.push({ ...base, setType: 'working', targetReps: 3, targetRepsMax: null, targetLoadKg: roundDown(load * 0.8), targetRir: 4, restSec: Math.round(rest * 0.6) })
+      sets.push({ ...base, setType: 'working', targetReps: 3, targetRepsMax: null, targetLoadKg: roundDown(load * 0.8), targetRir: 4, restSec: rest({ reps: 3, rir: 4 }) })
   return {
     ...common,
     role: spec.role,

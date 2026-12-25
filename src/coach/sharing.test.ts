@@ -31,6 +31,7 @@ const INPUTS: Partial<Record<ToolName, object[]>> = {
     { exerciseId: 'bench-press', load: 135, reps: 5, rir: 2, setType: 'working', reason: 'As planned' },
     { exerciseId: 'overhead-press', load: 65, reps: 5, rir: 2, setType: 'working', reason: 'As planned' },
   ],
+  propose_shorter_workout: [{ minutesLeft: 15, reason: 'Short on time' }],
   propose_intervention: [{ lift: 'bench', kind: 'variation', reason: 'Stalled' }, { lift: 'squat', kind: 'add-backoff', reason: 'More work' }],
 }
 const TELLS = /Hold loads|"Paused"|\bpain|symptom|restrict|\bhurt|\bsore|run down|readiness|paused by|cautioned|calm check|clinician|"(safety|holdLoads|blockedBySafety)"/i

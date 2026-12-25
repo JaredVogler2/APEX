@@ -30,6 +30,7 @@ export const TOOL_NAMES = [
   'propose_plan_edit',
   'propose_workout',
   'propose_set_log',
+  'propose_shorter_workout',
   'propose_intervention',
 ] as const
 

@@ -4,8 +4,8 @@
  * when they matter more than a third accessory set or the least needed optional exercise.
  *
  * Main and supporting lifts, accepted changes, goal work and tendon work are never touched. What a
- * day always gets is decided from a normal week (see week.ts); the log only adds back what was cut
- * short. Pure.
+ * day always gets is decided from a normal week (see week.ts), and what it had last time stays unless
+ * something else helps clearly more. The log also adds back what was cut short. Pure.
  */
 import { BODY_REGIONS, REGION_INFO, regionSets, type BodyRegionId } from '../body/muscleBalance'
 import { equipmentAvailable, TYPICAL_GYM } from '../catalog/graph'
@@ -21,11 +21,15 @@ import type { ExtraWork, RestOfWeek } from './week'
 
 const MAX_ITEMS = 2
 /** More than this many exercises is a long session however short each one is. */
-const MAX_EXERCISES = 8
+export const MAX_EXERCISES = 8
 /** How much better covered the week must get: with minutes to spare, and when other work gives way. */
 const WORTH = { spare: 0.08, trade: 0.15 }
 /** Work a day always has stays unless it no longer helps at all. */
 const KEEP = 0.02
+/** Another exercise only takes its place when it helps this much more. */
+const CLEARLY_BETTER = 1.5
+/** A heavier week can take a minute or two longer. That can cost it a turn, not its place. */
+const SLACK_SEC = 120
 /** An exercise done this recently keeps its place, so progress carries on. */
 const RECENT_DAYS = 42
 /** Fewer missing sets than this isn't worth catching up on. */
@@ -94,11 +98,11 @@ function balancer(input: PlannerInput, plan: SessionPlan, estimate: Estimate, re
   }
 
   /** Fits one more exercise in, giving up third sets and then the least needed optional work. */
-  function makeRoom(slots: Slots, item: PlannedSlot): { slots: PlannedSlot[]; traded: boolean } | null {
+  function makeRoom(slots: Slots, item: PlannedSlot, slackSec = 0): { slots: PlannedSlot[]; traded: boolean } | null {
     const at = slots.findIndex((s) => s.role === 'resilience')
     let next = at === -1 ? [...slots, item] : [...slots.slice(0, at), item, ...slots.slice(at)]
     let traded = false
-    while (time(next) > plan.budgetSec) {
+    while (time(next) > plan.budgetSec + slackSec) {
       const options = next.flatMap((s) => {
         if (s === item || !flexible(s)) return []
         const shorter = workSets(s.prescription) > 2 ? dropLastSet(s.prescription) : null
@@ -139,6 +143,7 @@ const canBalance = (input: PlannerInput, plan: SessionPlan) => plan.feasible && 
 export function chooseExtraWork(input: PlannerInput, plan: SessionPlan, estimate: Estimate, others: MuscleSets): SessionPlan {
   if (!canBalance(input, plan)) return plan
   const b = balancer(input, plan, estimate, others)
+  const usual = input.lastTimes?.get(plan.dayKey)
   let slots: PlannedSlot[] = [...plan.slots]
   for (let n = 0; n < MAX_ITEMS && slots.length < MAX_EXERCISES; n++) {
     const before = b.score(slots)
@@ -150,11 +155,12 @@ export function chooseExtraWork(input: PlannerInput, plan: SessionPlan, estimate
         const ex = directExercise(region, input, used)
         if (!ex) return []
         const short = b.rules.targets[region] - regionSets(b.week(slots), region)
+        const stays = usual?.has(ex.id)
         // Two sets when three don't fit, or cost more than they are worth.
         return (short > 2 ? [3, 2] : [2]).flatMap((sets) => {
-          const next = b.makeRoom(slots, b.itemFor(region, ex, sets, slots))
+          const next = b.makeRoom(slots, b.itemFor(region, ex, sets, slots), stays ? SLACK_SEC : 0)
           const gain = next ? b.score(next.slots) - before : 0
-          return next && gain >= (next.traded ? WORTH.trade : WORTH.spare) ? [{ slots: next.slots, gain }] : []
+          return next && gain >= (next.traded ? (stays ? WORTH.spare : WORTH.trade) : stays ? KEEP : WORTH.spare) ? [{ slots: next.slots, gain: gain * (stays ? CLEARLY_BETTER : 1) }] : []
         })
       })
     const best = options.reduce<(typeof options)[number] | null>((x, y) => (!x || y.gain > x.gain + 1e-9 ? y : x), null)
@@ -175,8 +181,9 @@ export function addBalanceWork(input: PlannerInput, plan: SessionPlan, estimate:
     settled.add(x.region)
     const ex = b.exerciseOf(x.exerciseId)
     if (!ex || slots.some((s) => s.exerciseId === ex.id) || !canAdd(ex, input)) continue
-    const next = b.makeRoom(slots, b.itemFor(x.region, ex, x.sets, slots))
-    if (next && (!next.traded || b.score(next.slots) - b.score(slots) >= KEEP)) slots = next.slots
+    // Two sets when three don't fit this time.
+    const next = [x.sets, ...(x.sets > 2 ? [2] : [])].flatMap((sets) => b.makeRoom(slots, b.itemFor(x.region, ex, sets, slots)) ?? []).find((n) => !n.traded || b.score(n.slots) - b.score(slots) >= KEEP)
+    if (next) slots = next.slots
     else left.push({ exerciseId: ex.id, what: ex.name, reason: 'Time: optional accessory left out' })
   }
   if (plan.phase !== 'review') {

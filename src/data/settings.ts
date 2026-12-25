@@ -96,6 +96,8 @@ export const SETTINGS = {
   autoGoalWork: def('training.autoGoalWork', z.boolean(), true),
   /** Spend spare and optional minutes on the muscles the week leaves short. */
   autoBalance: def('training.autoBalance', z.boolean(), true),
+  /** Plan with how long the athlete's own workouts take, not only with the time model. */
+  realPace: def('training.realPace', z.boolean(), true),
   /** Choices for today's workout only: day, minutes, readiness and one-off changes. */
   today: def('training.today', todaySchema.nullable(), null),
   fuelingGoal: def('fueling.goal', FuelingGoalSchema.nullable(), null),

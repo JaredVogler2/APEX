@@ -10,12 +10,13 @@ import type { CatalogExercise } from '../catalog/types'
 import { checkExercise } from '../resilience/safety'
 import { comparedName, comparisonText, typicalRange, type LiftCheck, type LiftComparison } from '../strength/ratios'
 import type { SideGap } from '../strength/sideBalance'
+import { inWords } from '../words'
 import { directExercise } from './balance'
 import type { MeasureSources } from './changes'
 import { coverScore, weekTargets, type RegionTargets } from './coverage'
 import { applyEdits, describeEdit, type PlanEdit } from './edits'
 import { workSets } from './fit'
-import { planSession, type PlannerInput, type SessionPlan } from './generate'
+import { planSession, type PlannedSlot, type PlannerInput, type SessionPlan } from './generate'
 import { lastFullWeeks, regionKey, REVIEW_DAYS, type SuggestedEdit } from './suggest'
 import { plannedWeek, type PlannedWeek } from './week'
 
@@ -39,12 +40,11 @@ const REAL_GAIN = 2
 const MOST_LOST = 2
 /** Below this share of its target a muscle is clearly short. Closing one gap may not open another. */
 const GAP = 0.6
-/** A lift that is behind matters more than a small muscle at a little less than its target, but no muscle drops below half. */
+/** A lift that is behind matters more than a muscle at a little less than its target, but none drops below half. */
 const HALF = 0.5
 
 const r1 = (n: number) => Math.round(n * 10) / 10
 export const setsAWeek = (n: number) => `${r1(n)} ${r1(n) === 1 ? 'set' : 'sets'} a week`
-export const inWords = (xs: readonly string[]) => (xs.length < 2 ? (xs[0] ?? '') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`)
 
 /** A normal week with a change in place. */
 export function weekWith(c: PlanContext, edit: PlanEdit): { week: PlannedWeek; days: string[] } {
@@ -52,28 +52,71 @@ export function weekWith(c: PlanContext, edit: PlanEdit): { week: PlannedWeek; d
   return { week: plannedWeek({ ...c.input, template }, c.usualMin), days: effects[0]?.days ?? [] }
 }
 
+/** What a change promises must happen in a normal week: the exercise, with all its sets, on every day it was put on. */
+const happens = (week: PlannedWeek, days: readonly string[], exerciseId: string, sets = 1) =>
+  days.length > 0 && days.every((k) => week.days.some((d) => d.dayKey === k && d.slots.some((s) => s.exerciseId === exerciseId && workSets(s.prescription) >= sets)))
+
 /** What a change is about: the exercise it adds, and the one it openly replaces. */
 const about = (e: PlanEdit) => [e.exerciseId, e.withExerciseId ?? '']
 
-/** Exercises a change pushes out of a normal week. */
-const lostTo = (before: PlannedWeek, after: PlannedWeek, edit: PlanEdit) =>
-  before.days.flatMap((d, i) => {
-    const now = after.days[i]!.slots
-    const tendon = (slots: PlannedWeek['days'][number]['slots']) => slots.filter((s) => s.role === 'resilience').length
-    // As much tendon work with a different exercise is not a loss.
-    const exchanged = tendon(now) >= tendon(d.slots)
-    return d.slots
-      .filter((s) => !about(edit).includes(s.exerciseId) && !now.some((x) => x.exerciseId === s.exerciseId) && !(exchanged && s.role === 'resilience'))
-      .map((s) => ({ name: getExercise(s.exerciseId)?.name ?? s.exerciseId, day: d.title, tendon: s.role === 'resilience', lift: s.lift ?? null }))
-  })
+interface Loss {
+  name: string
+  day: string
+  tendon: boolean
+  /** The lift this is work for, and whether it is the lift itself. */
+  lift: LiftComparison['lift'] | null
+  itself: boolean
+  /** The day no longer has it at all, though another day may. */
+  off: boolean
+}
 
-/** What a change costs: exercises that no longer fit, or the minutes it adds. */
-export function costOf(before: PlannedWeek, after: PlannedWeek, edit: PlanEdit): string {
-  const lost = lostTo(before, after, edit)
-  if (lost.length) {
-    const days = [...new Set(lost.map((l) => l.day))]
-    return `It takes the place of ${inWords([...new Set(lost.map((l) => l.name))])}${days.length === 1 ? ` on ${days[0]}` : ''}.`
+/**
+ * What a change takes from a normal week: exercises that no longer have a place, and ones that stay
+ * with fewer sets. Moving to another day is no loss, and neither are extras for spare minutes.
+ */
+function losses(before: PlannedWeek, after: PlannedWeek, edit: PlanEdit): { gone: Loss[]; fewer: Loss[] } {
+  const slots = (w: PlannedWeek) => w.days.flatMap((d) => d.slots.map((s) => ({ ...s, day: d })))
+  const sets = (w: PlannedWeek, id: string) => slots(w).reduce((n, s) => n + (s.exerciseId === id ? workSets(s.prescription) : 0), 0)
+  const due = (w: PlannedWeek) => slots(w).filter((s) => s.due)
+  const dueSets = (w: PlannedWeek) => due(w).reduce((n, s) => n + workSets(s.prescription), 0)
+  // As much tendon work with a different exercise is not a loss, but fewer sets of it are worth naming.
+  const tendonKept = due(after).length >= due(before).length
+  const sameTendon = tendonKept && dueSets(after) >= dueSets(before)
+  const gone: Loss[] = []
+  const fewer: Loss[] = []
+  for (const s of slots(before)) {
+    if (s.from === 'suggested' || about(edit).includes(s.exerciseId)) continue
+    const [was, is] = [sets(before, s.exerciseId), sets(after, s.exerciseId)]
+    if (is >= was || (s.due && (is ? sameTendon : tendonKept))) continue
+    // Sets that went on another day of the same exercise are not this day's loss.
+    const now = after.days.find((d) => d.dayKey === s.day.dayKey)?.slots.find((x) => x.exerciseId === s.exerciseId)
+    if (is > 0 && now && workSets(now.prescription) >= workSets(s.prescription)) continue
+    const ex = getExercise(s.exerciseId)
+    ;(is === 0 ? gone : fewer).push({ name: ex?.name ?? s.exerciseId, day: s.day.title, tendon: !!s.due, lift: s.lift ?? null, itself: ex?.category === 'competition', off: !now })
   }
+  return { gone, fewer }
+}
+
+/**
+ * Too much for one change: tendon work the week needs, sets of any lift, or more than two exercises.
+ * `fine` are losses the change is meant to cause.
+ */
+function tooMuch(before: PlannedWeek, after: PlannedWeek, edit: PlanEdit, fine: (l: Loss) => boolean = () => false): boolean {
+  const { gone, fewer } = losses(before, after, edit)
+  const lost = gone.filter((l) => !fine(l))
+  return lost.length > MOST_LOST || lost.some((l) => l.tendon) || [...lost, ...fewer].some((l) => l.lift !== null && !fine(l))
+}
+
+/** What a change costs: exercises that no longer fit or get fewer sets, or the minutes it adds. */
+export function costOf(before: PlannedWeek, after: PlannedWeek, edit: PlanEdit): string {
+  const names = (xs: Loss[]) => {
+    const days = [...new Set(xs.map((x) => x.day))]
+    return `${inWords([...new Set(xs.map((x) => x.name))])}${days.length === 1 ? ` on ${days[0]}` : ''}`
+  }
+  const { gone, fewer } = losses(before, after, edit)
+  const off = [...gone, ...fewer.filter((l) => l.off)]
+  if (off.length) return `It takes the place of ${names(off)}.`
+  if (fewer.length) return `It means fewer sets of ${names(fewer)}.`
   const minutes = after.days.flatMap((d, i) => {
     const more = Math.round((d.estimate.total - before.days[i]!.estimate.total) / 60)
     return more > 0 ? [{ more, day: d.title }] : []
@@ -95,17 +138,15 @@ export function trialCost(change: { liftKey: LiftComparison['lift']; kind: strin
   const week = plannedWeek({ ...c.input, interventions: [...c.input.interventions, change] }, c.usualMin)
   const work = (w: PlannedWeek) => w.days.flatMap((d) => d.slots.flatMap((s) => (s.lift === change.liftKey ? s.prescription.filter((p) => p.setType !== 'warmup') : [])))
   const reps = (w: PlannedWeek) => work(w).map((p) => p.targetReps).join()
-  const happens = change.exerciseId
+  const shows = change.exerciseId
     ? week.days.some((d) => d.slots.some((s) => s.exerciseId === change.exerciseId))
     : change.kind === 'rep-range-lower' || change.kind === 'redistribute-frequency'
       ? reps(week) !== reps(c.week)
       : work(week).length > work(c.week).length
-  if (!happens) return null
+  if (!shows) return null
   const edit: PlanEdit = { kind: 'add', exerciseId: change.exerciseId ?? '' }
-  // The lift's own second exercise may make way: that is what a variation is for.
-  const lost = lostTo(c.week, week, edit).filter((l) => l.lift !== change.liftKey)
-  if (lost.some((l) => l.tendon) || lost.length > MOST_LOST) return null
-  return costOf(c.week, week, edit)
+  // A variation takes over other work for the same lift: that is what it is for.
+  return tooMuch(c.week, week, edit, (l) => l.lift === change.liftKey) ? null : costOf(c.week, week, edit)
 }
 
 export interface CheckOffer extends LiftCheck {
@@ -125,9 +166,9 @@ export function checkOffer(input: PlannerInput, check: LiftCheck): CheckOffer | 
   const after = planSession({ ...input, template })
   const at = after.slots.findIndex((s) => s.exerciseId === check.exerciseId)
   const lost = before.slots.filter((s) => !after.slots.some((x) => x.exerciseId === s.exerciseId))
-  const tendon = (p: SessionPlan) => p.slots.some((s) => s.role === 'resilience')
-  // A test is worth an extra or two, once. It never costs a lift or the day's last tendon work.
-  if (at === -1 || !after.feasible || lost.length > MOST_LOST || lost.some((s) => s.role === 'main' || s.role === 'secondary') || (tendon(before) && !tendon(after))) return null
+  const shorter = (s: PlannedSlot) => workSets(after.slots.find((x) => x.exerciseId === s.exerciseId)?.prescription ?? []) < workSets(s.prescription)
+  // A test is worth an extra or two, once. It never costs a lift, a set of one, or tendon work the week needs.
+  if (at === -1 || !after.feasible || lost.length > MOST_LOST || lost.some((s) => s.role === 'secondary' || s.due) || before.slots.some((s) => s.role === 'main' && shorter(s))) return null
   return { ...check, edit, minutes: Math.round(after.estimate.items[at]!.total / 60), instead: lost.map((s) => getExercise(s.exerciseId)?.name ?? s.exerciseId) }
 }
 
@@ -142,8 +183,9 @@ export function canTrain(ex: CatalogExercise | undefined, input: Pick<PlannerInp
 /** Why there is no change to offer: the plan comes close, nothing suitable exists, or it would cost more than it gives. */
 export type NoFix = 'enough' | 'no-exercise' | 'no-room'
 
-const opensGap = (before: PlannedWeek, after: PlannedWeek, targets: RegionTargets, share: number) =>
-  BODY_REGIONS.some((r) => before.sets(r) >= targets[r] * share && after.sets(r) < targets[r] * share)
+const opensGap = (before: PlannedWeek, after: PlannedWeek, targets: RegionTargets, share: number, regions: readonly BodyRegionId[] = BODY_REGIONS) =>
+  regions.some((r) => before.sets(r) >= targets[r] * share && after.sets(r) < targets[r] * share)
+const MAJOR = BODY_REGIONS.filter((r) => REGION_INFO[r].tier === 'major')
 
 /** More work for a muscle the plan leaves short, or why there is nothing to suggest. */
 export function muscleFix(region: BodyRegionId, c: PlanContext): { fix: SuggestedEdit; because?: undefined } | { fix: null; because: NoFix } {
@@ -159,30 +201,49 @@ export function muscleFix(region: BodyRegionId, c: PlanContext): { fix: Suggeste
   const most = Math.min(3, c.input.template.days.length)
   const once = Math.min(most, Math.max(1, has + Math.ceil(short / 3) - (has ? 1 : 0)))
   const score = (w: PlannedWeek) => coverScore(w.muscles, { targets, raise: c.input.moreFor })
-  // The version that leaves the whole week best covered wins; the smaller one when it is close.
-  const tries = [{ times: Math.max(1, once - 1), sets: 3 }, { times: once, sets: 3 }, { times: Math.min(most, once + 1), sets: 3 }, { times: most, sets: 4 }]
-  let best: { edit: PlanEdit; week: PlannedWeek; sets: number; gain: number } | null = null
-  for (const t of tries) {
-    const edit: PlanEdit = { kind: 'add', exerciseId: ex.id, sets: t.sets, timesPerWeek: t.times }
-    const { week, days } = weekWith(c, edit)
-    // What it promises must happen: the exercise makes it into every day it was put on.
-    if (!days.every((k) => week.days.some((d) => d.dayKey === k && d.slots.some((s) => s.exerciseId === ex.id)))) continue
-    const lost = lostTo(c.week, week, edit)
-    // Tendon work never pays for it, and a change that reshuffles the week is no longer one change.
-    if (lost.some((l) => l.tendon) || lost.length > MOST_LOST) continue
-    if (week.sets(region) - planned < REAL_GAIN && week.sets(region) < target) continue
-    if (opensGap(c.week, week, targets, GAP)) continue
-    const gain = score(week) - score(c.week)
-    if (gain > (best?.gain ?? 0) + 0.05) best = { edit, week, sets: week.sets(region), gain }
+  interface Version { edit: PlanEdit; week: PlannedWeek; sets: number; gain: number }
+  // The version that leaves the whole week best covered wins; an earlier, smaller one when it is close.
+  const bestOf = (edits: readonly (PlanEdit & { sets: number })[]): Version | null => {
+    let best: Version | null = null
+    const seen = new Set<string>()
+    const full = new Map<string, number>()
+    for (const edit of edits) {
+      const where = edit.dayKey ?? `${edit.timesPerWeek}x`
+      // The same version again, or more sets where fewer didn't fit.
+      if (seen.has(`${where} ${edit.sets}`) || edit.sets >= (full.get(where) ?? Infinity)) continue
+      seen.add(`${where} ${edit.sets}`)
+      const { week, days } = weekWith(c, edit)
+      if (!happens(week, days, ex.id, edit.sets)) {
+        full.set(where, edit.sets)
+        continue
+      }
+      if (tooMuch(c.week, week, edit)) continue
+      if (week.sets(region) - planned < REAL_GAIN && week.sets(region) < target) continue
+      if (opensGap(c.week, week, targets, GAP)) continue
+      const gain = score(week) - score(c.week)
+      if (gain >= WORTH && gain > (best?.gain ?? 0) + 0.05) best = { edit, week, sets: week.sets(region), gain }
+    }
+    return best
   }
-  if (!best || best.gain < WORTH) return { fix: null, because: 'no-room' }
+  const add = { kind: 'add', exerciseId: ex.id } as const
+  const best =
+    bestOf([
+      { ...add, timesPerWeek: Math.max(1, once - 1), sets: 3 },
+      { ...add, timesPerWeek: once, sets: 2 },
+      { ...add, timesPerWeek: once, sets: 3 },
+      { ...add, timesPerWeek: Math.min(most, once + 1), sets: 3 },
+      { ...add, timesPerWeek: most, sets: 4 },
+    ]) ??
+    // The week doesn't have it yet and the days that suit it best are full: perhaps another one has room.
+    (has ? null : bestOf(c.week.days.flatMap((d) => [2, 3].map((sets) => ({ ...add, dayKey: d.dayKey, sets })))))
+  if (!best) return { fix: null, because: 'no-room' }
   const lately = r1(regionWeeklySets(c.measure.weeks, lastFullWeeks(c.measure.asOf), region))
   const range = VOLUME_RANGES[REGION_INFO[region].tier]
   const fix: SuggestedEdit = {
     ...best.edit,
     purpose: c.input.moreFor?.[region] ? 'goal' : 'muscle',
     origin: c.input.moreFor?.[region] ? 'goal' : 'balance',
-    title: describeEdit(best.edit, (id) => getExercise(id)?.name ?? id),
+    title: describeEdit(best.edit, (id) => getExercise(id)?.name ?? id, c.week.days.find((d) => d.dayKey === best.edit.dayKey)?.title),
     reason: `Your plan gives ${label.toLowerCase()} about ${setsAWeek(planned)}. ${c.input.moreFor?.[region] ? `Your goal asks for ${target}` : `A typical week has at least ${target}`}.`,
     cost: costOf(c.week, best.week, best.edit),
     suggestionKey: regionKey(region),
@@ -233,8 +294,8 @@ export function fixSide(g: SideGap, c: PlanContext): SuggestedEdit | null {
     .flatMap((edit) => {
       const { week, days } = weekWith(c, edit)
       const done = days.length > 0 && days.every((k) => week.days.some((d) => d.dayKey === k && d.slots.some((s) => s.exerciseId === ex.id && extraFor(s.prescription, g.weaker) === 1)))
-      const lost = lostTo(c.week, week, edit)
-      return done && !lost.some((l) => l.tendon) && lost.length < MOST_LOST ? [{ edit, week, lost: lost.length }] : []
+      const lost = losses(c.week, week, edit).gone.length
+      return done && lost < MOST_LOST && !tooMuch(c.week, week, edit) ? [{ edit, week, lost }] : []
     })
     .sort((a, b) => a.lost - b.lost)[0]
   if (!best) return null
@@ -281,7 +342,7 @@ export function sideStart(c: PlanContext): SuggestedEdit | null {
     if (!slot || !canTrain(c.input.pool.find((e) => e.id === to), c.input)) continue
     const edit: PlanEdit = { kind: 'swap', exerciseId: from, withExerciseId: to, dayKey: slot.day.key, templateId }
     const { week } = weekWith(c, edit)
-    if (!week.days.some((d) => d.dayKey === slot.day.key && d.slots.some((s) => s.exerciseId === to)) || lostTo(c.week, week, edit).length) continue
+    if (!week.days.some((d) => d.dayKey === slot.day.key && d.slots.some((s) => s.exerciseId === to)) || losses(c.week, week, edit).gone.length) continue
     return {
       ...edit,
       purpose: 'side',
@@ -299,9 +360,12 @@ export function sideStart(c: PlanContext): SuggestedEdit | null {
 }
 
 export const liftKey = (exerciseId: string) => `e1rm:${exerciseId}`
-/** How much worse covered the other muscles may be for a weak lift: more for the lift itself, which the goals are about. */
+/**
+ * How much worse covered the other muscles may be for a weak lift. The competition lifts are what the
+ * goals are about, so more of one may cost a small muscle its work, never a major one.
+ */
 const LIFT_COST = 0.1
-const OWN_LIFT_COST = 0.4
+const OWN_LIFT_COST = 1.5
 /** More days than this for the same lift leaves too little recovery. */
 const MOST_DAYS: Record<LiftComparison['lift'], number> = { bench: 3, squat: 3, deadlift: 2 }
 
@@ -322,16 +386,17 @@ export function liftFix(w: LiftComparison, c: PlanContext): { fix: SuggestedEdit
     if (had.length) {
       const now = c.week.days.flatMap((d) => d.slots.flatMap((s) => (s.exerciseId === exerciseId ? [{ dayKey: d.dayKey, sets: workSets(s.prescription) }] : [])))
       return [
-        ...(had.length < Math.min(3, days.length) ? [{ kind: 'add' as const, exerciseId, sets: 3, timesPerWeek: had.length + 1 }] : []),
+        ...(had.length < Math.min(3, days.length) ? [3, 2].map((sets) => ({ kind: 'add' as const, exerciseId, sets, timesPerWeek: had.length + 1 })) : []),
         ...now.filter((x) => x.sets < 5).sort((a, b) => a.sets - b.sets).map((x) => ({ kind: 'sets' as const, exerciseId, sets: x.sets + 1, dayKey: x.dayKey, templateId })),
       ]
     }
-    // Another version of the same lift already has a place: use it, and nothing else has to give.
-    const place = ex.category === 'variation' ? days.flatMap((d) => d.slots.flatMap((s) => (s.role === 'secondary' && s.lift === w.lift && !s.editId && getExercise(s.exerciseId)?.category === 'variation' ? [{ dayKey: d.key, exerciseId: s.exerciseId }] : [])))[0] : undefined
+    // Another version of the same lift already has a place: use it, and nothing else has to give. A
+    // competition lift that is behind needs more work, not other work.
+    const place = ex.category === 'variation' && w.kind !== 'total' ? days.flatMap((d) => d.slots.flatMap((s) => (s.role === 'secondary' && s.lift === w.lift && !s.editId && getExercise(s.exerciseId)?.category === 'variation' ? [{ dayKey: d.key, exerciseId: s.exerciseId }] : [])))[0] : undefined
     return [
       ...(place ? [{ kind: 'swap' as const, ...place, withExerciseId: exerciseId, templateId }] : []),
-      ...(ex.fatigue === 'low' && days.length > 1 ? [{ kind: 'add' as const, exerciseId, sets: 3, timesPerWeek: 2 }] : []),
-      { kind: 'add', exerciseId, sets: 3, timesPerWeek: 1 },
+      ...(ex.fatigue === 'low' && days.length > 1 ? [3, 2].map((sets) => ({ kind: 'add' as const, exerciseId, sets, timesPerWeek: 2 })) : []),
+      ...[3, 2].map((sets) => ({ kind: 'add' as const, exerciseId, sets, timesPerWeek: 1 })),
     ]
   }
 
@@ -343,10 +408,11 @@ export function liftFix(w: LiftComparison, c: PlanContext): { fix: SuggestedEdit
         // The competition lift itself only gets a day that doesn't train it yet.
         const added = edit.kind === 'add' ? on.filter((k) => !daysWith((id) => id === ex.id).includes(k)) : []
         if (ex.category === 'competition' && (added.some((k) => lifts.includes(k)) || lifts.length + added.length > MOST_DAYS[w.lift])) continue
-        if (!on.length || !on.every((k) => week.days.some((d) => d.dayKey === k && d.slots.some((s) => s.exerciseId === ex.id && (edit.kind !== 'sets' || workSets(s.prescription) >= edit.sets!))))) continue
-        const lost = lostTo(c.week, week, edit)
-        if (lost.some((l) => l.tendon) || lost.length > MOST_LOST || opensGap(c.week, week, targets, HALF)) continue
-        if (score(c.week) - score(week) > (ex.category === 'competition' ? OWN_LIFT_COST : LIFT_COST)) continue
+        if (!happens(week, on, ex.id, edit.sets ?? undefined)) continue
+        const own = ex.category === 'competition'
+        // More work for a lift may replace another version of it, never sets of the lift itself.
+        if (tooMuch(c.week, week, edit, (l) => l.lift === w.lift && !l.itself) || opensGap(c.week, week, targets, HALF, own ? MAJOR : BODY_REGIONS)) continue
+        if (score(c.week) - score(week) > (own ? OWN_LIFT_COST : LIFT_COST)) continue
         return { edit, week }
       }
     return null

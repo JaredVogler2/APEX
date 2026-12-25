@@ -5,16 +5,16 @@
  * repository transaction with an audit entry. A rejected or stale proposal changes nothing.
  */
 import { startPlan } from '../app/planActions'
-import { clipReason } from '../app/startPlan'
+import { slotDraft } from '../app/startPlan'
 import type { PlannerState } from '../app/usePlanner'
 import { getActiveProgram } from '../data/repositories/programs'
 import { acceptIntervention } from '../data/repositories/interventions'
 import { acceptPlanEdit, declinePlanEdit, suggestionSettled, type PlanEditDraft } from '../data/repositories/planEdits'
 import { getProfile, standardFor } from '../data/repositories/profile'
-import { getActiveSession, logSet, startSession } from '../data/repositories/sessions'
+import { fitSession, getActiveSession, logSet, startSession } from '../data/repositories/sessions'
 import { z } from 'zod'
 import type { RepoCtx } from '../data/repo'
-import type { PlannedSet } from '../data/records'
+import type { PlannedSet, SessionRecord } from '../data/records'
 import { PlannedSetSchema } from '../data/schema'
 import { getExercise, liftFamily } from '../domain/catalog/catalog'
 import { equipmentAvailable, TYPICAL_GYM } from '../domain/catalog/graph'
@@ -25,6 +25,7 @@ import type { Limiter } from '../domain/insights/limiters'
 import { checkExercise } from '../domain/resilience/safety'
 import type { SessionPlan } from '../domain/planner/generate'
 import { templateById } from '../domain/planner/templates'
+import { refitWords, type Refit } from '../domain/session/refit'
 import { formatMass, toKg, type MassUnit } from '../domain/units/mass'
 import type { InterventionKind } from '../domain/plateau/interventions'
 import { optionDetail } from '../domain/plateau/onPlan'
@@ -63,6 +64,10 @@ const ProposalSlotSchema = z.object({
   focusId: z.string().max(80).optional(),
   focusTrial: z.number().int().positive().optional(),
   planEditId: z.string().max(80).optional(),
+  test: z.boolean().optional(),
+  priority: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).optional(),
+  due: z.boolean().optional(),
+  chosen: z.boolean().optional(),
 })
 export type ProposalSlot = z.infer<typeof ProposalSlotSchema>
 
@@ -117,6 +122,7 @@ export const ProposalSchema = z.discriminatedUnion('kind', [
     dayKey: z.string().max(40),
     minutes: z.number().int().min(10).max(180),
     estimateSec: z.number().min(0).max(36000),
+    pace: z.number().min(0.5).max(2.5).optional(),
     programId: z.string().max(80).nullable(),
     slots: z.array(ProposalSlotSchema).min(1).max(20),
     leftOut: z.array(z.string().max(300)).max(10),
@@ -162,6 +168,15 @@ export const ProposalSchema = z.discriminatedUnion('kind', [
     }),
   }),
   PlanEditProposalSchema,
+  ProposalBaseSchema.extend({
+    kind: z.literal('fit-workout'),
+    sessionId: z.string().max(80),
+    minutesLeft: z.number().int().min(1).max(180),
+    /** What it leaves out, in words. Worked out again from the workout as it is when accepted. */
+    changes: z.array(z.string().max(400)).min(1).max(3),
+    /** Minutes of work that stay. */
+    workMinutes: z.number().int().min(0).max(300),
+  }),
 ])
 export type Proposal = z.infer<typeof ProposalSchema>
 
@@ -301,17 +316,12 @@ export function buildWorkout(
     dayKey: plan.dayKey,
     minutes: input.minutes,
     estimateSec: plan.estimate.total,
+    ...(plan.pace !== 1 ? { pace: plan.pace } : {}),
     programId: env.programs.find((p) => p.status === 'active')?.id ?? null,
-    slots: plan.slots.map((s) => ({
-      exerciseId: s.exerciseId,
-      exerciseName: name(s.exerciseId),
-      role: s.role,
-      summary: describePrescription(s.prescription as PlannedSet[], env.unit),
-      prescription: s.prescription as PlannedSet[],
-      rationale: clipReason(s.rationale),
-      ...(s.focusId ? { focusId: s.focusId, focusTrial: s.focusTrial } : {}),
-      ...(s.editId ? { planEditId: s.editId } : {}),
-    })),
+    slots: plan.slots.map((s) => {
+      const { equipmentId: _e, supersetGroup: _g, rationale = '', ...draft } = slotDraft(s)
+      return { ...draft, rationale, exerciseName: name(s.exerciseId), summary: describePrescription(draft.prescription, env.unit) }
+    }),
     leftOut: plan.trimmed
       .map(
         (t) =>
@@ -319,6 +329,25 @@ export function buildWorkout(
       )
       .slice(0, 8),
     warnings: plan.warnings.slice(0, 6),
+  }
+}
+
+/** The rest of the workout in progress, fitted to the time left (see domain/session/refit.ts). */
+export function buildFitWorkout(
+  env: CoachEnv,
+  active: SessionRecord,
+  refit: Refit,
+  input: { minutesLeft: number; reason: string },
+): Proposal {
+  const changes = refitWords(refit.changes)
+  if (!changes.length) throw new ProposalError('Nothing more can go from this workout.')
+  return {
+    ...base(env, input.reason),
+    kind: 'fit-workout',
+    sessionId: active.id,
+    minutesLeft: Math.round(input.minutesLeft),
+    changes: changes.map((c) => c.slice(0, 400)),
+    workMinutes: Math.round(refit.remainingSec / 60),
   }
 }
 
@@ -539,9 +568,12 @@ export const planEditDraft = (p: PlanEditProposal): PlanEditDraft => ({
 // Apply (data layer; only after the athlete accepts)
 // ---------------------------------------------------------------------------------------------
 
+/** "20 minutes left" is only true for so long. */
+const FIT_HOLDS_MIN = 15
+
 export interface ApplyResult {
   proposal: Proposal
-  /** Session to open after a workout proposal is accepted. */
+  /** The workout to open next. */
   sessionId?: string
 }
 
@@ -585,16 +617,8 @@ export async function applyProposal(ctx: RepoCtx, p: Proposal): Promise<ApplyRes
         programId: p.programId,
         dayKey: p.dayKey,
         planEstimateSec: p.estimateSec,
-        slots: p.slots.map((x) => ({
-          exerciseId: x.exerciseId,
-          equipmentId: null,
-          role: x.role,
-          prescription: x.prescription,
-          supersetGroup: null,
-          ...(x.rationale ? { rationale: x.rationale } : {}),
-          ...(x.focusId ? { focusId: x.focusId, focusTrial: x.focusTrial } : {}),
-          ...(x.planEditId ? { planEditId: x.planEditId } : {}),
-        })),
+        ...(p.pace ? { pace: p.pace } : {}),
+        slots: p.slots.map(({ exerciseName: _n, summary: _s, ...x }) => ({ ...x, equipmentId: null, supersetGroup: null })),
       })
       return { proposal: done({ status: 'accepted' }), sessionId: s.id }
     }
@@ -628,6 +652,15 @@ export async function applyProposal(ctx: RepoCtx, p: Proposal): Promise<ApplyRes
         restAfterSec: null,
       })
       return { proposal: done({ status: 'accepted' }) }
+    }
+    case 'fit-workout': {
+      const waited = (now - p.createdAt) / 60_000
+      if ((await getActiveSession(ctx.db))?.id !== p.sessionId || waited > FIT_HOLDS_MIN)
+        return {
+          proposal: done({ status: 'stale', error: 'Your workout has moved on since. Ask again, or set the time in the workout itself.' }),
+        }
+      await fitSession(ctx, p.sessionId, Math.max(0, p.minutesLeft - waited))
+      return { proposal: done({ status: 'accepted' }), sessionId: p.sessionId }
     }
     case 'intervention': {
       await acceptIntervention(ctx, { ...p.draft, kind: p.draft.kind as InterventionKind })

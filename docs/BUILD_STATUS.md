@@ -88,6 +88,29 @@ before the next. Status here is updated as stages land.
   phone and desktop (238 passed, 1 skipped by design, 3 tests with old expectations or a moved link),
   then the affected specs again on both; all offline tests 30 times each on both layouts (300 passed).
 
+### 6. Time, tendon work and your real pace ✅
+- **Weekly tendon work:** each lift in the plan gets one targeted tendon exercise a week, the same one on
+  the same day so it can progress. A workout that leaves it out hands it to the next one. It ranks above
+  extra exercises when time is short. The Resilience screen shows what is done, what is next, and lets the
+  athlete do it on its own, swap it or turn it off. Once a week is a product default, labelled as one.
+- **Time during a workout:** tap the clock, say how many minutes are left, see what would go, and apply it
+  with one tap. More time brings back exactly what was left out. When a workout runs late, APEX offers to
+  trim; keeping everything is as easy. The coach can propose the same change. Rests are never shortened.
+- **Real pace:** estimates follow how long the last workouts really took, with a switch to turn that off.
+- **Rest by effort:** the longest rest goes with hard triples, not with every set. Easier main-lift sets and
+  beginners rest up to 3 minutes. Sources are in SCIENCE.md.
+- When only one lift fits, the one that has waited longest goes first. See ADR 0022.
+- Fixed: changing the time mid-workout trimmed nothing until the next set; second lifts had no planned
+  warm-up sets; a first workout without known weights had no warm-ups; with very short workouts the squat
+  could go untrained for weeks; extra exercises traded places from week to week; suggestions could promise
+  sets that didn't fit, or give up although another day had room; the set counts in the workout's exercise
+  strip were too faint.
+- The example data now has realistic changeovers: its workouts average 44 minutes, not 56.
+- Tests run on 2026-12-25: 927 unit tests, lint, types, secret scan, build; the full Playwright suite on
+  phone and desktop (249 passed, 1 skipped by design, 3 failing on both layouts: one suggestion that gave
+  up too early, one unclear sentence, one expectation that ignored real pace), then the affected specs
+  again on both layouts, all passing.
+
 ## Public fitness site and product review (2026-12-06)
 
 The [JaredVogler.com launch route](https://jaredvogler.com/apex-fitness) opens the production APEX project. [The product review](PRODUCT_REVIEW.md) tracks findings, changes, graphics, and storage behavior across the main journeys.

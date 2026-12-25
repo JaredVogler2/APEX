@@ -71,12 +71,13 @@ export function PlanScreen() {
   const [busy, setBusy] = useState(false)
   const [, setAutoGoalWork] = useSetting(SETTINGS.autoGoalWork)
   const [, setAutoBalance] = useSetting(SETTINGS.autoBalance)
+  const [, setUsePace] = useSetting(SETTINGS.realPace)
   const bodyMass = useEnergyBodyMass()
   const { today, state, change } = useTodayPlan()
   const changes = usePlanChanges(state?.editEffects)
   const unit: MassUnit = profile?.unitSystem ?? 'lb'
   if (!state) return <div className="mx-auto max-w-3xl space-y-3 px-4 pt-10"><Skeleton className="h-32" /><Skeleton className="h-64" /></div>
-  const { plan, program, template, review } = state
+  const { plan, program, template, review, pace } = state
   const energy = estimatePlanEnergy(plan, bodyMass?.kg ?? null)
   const budgetMin = state.input.budgetMin
   const est = plan.estimate
@@ -226,6 +227,11 @@ export function PlanScreen() {
       <div className="mt-2 max-w-xs">
         <Stepper value={Math.round(budgetMin)} onChange={(v) => void change({ budgetMin: Math.round(v ?? 50) })} step={5} min={15} max={180} label="Minutes" unit="min" decimals={0} size="md" testId="budget-stepper" />
       </div>
+      {pace && pace.factor !== 1 ? (
+        <SavedCheckbox className="mt-3" checked={state.usePace} onSave={setUsePace} hint={`Your last ${pace.workouts} workouts took about ${Math.round(Math.abs(pace.factor - 1) * 100)}% ${pace.factor > 1 ? 'longer' : 'less time'} than APEX’s estimate.`}>
+          Plan with my real pace
+        </SavedCheckbox>
+      ) : null}
       <label className="mt-3 flex min-h-11 items-center gap-3 text-[15px]">
         <input type="checkbox" className="size-5" checked={today.readiness === 'low'} onChange={(e) => void change({ readiness: e.target.checked ? 'low' : null })} />
         Feeling run down today (lighter, more in reserve)
@@ -244,7 +250,7 @@ export function PlanScreen() {
               <div className={cx('h-full rounded-full', pct > 1 ? 'bg-warn' : 'bg-accent-bright')} style={{ width: `${Math.min(100, pct * 100)}%` }} />
             </div>
             <p className="num mt-1 text-[12px] text-text-3">
-              General warm-up {Math.round(est.generalWarmup / 60)} · setup {Math.round(est.setup / 60)} · work {Math.round(est.work / 60)} · rest {Math.round(est.rest / 60)} · buffer {Math.round(est.buffer / 60)} min — a planning estimate, not a timer you must beat.
+              General warm-up {Math.round(est.generalWarmup / 60)} · setup {Math.round(est.setup / 60)} · work {Math.round(est.work / 60)} · rest {Math.round(est.rest / 60)} · buffer {Math.round(est.buffer / 60)}{est.pace ? ` · your pace ${est.pace > 0 ? '+' : '−'}${Math.round(Math.abs(est.pace) / 60)}` : ''} min — a planning estimate, not a timer you must beat.
             </p>
             {energy && bodyMass ? (
               <div className="mt-2 border-t border-line pt-2 text-[13px] text-text-2">
@@ -288,7 +294,7 @@ export function PlanScreen() {
                         {s.optional ? <Badge>Optional</Badge> : null}
                         {s.focusId ? <Badge tone="accent">Training focus</Badge> : null}
                         {s.from === 'balance' ? <Badge tone="info">Evens out your week</Badge> : null}
-                        <Badge tone={s.role === 'main' ? 'accent' : s.role === 'resilience' ? 'info' : 'neutral'}>{ROLE[s.role]}</Badge>
+                        <Badge tone={s.role === 'main' ? 'accent' : s.role === 'resilience' ? 'info' : 'neutral'}>{s.due ? 'Weekly tendon work' : ROLE[s.role]}</Badge>
                       </div>
                     </div>
                   </div>
