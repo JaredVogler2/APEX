@@ -53,7 +53,7 @@ export function HoldingBack({ planner }: { planner: PlannerState | null }) {
         ) : (
           <AllClear answer={answer} />
         )}
-        {answer.state === 'improve' && answer.good.length ? <GoingWell answer={answer} /> : null}
+        {answer.state === 'improve' && answer.good.length + answer.unclear.length ? <YourLifts answer={answer} /> : null}
         {running.length ? <RunningChanges changes={running} /> : null}
         {rest.length ? (
           <div className="card divide-y divide-[var(--line)] p-0">
@@ -106,9 +106,9 @@ function AllClear({ answer }: { answer: LimiterAnswer }) {
   )
 }
 
-const GoingWell = ({ answer }: { answer: LimiterAnswer }) => (
+const YourLifts = ({ answer }: { answer: LimiterAnswer }) => (
   <Card as="div" className="space-y-2">
-    <h3 className="text-[14px] font-semibold text-text-2">Going well</h3>
+    <h3 className="text-[14px] font-semibold text-text-2">{answer.unclear.length ? 'Your lifts' : 'Going well'}</h3>
     <LiftNotes answer={{ ...answer, needs: [] }} />
   </Card>
 )

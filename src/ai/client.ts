@@ -25,6 +25,7 @@ import { loadAiConfig, monthUsage, recordUsage, type AiConfig, type UsageEntry }
 import type {
   AdapterResult,
   AiMessage,
+  AiUsage,
   ConnectionMode,
   Depth,
   Effort,
@@ -310,24 +311,27 @@ export async function runAi<T>(
       }
     } catch (e) {
       const err = asAiError(e)
-      // Output may already have been generated (and billed) when a stream fails or is stopped.
-      const outTokens = streamedChars ? estimateTokens('x'.repeat(streamedChars)) : 0
-      const est = streamedChars ? worstCaseUsd(price, inputTokens, outTokens) : 0
+      // A request that fails or is stopped can cost money too: what the provider counted, or at least what was read.
+      const seen = streamedChars ? estimateTokens('x'.repeat(streamedChars)) : 0
+      const { billed } = err
+      const usage: AiUsage = billed
+        ? { ...billed.usage, outputTokens: billed.complete ? billed.usage.outputTokens : Math.max(billed.usage.outputTokens, seen) }
+        : { inputTokens: seen && inputTokens, outputTokens: seen, cacheReadTokens: 0, cacheWriteTokens: 0 }
+      const cost = billed
+        ? costUsd(priceFor(billed.model, config.customPrice, config.mode) ?? price, usage)
+        : seen && worstCaseUsd(price, inputTokens, seen)
       await record({
         at: started,
         purpose: req.purpose,
         provider: config.provider,
-        model,
-        inputTokens: streamedChars ? inputTokens : 0,
-        outputTokens: outTokens,
-        cacheReadTokens: 0,
-        cacheWriteTokens: 0,
-        costUsd: est,
-        estimated: true,
+        model: billed?.model ?? model,
+        ...usage,
+        costUsd: cost,
+        estimated: !billed?.complete,
         status: err.kind === 'aborted' ? 'aborted' : 'error',
         errorKind: err.kind,
       })
-      session.usd += est
+      session.usd += cost
       throw err
     } finally {
       session.reservedUsd = Math.max(0, session.reservedUsd - perCall)

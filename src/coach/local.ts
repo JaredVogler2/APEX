@@ -369,6 +369,8 @@ export async function localAnswer(call: IntentCall, env: CoachEnv): Promise<Loca
       const [top, ...rest] = (ranked?.findings as Row[] | undefined) ?? []
       const state = ranked?.state as LimiterAnswer['state'] | undefined
       const good = (ranked?.goingWell as LimiterAnswer['good'] | undefined) ?? []
+      const unclear = (ranked?.notClearYet as LimiterAnswer['unclear'] | undefined) ?? []
+      const eachLift = [...good, ...unclear].map((g) => sentence(`${LIFT_NAMES[g.lift]}: ${lowerFirst(g.text)}`)).join(' ')
       if (top) {
         const evidence = [top.ref as string]
         const cause = top.likelyCause as Limiter['cause']
@@ -400,11 +402,13 @@ export async function localAnswer(call: IntentCall, env: CoachEnv): Promise<Loca
               ? 'Your lighter week comes first. After it, APEX judges your stalled lifts again.'
               : 'A change for your stalled lifts is already running. Give it time.'
             : state === 'on-track'
-              ? 'Nothing is holding you back right now. Keep going.'
+              ? unclear.length
+                ? 'Nothing stands out so far, but not every lift is clear yet.'
+                : 'Nothing is holding you back right now. Keep going.'
               : 'There isn’t enough logged yet to say what holds you back.',
         summary: top
-          ? `${top.whyThisComesHere as string}${state === 'improve' && good.length ? ' Your lifts are still going up, so this is about getting more out of your training.' : ''}`
-          : good.map((g) => sentence(`${LIFT_NAMES[g.lift]}: ${lowerFirst(g.text)}`)).join(' '),
+          ? `${top.whyThisComesHere as string}${state !== 'improve' ? '' : good.length && !unclear.length ? ' Your lifts are still going up, so this is about getting more out of your training.' : unclear.length ? ` ${eachLift}` : ''}`
+          : eachLift,
         points: points.slice(0, 8),
       })
     }

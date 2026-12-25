@@ -19,6 +19,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
+    "eval:coach": "vitest run --config vitest.eval.config.ts",
+    "eval:ai": "vitest run --config vitest.eval.config.ts --mode live",
     "e2e": "playwright test --trace off",
     "headers:generate": "node scripts/generate-headers.mjs",
     "headers:check": "node scripts/generate-headers.mjs --check",

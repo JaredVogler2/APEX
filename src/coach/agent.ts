@@ -98,11 +98,12 @@ export interface CoachRequest {
 export interface CoachResult extends FinalAnswer {
   source: 'ai' | 'local'
   model: string | null
-  /** Estimated cost of all calls; null if any call's cost was unknown. */
+  /** Estimated cost of all calls, also of replies that couldn't be used. Null without a call, or if one's cost is unknown. */
   costUsd: number | null
   calls: number
   toolCalls: number
 }
+type Unpriced = Omit<CoachResult, 'costUsd'>
 
 function contextFragments(
   def: IntentDef,
@@ -152,10 +153,21 @@ function contextFragments(
 /** What goes along with any new question before the AI has asked for anything. */
 export const openingFragments = (env: CoachEnv): ContextFragment[] => contextFragments(INTENTS.ask, {}, env, [], new EvidenceRegistry())
 
-export async function runCoach(
-  req: CoachRequest,
-  deps: AiDeps = defaultDeps(),
-): Promise<CoachResult> {
+export async function runCoach(req: CoachRequest, deps: AiDeps = defaultDeps()): Promise<CoachResult> {
+  // Every call ends in the usage log, whether its reply was any good or not.
+  const costs: (number | null)[] = []
+  const result = await answerWithAi(req, {
+    ...deps,
+    record: (e) => {
+      costs.push(e.costUsd)
+      return deps.record(e)
+    },
+  })
+  const known = costs.flatMap((c) => c ?? [])
+  return { ...result, costUsd: costs.length && known.length === costs.length ? known.reduce((a, b) => a + b, 0) : null }
+}
+
+async function answerWithAi(req: CoachRequest, deps: AiDeps): Promise<Unpriced> {
   const resolved = resolveIntent(req.call)
   if (!resolved) throw new AiError('bad-request', { detail: 'Unknown coach action.' })
   const { def, params } = resolved
@@ -200,7 +212,6 @@ export async function runCoach(
   let calls = 0
   let toolCount = 0
   let repairs = 0
-  let cost: number | null = 0
   let model = modelForTier(config, def.tier)
 
   for (let step = 0; step < LIMITS.modelCalls; step++) {
@@ -252,7 +263,6 @@ export async function runCoach(
       throw err
     }
     calls++
-    cost = cost === null || res.costUsd === null ? null : cost + res.costUsd
     model = res.model
 
     let wanted: { id: string; name: string; input: unknown }[] = []
@@ -273,7 +283,6 @@ export async function runCoach(
         source: 'ai',
         sharedCategories: [...sharedCategories],
         model,
-        costUsd: cost,
         calls,
         toolCalls: toolCount,
       }
@@ -365,7 +374,6 @@ export async function runCoach(
     source: 'ai',
     sharedCategories: [...sharedCategories],
     model,
-    costUsd: cost,
     calls,
     toolCalls: toolCount,
   }
@@ -376,7 +384,7 @@ async function runWeaknessCoach(
   deps: AiDeps,
   scope: Record<string, unknown>,
   question: string,
-): Promise<CoachResult> {
+): Promise<Unpriced> {
   const { env, onProgress } = req
   const name = 'get_weakness_investigation'
   const registry = new EvidenceRegistry()
@@ -392,7 +400,6 @@ async function runWeaknessCoach(
       ...finalizeAnswer(composeWeaknessReview(packet, env, null), registry, proposals),
       source: 'local',
       model: null,
-      costUsd: null,
       calls: 0,
       toolCalls: 1,
       sharedCategories: read.used,
@@ -421,7 +428,6 @@ async function runWeaknessCoach(
     ...finalizeAnswer(composeWeaknessReview(packet, env, res?.parsed ?? null), registry, proposals),
     source: res?.parsed ? 'ai' : 'local',
     model: res?.model ?? modelForTier(await deps.loadConfig(), 'analyst'),
-    costUsd: res?.costUsd ?? null,
     calls: 1,
     toolCalls: 1,
     sharedCategories: read.used,
@@ -439,6 +445,18 @@ export interface OpinionRun {
   results: AiRunResult<SecondOpinion>[]
   evidence: EvidenceRecord[]
   shared: DataCategory[]
+}
+
+const NOT_ASKED = {
+  learning: 'Your AI wasn’t asked, because too little is logged to judge your lifts.',
+  safety: 'Your AI wasn’t asked, because pain comes first and the safety rules decide.',
+}
+
+/** With pain, or with too little logged, there is nothing for an AI to weigh up: nothing is sent. */
+export function whyNotAsked(env: CoachEnv): keyof typeof NOT_ASKED | null {
+  const real = env.review?.({ recovery: true, profile: true, nutrition: true })
+  if (!real?.started || real.decision.kind === 'learning') return 'learning'
+  return real.decision.kind === 'safety' ? 'safety' : null
 }
 
 /** Asks for a second opinion on the facts, once more if the first reply can't be used. */
@@ -485,21 +503,18 @@ export async function askSecondOpinion(
   return run
 }
 
-async function runSecondOpinion(req: CoachRequest, deps: AiDeps, question: string): Promise<CoachResult> {
+async function runSecondOpinion(req: CoachRequest, deps: AiDeps, question: string): Promise<Unpriced> {
   const { env, onProgress } = req
-  const done = (r: FinalAnswer, source: CoachResult['source'], results: OpinionRun['results'], calls: number): CoachResult => {
+  const done = (r: FinalAnswer, source: CoachResult['source'], results: OpinionRun['results'], calls: number): Unpriced => {
     onProgress?.({ kind: 'done' })
-    const costs = results.map((x) => x.costUsd)
-    return { ...r, source, model: results.at(-1)?.model ?? null, costUsd: !costs.length || costs.includes(null) ? null : costs.reduce<number>((a, b) => a + b!, 0), calls, toolCalls: 1 }
+    return { ...r, source, model: results.at(-1)?.model ?? null, calls, toolCalls: 1 }
   }
   const ownAnswer = async (note: string): Promise<FinalAnswer> => {
     const own = await localAnswer(req.call, env)
     return { ...own, answer: { ...own.answer, summary: `${note} ${own.answer.summary}`.trim().slice(0, 900) } }
   }
-  // With pain, or with too little logged, there is nothing for an AI to weigh up: nothing is sent.
-  const real = env.review?.({ recovery: true, profile: true, nutrition: true })
-  if (!real?.started || real.decision.kind === 'learning') return done(await ownAnswer('Your AI wasn’t asked, because too little is logged to judge your lifts.'), 'local', [], 0)
-  if (real.decision.kind === 'safety') return done(await ownAnswer('Your AI wasn’t asked, because pain comes first and the safety rules decide.'), 'local', [], 0)
+  const without = whyNotAsked(env)
+  if (without) return done(await ownAnswer(NOT_ASKED[without]), 'local', [], 0)
   const { opinion, results, problems, evidence, shared } = await askSecondOpinion({ ...req, question }, deps)
   if (!opinion) {
     const own = done(await ownAnswer('Your AI’s reply couldn’t be used, so this is APEX’s own review.'), 'local', results, problems.length)

@@ -2,6 +2,7 @@
  * Typed AI errors with user-facing copy. Every message that can reach the UI passes through
  * `scrub()`, so credentials never appear in errors, toasts or (non-existent) logs.
  */
+import type { AiUsage } from './types'
 
 export type AiErrorKind =
   | 'disabled'
@@ -174,7 +175,17 @@ export function scrub(text: string, secrets: readonly (string | null | undefined
   return out.length > 300 ? `${out.slice(0, 297)}…` : out
 }
 
+/** What the provider had counted when a request failed. */
+export interface Billed {
+  usage: AiUsage
+  model: string
+  /** False when the stream broke off, so more may have been written than was counted. */
+  complete: boolean
+}
+
 export class AiError extends Error {
+  /** A reply that was cut off, declined or unreadable costs money too. */
+  billed: Billed | null = null
   readonly kind: AiErrorKind
   readonly title: string
   readonly hint: string

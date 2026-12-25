@@ -107,16 +107,24 @@ export function diagnose(input: DiagnosisInput): Hypothesis[] {
   const end = dayNumber(input.asOf)
   const recentPts = input.points.filter((p) => p.estimate !== null && end - dayNumber(p.localDate) <= 28 && dayNumber(p.localDate) <= end && !isLighterWeek(input.lighterWeeks, weekStart(p.localDate)))
   const recentIds = recentPts.map((p) => p.sessionId)
-  // The last four full weeks, lighter ones left out. A week without the lift counts as zero.
-  const ordinary = [1, 2, 3, 4].map((k) => addDays(weekStart(input.asOf), -7 * k)).filter((start) => !isLighterWeek(input.lighterWeeks, start))
-  const last4 = input.weeks.filter((w) => ordinary.includes(w.start))
-  const total = (pick: (w: LiftWeek) => number) => last4.reduce((t, w) => t + pick(w), 0)
-  const rated = total((w) => w.sets) - total((w) => w.unrated)
-  // Sets without logged effort are assumed to be like the others, as long as half of them have it.
-  const hardPerWeek = last4.length && rated >= total((w) => w.sets) / 2 ? (total((w) => w.hard) * total((w) => w.sets)) / Math.max(rated, 1) / ordinary.length : null
-  const perWeek = ordinary.length ? total((w) => w.days) / ordinary.length : null
-  const rirs = recentPts.flatMap((p) => (p.topRir !== null ? [p.topRir] : []))
-  const topRir = rirs.length ? rirs.reduce((x, y) => x + y, 0) / rirs.length : null
+  // What a normal week holds, from so many full weeks ago to so many. Lighter weeks are left out, and a
+  // week without the lift counts as zero.
+  const dose = (from: number, to: number) => {
+    const starts = Array.from({ length: to - from + 1 }, (_, k) => addDays(weekStart(input.asOf), -7 * (from + k))).filter((start) => !isLighterWeek(input.lighterWeeks, start) && input.weeks.some((w) => w.start <= start))
+    const mine = input.weeks.filter((w) => starts.includes(w.start))
+    const total = (pick: (w: LiftWeek) => number) => mine.reduce((t, w) => t + pick(w), 0)
+    const rated = total((w) => w.sets) - total((w) => w.unrated)
+    return {
+      weeks: starts.length,
+      // Sets without logged effort are assumed to be like the others, as long as half of them have it.
+      hard: mine.length && rated >= total((w) => w.sets) / 2 ? (total((w) => w.hard) * total((w) => w.sets)) / Math.max(rated, 1) / starts.length : null,
+      days: starts.length ? total((w) => w.days) / starts.length : null,
+    }
+  }
+  const { hard: hardPerWeek, days: perWeek } = dose(1, 4)
+  const mean = (xs: readonly number[]) => (xs.length ? xs.reduce((x, y) => x + y, 0) / xs.length : null)
+  const topRirOf = (pts: readonly SeriesInput[]) => mean(pts.flatMap((p) => (p.topRir !== null ? [p.topRir] : [])))
+  const topRir = topRirOf(recentPts)
   const ref = median(input.points.filter((p) => p.estimate !== null).map((p) => p.estimate!))
   // A lift that goes down is compared with itself at the time. Otherwise the drop alone makes its sets look light.
   const down = a.status === 'regression'
@@ -125,8 +133,10 @@ export function diagnose(input: DiagnosisInput): Hypothesis[] {
   const heavy = recentPts.filter(isHeavy(down ? (a.metrics.recentMedian ?? ref) : ref)).length
   const heavyShare = recentPts.length ? heavy / recentPts.length : null
   const earlier = input.points.filter((p) => p.estimate !== null && end - dayNumber(p.localDate) > 28 && end - dayNumber(p.localDate) <= 84)
-  // What was the same while the lift still went up explains a stall better than a drop.
+  // What was the same while the lift still went up doesn't explain why it goes down now.
   const alwaysLight = down && earlier.length >= 2 && earlier.filter(isHeavy(a.metrics.baselineMedian ?? ref)).length / earlier.length < 0.25
+  const before = down ? dose(5, 12) : null
+  const fellFrom = (now: number | null, then: number | null | undefined) => (before && before.weeks >= 2 && now !== null && then && now < 0.75 * then ? then : null)
   const level = a.metrics.recentMedian ?? a.metrics.baselineMedian ?? ref ?? null
   const noisePct = a.metrics.noiseKg !== null && level ? (a.metrics.noiseKg / level) * 100 : null
   const stickTotal = Object.values(input.sticking).reduce((x, y) => x + y, 0)
@@ -154,25 +164,32 @@ export function diagnose(input: DiagnosisInput): Hypothesis[] {
   // Stimulus
   const little = LITTLE[input.lift]
   const times = (n: number, one: string) => `${f1(n)} ${f1(n) === '1' ? one : `${one}s`}`
+  const setsBefore = fellFrom(hardPerWeek, before?.hard)
+  const daysBefore = fellFrom(perWeek, before?.days)
+  const rirBefore = down && topRir !== null && topRir >= 3.5 ? topRirOf(earlier) : null
   if (hardPerWeek === null) hs.stim.missing.push('Hard-set counts need RIR or RPE on working sets.')
-  else if (hardPerWeek < little.sets) hs.stim.for.push({ text: `About ${times(hardPerWeek, 'hard set')} a week on this lift.`, weight: 2 })
+  else if (setsBefore) hs.stim.for.push({ text: `About ${times(hardPerWeek, 'hard set')} a week on this lift, down from ${f1(setsBefore)}.`, weight: 3 })
+  else if (hardPerWeek < little.sets && !down) hs.stim.for.push({ text: `About ${times(hardPerWeek, 'hard set')} a week on this lift.`, weight: 2 })
   else if (hardPerWeek >= 10) hs.stim.against.push({ text: `${f1(hardPerWeek)} hard sets a week is a solid dose.`, weight: 2 })
-  if (perWeek !== null && perWeek < little.days) hs.stim.for.push({ text: `About ${times(perWeek, 'session')} a week with this lift.`, weight: 1, sessionIds: recentIds })
+  if (daysBefore) hs.stim.for.push({ text: `About ${times(perWeek!, 'session')} a week with this lift, down from ${f1(daysBefore)}.`, weight: 2, sessionIds: recentIds })
+  else if (perWeek !== null && perWeek < little.days && !down) hs.stim.for.push({ text: `About ${times(perWeek, 'session')} a week with this lift.`, weight: 1, sessionIds: recentIds })
   else if (perWeek !== null && perWeek >= 2) hs.stim.against.push({ text: `${f1(perWeek)} sessions a week.`, weight: 1 })
-  if (topRir !== null && topRir >= 3.5) hs.stim.for.push({ text: `Top sets average ${f1(topRir)} reps in reserve — fairly far from failure.`, weight: 2, sessionIds: recentIds })
+  if (topRir !== null && topRir >= 3.5 && !down) hs.stim.for.push({ text: `Top sets average ${f1(topRir)} reps in reserve — fairly far from failure.`, weight: 2, sessionIds: recentIds })
+  else if (rirBefore !== null && topRir! - rirBefore >= 1) hs.stim.for.push({ text: `Top sets average ${f1(topRir!)} reps in reserve, up from ${f1(rirBefore)}.`, weight: 2, sessionIds: recentIds })
   else if (topRir !== null && topRir <= 2) hs.stim.against.push({ text: `Top sets average ${f1(topRir)} RIR.`, weight: 1 })
   else if (topRir === null) hs.stim.missing.push('Reps in reserve on top sets.')
 
   // Fatigue
   const vr = a.metrics.volumeRatio
   if (vr !== null && vr > 1.4) hs.fat.for.push({ text: `Weekly sets are up ${Math.round((vr - 1) * 100)}% over the last two weeks.`, weight: 2 })
-  else if (vr !== null && vr >= 0.8 && vr <= 1.2) hs.fat.against.push({ text: 'Weekly volume has been steady.', weight: 1 })
+  else if (vr !== null && vr >= 0.8 && vr <= 1.2 && !down) hs.fat.against.push({ text: 'Weekly volume has been steady.', weight: 1 })
   if (topRir !== null && topRir <= 1) hs.fat.for.push({ text: `Top sets average ${f1(topRir)} RIR — close to failure most sessions.`, weight: 2, sessionIds: recentIds })
   else if (topRir !== null && topRir >= 2) hs.fat.against.push({ text: `Top sets keep ${f1(topRir)} reps in reserve on average.`, weight: 1 })
   if (hardPerWeek !== null && hardPerWeek > 20) hs.fat.for.push({ text: `${f1(hardPerWeek)} hard sets a week on one lift is a lot.`, weight: 1 })
   if (rising.length) hs.fat.against.push({ text: `Your ${list(rising)} still ${rising.length > 1 ? 'go' : 'goes'} up.`, weight: 1 })
   else if (stuck.length) hs.fat.for.push({ text: `Your ${list(stuck)} stopped improving too.`, weight: 1, others: true })
-  if (a.status === 'regression') hs.fat.for.push({ text: 'Numbers are trending down rather than flat.', weight: 1, sessionIds: recentIds })
+  if (setsBefore || daysBefore) hs.fat.against.push({ text: 'You have done less for this lift lately, not more.', weight: 2 })
+  else if (down) hs.fat.for.push({ text: 'Numbers are trending down rather than flat.', weight: 2, sessionIds: recentIds })
 
   // Execution / measurement
   if (a.metrics.rirCoverage < 0.5) hs.exec.for.push({ text: `RIR logged on ${Math.round(a.metrics.rirCoverage * 100)}% of sessions.`, weight: 1 })
@@ -183,7 +200,7 @@ export function diagnose(input: DiagnosisInput): Hypothesis[] {
 
   // Specificity
   if (heavyShare !== null && recentPts.length >= 2) {
-    if (heavyShare < 0.25) hs.spec.for.push({ text: `${heavy} of ${recentPts.length} recent sessions had a top set at 80%+ of your usual max${alwaysLight ? ', as before the drop' : ''}.`, weight: alwaysLight ? 1 : 2, sessionIds: recentIds })
+    if (heavyShare < 0.25 && !alwaysLight) hs.spec.for.push({ text: `${heavy} of ${recentPts.length} recent sessions had a top set at 80%+ of your usual max.`, weight: 2, sessionIds: recentIds })
     else if (heavyShare >= 0.5) hs.spec.against.push({ text: `${heavy} of ${recentPts.length} recent sessions included heavy top sets.`, weight: 2 })
   } else hs.spec.missing.push('Recent sessions with this lift.')
 
@@ -224,9 +241,9 @@ export function diagnose(input: DiagnosisInput): Hypothesis[] {
   if (!input.regions) hs.tissue.missing.push('Two or more weeks of logged sets for muscle balance.')
 
   // Enough hard work that has stopped paying off
-  const { weeksSinceBest } = a.metrics
-  if (a.status === 'plateau' && hardPerWeek !== null && hardPerWeek >= little.sets && (topRir === null || topRir < 3.5) && weeksSinceBest !== null) {
-    hs.same.for.push({ text: `Enough hard sets every week, but no new best in ${weeksSinceBest} weeks.`, weight: 2, sessionIds: recentIds })
+  const { flatWeeks } = a.metrics
+  if (a.status === 'plateau' && hardPerWeek !== null && hardPerWeek >= little.sets && (topRir === null || topRir < 3.5) && flatWeeks !== null) {
+    hs.same.for.push({ text: `Enough hard sets every week, but no clear gain for about ${flatWeeks} weeks.`, weight: 2, sessionIds: recentIds })
     if (rising.length) hs.same.for.push({ text: `The same plan still works for your ${list(rising)}.`, weight: 1 })
   }
   const sinceChange = input.changedOn ? end - dayNumber(input.changedOn) : null

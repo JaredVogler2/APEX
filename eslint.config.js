@@ -90,6 +90,7 @@ export default tseslint.config(
       'scripts/**/*.mjs',
       'gateway/**/*.{ts,mjs}',
       'tests/**/*.ts',
+      'eval/**/*.ts',
       'vite-plugins/**/*.ts',
       'deploy/**/*.mjs',
     ],

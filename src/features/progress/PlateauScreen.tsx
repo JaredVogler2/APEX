@@ -10,7 +10,7 @@ import { useActiveTrainingFocus } from '../../app/useTrainingFocus'
 import { RepoError } from '../../data/errors'
 import { isKept, isTrial, type InterventionDraft } from '../../data/repositories/interventions'
 import type { Intervention } from '../../data/records'
-import { STATUS_LABEL, type PlateauStatus } from '../../domain/plateau/engine'
+import { oddsText, STATUS_LABEL, type PlateauStatus } from '../../domain/plateau/engine'
 import type { Hypothesis } from '../../domain/plateau/diagnose'
 import type { InterventionOption } from '../../domain/plateau/interventions'
 import { optionDetail } from '../../domain/plateau/onPlan'
@@ -147,7 +147,7 @@ function LiftReport({ report: r, changes, trying, asOf }: { report: PlateauRepor
       </div>
       <p className="text-[15px] font-semibold" data-testid={`plateau-headline-${r.lift}`}>{a.headline}</p>
       <p className="text-[12px] text-text-3">
-        Confidence {a.confidence} · {a.metrics.exposures} comparable session{a.metrics.exposures === 1 ? '' : 's'}{a.metrics.spanDays ? ` over ${Math.round(a.metrics.spanDays / 7)} weeks` : ''}
+        {oddsText(a) ? `${oddsText(a)}. ` : ''}Based on {a.metrics.exposures} comparable workout{a.metrics.exposures === 1 ? '' : 's'}{a.metrics.spanDays ? ` over ${Math.round(a.metrics.spanDays / 7)} weeks` : ''}.
       </p>
       {r.safety !== 'ok' || a.symptomContext ? (
         <Banner tone="warn" title="Symptoms or restrictions apply to this lift">
@@ -226,7 +226,7 @@ function LiftReport({ report: r, changes, trying, asOf }: { report: PlateauRepor
       ) : a.status === 'progressing' ? (
         <p className="text-[14px] text-text-2">Keep going — no change needed.</p>
       ) : a.status === 'stable' ? (
-        <p className="text-[14px] text-text-2">Holding steady. Worth watching; not yet a plateau.</p>
+        <p className="text-[14px] text-text-2">No change needed yet. A few more workouts will show which it is.</p>
       ) : null}
     </Card>
   )

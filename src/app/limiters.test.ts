@@ -7,6 +7,7 @@ import { setSetting } from '../data/repositories/settings'
 import { SETTINGS } from '../data/settings'
 import type { Limiter, LimiterAnswer } from '../domain/insights/limiters'
 import { TEMPLATES } from '../domain/planner/templates'
+import type { PlateauAnalysis } from '../domain/plateau/engine'
 import { CASES, knownAthlete, type AthleteCase } from '../test/knownAthlete'
 import type { SimOptions } from '../test/simState'
 import { limiterAnswer, limiterHideKey } from './useLimiters'
@@ -21,6 +22,9 @@ const action = <T extends NonNullable<Limiter['action']>['type']>(x: Limiter | u
   expect(x?.action?.type).toBe(type)
   return x!.action as Extract<Limiter['action'], { type: T }>
 }
+/** The answer if the plateau check had come out differently, for every lift or one of them. */
+const again = ({ profile, dashboard: dash, resilience, plateau, planner, now }: Awaited<ReturnType<typeof knownAthlete>>['env'], change: (a: PlateauAnalysis) => PlateauAnalysis, only?: string) =>
+  limiterAnswer({ profile: profile!, dash, resilience, plateau: { ...plateau!, reports: plateau!.reports.map((r) => (only && r.lift !== only ? r : { ...r, analysis: change(r.analysis) })) }, planner: planner!, weightGoal: null, hidden: {}, now })
 const pain = (region: string, score: number, quality: string, on: string): SimOptions['setup'] => async (ctx, at) => {
   at(on)
   await addSymptom(ctx, { phase: 'after', region, side: 'right', pain: score, quality, morningStiffnessMin: null, redFlags: NO_RED_FLAGS } as never)
@@ -84,6 +88,28 @@ describe('what is holding this athlete back?', () => {
     expect(top!.cause!.facts).toContain('The same plan still works for your squat and deadlift.')
     expect(action(top, 'trial')).toMatchObject({ lift: 'bench', kind: 'variation', exerciseId: 'close-grip-bench' })
     expect(answer.good.map((g) => g.lift)).toEqual(['squat', 'deadlift'])
+  })
+
+  it('a lift that stopped lately isn’t clear yet, and the answer says so', async () => {
+    const flatSince = (week: number) => knownAthlete({ templateId: 'apex-3', weeks: 13, athlete: { weeklyGain: 0.008, turns: { 'bench-press': { week, gain: 0 } } } })
+    const early = (await flatSince(8)).answer
+    expect(early).toMatchObject({ state: 'on-track', items: [], good: [{ lift: 'squat' }, { lift: 'deadlift' }], unclear: [{ lift: 'bench', text: expect.stringMatching(/^Not clear yet \(about [5-7] in 10 that it goes up\)$/) }] })
+    const { answer, env } = await flatSince(5)
+    expect(answer.items[0]).toMatchObject({ key: 'stall:bench', title: 'Your bench press has stopped improving', confidence: 'likely', why: expect.stringMatching(/^No clear gain for about [789] weeks, over \d+ workouts\.$/) })
+    expect(answer.items[0]!.judged).toEqual({ asked: 'Your bench press may have stopped improving', odds: 'About 6 in 10 that it didn’t gain over the last four weeks' })
+    expect(answer.unclear).toEqual([])
+    // A close call is said to be one, and comes after what is surer.
+    const close = again(env, (a) => ({ ...a, confidence: 'low' }), 'bench')
+    expect(close).toMatchObject({ state: 'improve', items: [{ key: 'stall:bench', title: 'Your bench press may have stopped improving', confidence: 'possible' }] })
+  })
+
+  it('doubts about every lift add up to one answer about all of them', async () => {
+    const { env } = await knownAthlete(CASES.allStalled)
+    const odds = (gaining: number) => again(env, (a) => ({ ...a, status: gaining < 0.5 ? 'plateau' : 'stable', confidence: 'low', metrics: { ...a.metrics, odds: { gaining, still: 1 - gaining, falling: 0, beforehand: 0.63 } } }))
+    expect(odds(0.45).items[0]).toMatchObject({ key: 'all-lifts', title: 'Your bench press, squat and deadlift may have stalled together', confidence: 'possible' })
+    expect(odds(0.45).items[0]!.judged!.odds).toBe('About 6 in 10 that none of them gained over the last four weeks')
+    expect(odds(0.3).items[0]).toMatchObject({ key: 'all-lifts', title: 'Your bench press, squat and deadlift stalled together', confidence: 'clear' })
+    expect(odds(0.6)).toMatchObject({ items: [], unclear: [{ lift: 'bench' }, { lift: 'squat' }, { lift: 'deadlift' }] })
   })
 
   it('a lift that goes down: less of it for a week, not one more exercise', async () => {

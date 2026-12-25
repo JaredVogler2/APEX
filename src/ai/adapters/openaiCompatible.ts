@@ -224,12 +224,18 @@ export function createOpenAiCompatibleAdapter(o: OpenAiCompatibleOptions): Provi
         if (e instanceof AiError) throw e
         throw mapAbort(e, req.signal)
       }
-      if (!done && !finish) throw new AiError('truncated', { detail: 'The stream ended early.' })
-      if (finish === 'content_filter') throw new AiError('refusal')
-      if (req.schema && finish === 'length') throw new AiError('truncated')
+      let parsed: T | null = null
+      try {
+        if (!done && !finish) throw new AiError('truncated', { detail: 'The stream ended early.' })
+        if (finish === 'content_filter') throw new AiError('refusal')
+        if (req.schema && finish === 'length') throw new AiError('truncated')
+        if (req.schema) parsed = parseStructured(text, req.schema)
+      } catch (e) {
+        throw Object.assign(e as AiError, { billed: usage && { usage, model, complete: true } })
+      }
       return {
         text,
-        parsed: req.schema ? parseStructured(text, req.schema) : null,
+        parsed,
         usage,
         model,
         stopReason: finish,

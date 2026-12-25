@@ -68,14 +68,18 @@ describe('the facts', () => {
   it('give nothing away about APEX’s own answer', async () => {
     const env = withConsent(stalled.env, EVERYTHING)
     const { data } = await caseFile(env)
-    for (const key of ['rank', 'confidence', 'whyThisComesHere', 'likelyCause', 'suggestedChange', 'recommended', 'decision']) expect(keys(data)).not.toContain(key)
-    const findings = (data.training as { findings: { ref: string; explanations: { what: string }[]; changes: { what: string }[] }[] }).findings
+    for (const key of ['rank', 'confidence', 'whyThisComesHere', 'likelyCause', 'suggestedChange', 'recommended', 'decision', 'howLikely']) expect(keys(data)).not.toContain(key)
+    const findings = (data.training as { findings: { ref: string; finding: string; explanations: { what: string }[]; changes: { what: string }[] }[] }).findings
     const inOrder = (xs: string[]) => expect(xs).toEqual([...xs].sort((a, b) => a.localeCompare(b)))
     inOrder(findings.map((f) => f.ref))
     for (const f of findings) {
       inOrder(f.explanations.map((x) => x.what))
       inOrder(f.changes.map((x) => x.what))
     }
+    // APEX is quite sure of this one, and has odds for it. The facts put it as an open question.
+    expect(stalled.answer.items[0]).toMatchObject({ title: 'Your bench press has stopped improving', confidence: 'clear' })
+    expect(findings[0]!.finding).toBe('Your bench press may have stopped improving')
+    expect(JSON.stringify(data)).not.toMatch(/in 10 that|how likely/i)
     // The stall comes with what else it could be and with every safe change, not only APEX's pick.
     expect(findings[0]!.explanations.length).toBeGreaterThan(3)
     expect(findings[0]!.changes.length).toBeGreaterThan(1)
@@ -260,6 +264,9 @@ describe('asking for it', () => {
     const { ai, result } = await ask(stalled, () => 'not even JSON')
     expect(ai.mock.calls).toHaveLength(2)
     expect(result).toMatchObject({ source: 'local', calls: 2, model: expect.stringMatching(/./) })
+    // Both replies were billed all the same.
+    expect(result.costUsd).toBeCloseTo(ai.records.reduce((t, r) => t + r.costUsd!, 0), 9)
+    expect(result.costUsd).toBeGreaterThan(0)
     expect(result.answer.headline).toBe('Your bench press has stopped improving.')
     expect(result.answer.summary).toMatch(/^Your AI’s reply couldn’t be used, so this is APEX’s own review\./)
     expect(result.proposals).toHaveLength(1)

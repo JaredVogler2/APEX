@@ -4,23 +4,23 @@
  *
  *  - Uses comparable sessions only (same exercise, standard, equipment key). After an execution
  *    change (standard, equipment, machine) the series restarts from the change.
+ *  - Whether a lift gained over the last four weeks is a matter of odds (odds.ts). It is called stalled,
+ *    or going down, when that is more likely than not, and progressing when the log shows a rise and
+ *    the odds are for it. What lies between is said to be unclear. The odds also say how sure a call is.
+ *  - Stronger lifters gain more slowly, so the same flat weeks say less about them (FOR_LEVEL).
  *  - Robust Theil–Sen slope with a rank-based interval; noise = 1.4826 × MAD of residuals.
- *  - Recent block (last `recentDays`) vs baseline block (before it) medians.
  *  - A single low session (residual below −outlierZ × noise) is reported, never decisive.
  *  - Same load with more reps counts as progress even when the top load is held.
- *  - A rise that ended a month ago or more is no longer progress, however steep it was.
  *  - Planned lighter weeks are not judged; a clearly lighter period reads as one.
  *  - The lighter fourth week of a plan never counts against a lift; a new best in one still counts.
  *  - Time away isn't a stall, and the first three weeks back aren't a loss of strength.
- *  - How long without a new best counts as a stall depends on training level (PATIENCE).
- *  - A stall also needs the sessions since the last best to look more like no gain than like the usual
- *    gain for that level. Slow progress hides in the noise, so weeks without a new best prove little.
  *
- * Statuses: progressing, stable, plateau (potential), regression, deload, insufficient.
+ * Statuses: progressing, stable (unclear), plateau (potential), regression, deload, insufficient.
  */
-import { leastSquaresSlope, median, mad, theilSen } from '../stats/robust'
+import { median, mad, theilSen } from '../stats/robust'
 import { LEVEL_OF, typicalPctPerWeek } from '../strength/typicalGains'
 import { dayNumber, formatLocalDate, fromDayNumber, weekStart, type LocalDate } from '../time/time'
+import { liftOdds, type LiftOdds } from './odds'
 
 export type PlateauStatus = 'progressing' | 'stable' | 'plateau' | 'regression' | 'deload' | 'insufficient'
 
@@ -29,12 +29,8 @@ export interface PlateauConfig {
   recentDays: number
   minExposures: number
   minSpanDays: number
-  plateauMinWeeks: number
-  /** Practical progress threshold, % of the series level per week. */
-  practicalPctPerWeek: number
   /** What lifters of this level usually gain, % per week. */
   usualPctPerWeek: number
-  regressionPct: number
   deloadVolumeRatio: number
   outlierZ: number
 }
@@ -44,10 +40,7 @@ export const PLATEAU_DEFAULTS: PlateauConfig = {
   recentDays: 28,
   minExposures: 4,
   minSpanDays: 21,
-  plateauMinWeeks: 4,
-  practicalPctPerWeek: 0.25,
   usualPctPerWeek: typicalPctPerWeek(LEVEL_OF.novice),
-  regressionPct: 3,
   deloadVolumeRatio: 0.6,
   outlierZ: 2.5,
 }
@@ -58,11 +51,17 @@ export type TrainingLevel = 'novice' | 'intermediate' | 'advanced'
  * Stronger lifters improve more slowly, so a flat stretch means less. Between meets, novices usually
  * gain about 0.4% a week, intermediates 0.25% and advanced lifters 0.13% (typicalGains.ts).
  */
-export const PATIENCE: Record<TrainingLevel, Partial<PlateauConfig>> = {
+export const FOR_LEVEL: Record<TrainingLevel, Partial<PlateauConfig>> = {
   novice: {},
-  intermediate: { plateauMinWeeks: 6, practicalPctPerWeek: 0.15, usualPctPerWeek: typicalPctPerWeek(LEVEL_OF.intermediate) },
-  advanced: { plateauMinWeeks: 8, practicalPctPerWeek: 0.08, usualPctPerWeek: typicalPctPerWeek(LEVEL_OF.advanced) },
+  intermediate: { usualPctPerWeek: typicalPctPerWeek(LEVEL_OF.intermediate) },
+  advanced: { usualPctPerWeek: typicalPctPerWeek(LEVEL_OF.advanced) },
 }
+/** Odds from which a lift counts as stalled, from which that is likely instead of possible, and clear. */
+const STALLED = { possible: 0.5, likely: 0.6, clear: 0.8 } as const
+/** Odds from which a visible rise counts as progress, and from which that is clear. */
+const GAINING = { likely: 0.7, clear: 0.85 } as const
+/** A workout without logged effort says less: its estimate follows the plan. */
+const UNRATED = 0.5
 
 export interface SeriesInput {
   sessionId: string
@@ -71,6 +70,8 @@ export interface SeriesInput {
   estimateSetId: string | null
   topLoad: number | null
   topSetId: string | null
+  /** Its main work missed planned reps, so there was nothing left. */
+  missed?: boolean
   /** Average reps left over the work sets, and on the heaviest set. */
   avgRir: number | null
   topRir: number | null
@@ -104,8 +105,6 @@ export function daysWithin(ranges: readonly DateRange[], from: number, to: numbe
 const USUAL_GAP_DAYS = 10
 const BREAK_DAYS = 14
 const COMING_BACK_DAYS = 21
-/** After this long without a new best, a rise has to show in the sessions since then. */
-const stillRisingWeeks = (c: PlateauConfig) => Math.max(4, (c.plateauMinWeeks * 2) / 3)
 
 /** Days away from a lift: what a gap between sessions has beyond the usual, up to `end`. */
 function timeAway(days: readonly number[], end: number): DateRange[] {
@@ -153,6 +152,11 @@ export interface PlateauAnalysis {
     bestDate: LocalDate | null
     weeksSinceBest: number | null
     exposuresSinceBest: number
+    /** Odds of what the lift did over the last four weeks. */
+    odds: Omit<LiftOdds, 'flatWeeks'> | null
+    /** If it didn't gain: for about how many weeks, and in how many workouts. */
+    flatWeeks: number | null
+    flatWorkouts: number
     rirCoverage: number
     maxGapDays: number | null
     volumeRatio: number | null
@@ -183,6 +187,9 @@ function emptyMetrics(): PlateauAnalysis['metrics'] {
     bestDate: null,
     weeksSinceBest: null,
     exposuresSinceBest: 0,
+    odds: null,
+    flatWeeks: null,
+    flatWorkouts: 0,
     rirCoverage: 0,
     maxGapDays: null,
     volumeRatio: null,
@@ -362,40 +369,38 @@ export function analyzeSeries(points: readonly SeriesInput[], asOf: LocalDate, c
   }
   metrics.sameLoadGains = sameLoadGains
 
-  // The best itself is left out: it was picked for being high, so a line from it always points down.
-  const since = xy.filter((p) => p.x > bestDay && p.x <= dayNumber(use[use.length - 1]!.localDate))
-  const sinceBest = theilSen(since)
-  const ended = metrics.weeksSinceBest >= stillRisingWeeks(c) && (!sinceBest || ((sinceBest.slope * 7) / level) * 100 < c.practicalPctPerWeek)
-  const rising = !ended && (metrics.slopePctPerWeek ?? 0) >= c.practicalPctPerWeek
-  const clearRise = (ts.low !== null && ts.low > 0) || (recentMedian !== null && baselineMedian !== null && recentMedian - baselineMedian > noiseW)
-  const recentLow = baselineMedian !== null ? recentW.filter((v) => v < baselineMedian - noiseW).length : 0
+  // Time away from the lift isn't training that failed, so it doesn't count as weeks.
+  const away = timeAway(trained, end)
+  const workouts = use.map((p) => {
+    const day = dayNumber(p.localDate)
+    return { week: -(end - day - daysWithin(away, day + 1, end)) / 7, kg: p.estimate!, weight: p.avgRir === null && !p.missed ? UNRATED : 1 }
+  })
+  const odds = liftOdds(workouts, c.usualPctPerWeek)
+  const stalled = odds.still + odds.falling
+  metrics.odds = { gaining: odds.gaining, still: odds.still, falling: odds.falling, beforehand: odds.beforehand }
+  metrics.flatWeeks = Math.round(odds.flatWeeks)
+  metrics.flatWorkouts = workouts.filter((w) => w.week >= -odds.flatWeeks).length
   const lighter = metrics.volumeRatio !== null && metrics.volumeRatio < c.deloadVolumeRatio
-  // Of two straight lines, no gain fits better than the usual gain when the slope is under half of it.
-  const slopeSince = since.length >= c.minExposures ? leastSquaresSlope(since) : null
-  const looksFlat = slopeSince === null || ((slopeSince * 7) / level) * 100 < c.usualPctPerWeek / 2
+  // Of two straight lines, the usual gain fits better than none from half of it on.
+  const rising = (metrics.slopePctPerWeek ?? 0) >= c.usualPctPerWeek / 2
 
   let status: PlateauStatus
   let headline: string
   if (lighter && recent.length >= 1 && (metrics.changePct ?? 0) <= 0) {
     status = 'deload'
     headline = `Training volume is down ${Math.round((1 - metrics.volumeRatio!) * 100)}% — a lighter period. Judged again once training resumes.`
-  } else if ((rising && clearRise) || (!ended && sameLoadGains > 0 && (metrics.changePct ?? 0) >= 0)) {
-    status = 'progressing'
-    headline = sameLoadGains > 0 && !rising ? 'Progressing: more reps at the same loads.' : `Progressing about ${signed(ts.slope * 7)}/week (${metrics.slopePctPerWeek}%/week).`
-  } else if (metrics.changePct !== null && metrics.changePct <= -c.regressionPct && recentLow >= 2 && ts.slope < 0) {
+  } else if (stalled >= STALLED.possible && odds.falling > odds.still) {
     status = 'regression'
-    headline = `Down ${Math.abs(metrics.changePct)}% versus the previous ${Math.round((c.analysisDays - c.recentDays) / 7)} weeks.`
-  } else if (metrics.weeksSinceBest >= c.plateauMinWeeks && metrics.exposuresSinceBest >= 3 && looksFlat) {
+    headline = (metrics.changePct ?? 0) <= -1 ? `Down ${Math.abs(metrics.changePct!)}% versus the previous ${Math.round((c.analysisDays - c.recentDays) / 7)} weeks.` : 'Going down over the last weeks.'
+  } else if (stalled >= STALLED.possible) {
     status = 'plateau'
-    headline = `Potential plateau: no new best beyond normal variation for ${metrics.weeksSinceBest} weeks (${metrics.exposuresSinceBest} sessions).`
+    headline = `Potential plateau: no clear gain for about ${metrics.flatWeeks} weeks.`
+  } else if (odds.gaining >= GAINING.likely && (rising || sameLoadGains > 0)) {
+    status = 'progressing'
+    headline = rising ? `Progressing about ${signed(ts.slope * 7)}/week (${metrics.slopePctPerWeek}%/week).` : 'Progressing: more reps at the same loads.'
   } else {
     status = 'stable'
-    headline =
-      metrics.weeksSinceBest < c.plateauMinWeeks
-        ? 'Holding steady; a recent best is still within a few weeks.'
-        : looksFlat
-          ? 'Holding steady.'
-          : `Holding steady: no clear new best for ${metrics.weeksSinceBest} weeks, but the sessions since then still fit slow progress.`
+    headline = odds.gaining >= 0.6 ? 'Probably still gaining, but your log doesn’t show it clearly yet.' : 'Not clear yet: your workouts fit slow progress about as well as none.'
   }
   if (comingBack && (status === 'regression' || status === 'plateau')) {
     status = 'deload'
@@ -411,13 +416,28 @@ export function analyzeSeries(points: readonly SeriesInput[], asOf: LocalDate, c
   if (metrics.rirCoverage < 0.5) missing.push('Reps in reserve on most top sets (helps separate fatigue from strength).')
   if (maxGap !== null && maxGap > 14) reasons.push(`A ${maxGap}-day gap between sessions in this window.`)
 
-  const confidence: PlateauAnalysis['confidence'] = pts.length >= 8 && metrics.rirCoverage >= 0.6 && (maxGap ?? 0) <= 14 ? 'high' : pts.length >= 5 ? 'medium' : 'low'
+  const clear = status === 'progressing' ? odds.gaining >= GAINING.clear : stalled >= STALLED.clear
+  const barely = status !== 'progressing' && stalled < STALLED.likely
+  const confidence: PlateauAnalysis['confidence'] = status === 'deload' ? 'medium' : status === 'stable' || barely ? 'low' : clear && metrics.rirCoverage >= 0.6 ? 'high' : 'medium'
   return { status, headline, reasons, confidence, metrics, outlier, sinceChange: change, symptomContext, evidence, missing }
+}
+
+/** "About 7 in 10". */
+export function inTenths(odds: number): string {
+  const tenths = Math.round(odds * 10)
+  return `${tenths >= 10 ? 'More than 9' : `About ${tenths}`} in 10`
+}
+
+/** The odds in words, or null where they mean nothing. */
+export function oddsText({ status, metrics: { odds } }: Pick<PlateauAnalysis, 'status' | 'metrics'>): string | null {
+  if (!odds || status === 'deload') return null
+  const gained = odds.gaining >= 0.5
+  return `${inTenths(gained ? odds.gaining : 1 - odds.gaining)} that it ${gained ? 'gained' : 'didn’t gain'} over the last four weeks`
 }
 
 export const STATUS_LABEL: Record<PlateauStatus, string> = {
   progressing: 'Progressing',
-  stable: 'Stable',
+  stable: 'Not clear yet',
   plateau: 'Potential plateau',
   regression: 'Regression',
   deload: 'Lighter week',

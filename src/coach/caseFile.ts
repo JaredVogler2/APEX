@@ -1,7 +1,7 @@
 /**
  * What an AI gets for a second opinion on the week: the facts APEX's own answer rests on, without that
  * answer. The findings, their explanations and the changes for them come in alphabetical order, without
- * rank, confidence or a word on which one APEX would take, so the AI has to make up its own mind.
+ * rank, confidence, odds or a word on which one APEX would take, so the AI has to make up its own mind.
  * References are short names for records on this device; no record ID goes along.
  */
 import type { DataCategory } from '../ai/consent'
@@ -141,7 +141,7 @@ export async function caseFile(env: CoachEnv): Promise<ToolResult & { data: Case
 
   const findings = choicesOf(env).map(({ ref, item, causes, changes }) => ({
     ref: cite(ref, 'limiter', item.title, { route: 'progress' }),
-    finding: item.title,
+    finding: item.judged?.asked ?? item.title,
     facts: [item.why, ...item.evidence.map((e) => `${e.label}: ${e.value}`)],
     explanations: causes,
     triedBefore: item.tried.map((t) => `${t.title}. ${t.detail}`),

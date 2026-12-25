@@ -39,7 +39,7 @@ export default defineConfig({
   server: { port: 5173, strictPort: true },
   preview: { port: 4173, strictPort: true, headers: previewHeaders },
   test: {
-    include: ['src/**/*.test.{ts,tsx}', 'gateway/**/*.test.ts'],
+    include: ['src/**/*.test.{ts,tsx}', 'gateway/**/*.test.ts', 'eval/**/*.test.ts'],
     environment: 'node',
     setupFiles: ['src/test/setup.ts'],
     restoreMocks: true,

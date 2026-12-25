@@ -68,15 +68,6 @@ export function theilSen(points: readonly { x: number; y: number }[]): TheilSen 
   return { slope, intercept, low, high, n }
 }
 
-/** Least-squares slope. Uses every point, so it tells two rates apart with less data than Theil–Sen. */
-export function leastSquaresSlope(points: readonly { x: number; y: number }[]): number | null {
-  const n = points.length
-  const mx = points.reduce((t, p) => t + p.x, 0) / n
-  const my = points.reduce((t, p) => t + p.y, 0) / n
-  const sxx = points.reduce((t, p) => t + (p.x - mx) ** 2, 0)
-  return n >= 2 && sxx > 0 ? points.reduce((t, p) => t + (p.x - mx) * (p.y - my), 0) / sxx : null
-}
-
 /** Seeded percentile bootstrap of a statistic over values. */
 export function bootstrapCI(
   values: readonly number[],

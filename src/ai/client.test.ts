@@ -201,6 +201,30 @@ describe('AI request pipeline', () => {
     expect(t.records[0]!.costUsd).toBeGreaterThan(0)
   })
 
+  it('counts what a failed reply cost, also when nothing of it could be read', async () => {
+    const cutOff = (complete: boolean) => {
+      const e = new AiError('truncated')
+      e.billed = { usage: { inputTokens: 10_000, outputTokens: 8000, cacheReadTokens: 0, cacheWriteTokens: 0 }, model: 'claude-sonnet-5-5', complete }
+      return e
+    }
+    const t = setup({}, createMockAdapter({ reply: () => cutOff(true) }))
+    await t.vault.storeInMemory(TOKEN, GATEWAY)
+    expect((await failure(runAi(ask, t.deps))).kind).toBe('truncated')
+    // $2 per million read and $10 per million written.
+    expect(t.records[0]).toMatchObject({ status: 'error', errorKind: 'truncated', inputTokens: 10_000, outputTokens: 8000, estimated: false })
+    expect(t.records[0]!.costUsd).toBeCloseTo(0.1, 9)
+    expect(sessionSpend()).toEqual({ usd: t.records[0]!.costUsd, reservedUsd: 0 })
+    const broken = setup({}, createMockAdapter({ reply: () => cutOff(false) }))
+    await broken.vault.storeInMemory(TOKEN, GATEWAY)
+    await failure(runAi(ask, broken.deps))
+    expect(broken.records[0]).toMatchObject({ estimated: true })
+    // Nothing was sent, so nothing was spent.
+    const offline = setup({}, createMockAdapter({ reply: () => new AiError('offline') }))
+    await offline.vault.storeInMemory(TOKEN, GATEWAY)
+    await failure(runAi(ask, offline.deps))
+    expect(offline.records[0]).toMatchObject({ inputTokens: 0, outputTokens: 0, costUsd: 0 })
+  })
+
   it('validated structured output only', async () => {
     const mock = createMockAdapter({ reply: () => '{"answer":"ok"}' })
     const t = setup({}, mock)

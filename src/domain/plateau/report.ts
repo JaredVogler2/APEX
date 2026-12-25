@@ -59,7 +59,7 @@ export interface DiagnosticContext {
   status: PlateauAnalysis['status']
   headline: string
   confidence: PlateauAnalysis['confidence']
-  metrics: Pick<PlateauAnalysis['metrics'], 'exposures' | 'spanDays' | 'slopePerWeek' | 'slopeLow' | 'slopeHigh' | 'changePct' | 'noiseKg' | 'weeksSinceBest' | 'rirCoverage' | 'volumeRatio'>
+  metrics: Pick<PlateauAnalysis['metrics'], 'exposures' | 'spanDays' | 'slopePerWeek' | 'slopeLow' | 'slopeHigh' | 'changePct' | 'noiseKg' | 'odds' | 'flatWeeks' | 'weeksSinceBest' | 'rirCoverage' | 'volumeRatio'>
   safety: PlateauReport['safety']
   symptomContext: boolean
   hypotheses: { id: Hypothesis['id']; level: Hypothesis['level']; plausibility: number; for: string[]; against: string[]; missing: string[] }[]
@@ -77,7 +77,7 @@ export function toDiagnosticContext(r: PlateauReport): DiagnosticContext {
     status: r.analysis.status,
     headline: r.analysis.headline,
     confidence: r.analysis.confidence,
-    metrics: { exposures: m.exposures, spanDays: m.spanDays, slopePerWeek: m.slopePerWeek, slopeLow: m.slopeLow, slopeHigh: m.slopeHigh, changePct: m.changePct, noiseKg: m.noiseKg, weeksSinceBest: m.weeksSinceBest, rirCoverage: Math.round(m.rirCoverage * 100) / 100, volumeRatio: m.volumeRatio !== null ? Math.round(m.volumeRatio * 100) / 100 : null },
+    metrics: { exposures: m.exposures, spanDays: m.spanDays, slopePerWeek: m.slopePerWeek, slopeLow: m.slopeLow, slopeHigh: m.slopeHigh, changePct: m.changePct, noiseKg: m.noiseKg, odds: m.odds, flatWeeks: m.flatWeeks, weeksSinceBest: m.weeksSinceBest, rirCoverage: Math.round(m.rirCoverage * 100) / 100, volumeRatio: m.volumeRatio !== null ? Math.round(m.volumeRatio * 100) / 100 : null },
     safety: r.safety,
     symptomContext: r.analysis.symptomContext,
     hypotheses: r.hypotheses.map((h) => ({ id: h.id, level: h.level, plausibility: h.plausibility, for: h.for.map((e) => e.text), against: h.against.map((e) => e.text), missing: h.missing })),

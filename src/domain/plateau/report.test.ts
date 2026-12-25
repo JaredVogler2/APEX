@@ -87,7 +87,7 @@ describe('plateau diagnosis and interventions', () => {
   })
 
   it('stable or insufficient: no causes are guessed', () => {
-    const stable = plateauReport(flat(), base({ config: { plateauMinWeeks: 30 } }))
+    const stable = plateauReport(flat(), base({ config: { usualPctPerWeek: 0.05 } }))
     expect(stable.analysis.status).toBe('stable')
     expect(stable.hypotheses).toEqual([])
     expect(stable.recommended).toBeNull()
@@ -151,8 +151,29 @@ describe('causes and options follow the evidence', () => {
     expect(r.analysis.status).toBe('regression')
     expect(cause(r, 'insufficient-specificity')!.for).toEqual([])
     expect(r.options.map((o) => o.kind)).toContain('hold-load')
-    // Sets that were always light are no news either, so they count for less.
-    expect(cause(plateauReport(falling(1, false), base()), 'insufficient-specificity')!.for).toMatchObject([{ weight: 1, text: expect.stringContaining('as before the drop') }])
+    // Sets that were always light are no news either.
+    expect(cause(plateauReport(falling(1, false), base()), 'insufficient-specificity')!.for).toEqual([])
+  })
+
+  it('a lift that falls gets less to recover from first, however little it gets', () => {
+    for (const rir of [1, 2, 4]) {
+      const r = plateauReport(falling(rir), base({ context: { weeks: weekly(3) }, others: [{ lift: 'squat', status: 'progressing' }] }))
+      expect(r.analysis.status).toBe('regression')
+      expect(cause(r, 'inadequate-stimulus')!.for).toEqual([])
+      expect(['reduce-volume', 'hold-load']).toContain(r.recommended?.kind)
+      expect(r.options.every((o) => o.fatigue === 0)).toBe(true)
+    }
+  })
+
+  it('unless it has been trained less than before', () => {
+    // For five weeks now, so it is no lighter week either.
+    const weeks = weekly(9).map((w, i) => (i < 3 ? w : { ...w, sets: 3, hard: 3, days: 1 }))
+    const r = plateauReport(falling(), base({ context: { weeks } }))
+    expect(r.analysis.status).toBe('regression')
+    expect(r.hypotheses[0]).toMatchObject({ id: 'inadequate-stimulus', level: 'likely' })
+    expect(text(r.hypotheses[0])).toContain('About 3 hard sets a week on this lift, down from 7.5.')
+    expect(text(r.hypotheses[0])).toContain('About 1 session a week with this lift, down from 1.8.')
+    expect(r.recommended?.kind).toBe('add-backoff')
   })
 
   it('nothing is offered that the log does not point to at least a little', () => {

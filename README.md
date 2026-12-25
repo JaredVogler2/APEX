@@ -5,25 +5,33 @@
 APEX is a local-first strength-training web app (installable PWA) built around a 1,000 lb
 squat + bench + deadlift total with a 315 lb bench, in 50-minute sessions that include warm-ups,
 rests and tendon work. It plans sessions that fit your time, logs sets one-handed and offline,
-tracks actual lifts separately from estimates, watches tendon load and symptoms conservatively,
-diagnoses plateaus with evidence, and can optionally use an AI coach that only sees what you
-allow. No account. Your training data stays in this browser.
+says what holds you back and offers one change for it, keeps actual lifts apart from estimates,
+watches tendon load and symptoms conservatively, and can optionally use an AI coach that only sees
+what you allow. No account. Your training data stays in this browser.
 
 [Open APEX Fitness](https://jaredvogler.com/apex-fitness) · [Project overview](https://jaredvogler.com/side-quests/apex-fitness) · [Product review](docs/PRODUCT_REVIEW.md)
 
 Optional features are available in **Settings → Labs**.
 
 ## What it does
-- **Train**: plan a session for the minutes you have (20/30/50/75/custom); warm-up ramps, plate
-  math per side, deadline-based rest timer that survives reloads and screen locks, holds and tempo
-  sets, swap/skip/add, undo/edit with an audit trail, early finish with a reason, single-tab lock.
+- **Home**: today's workout with its weights and minutes, and one button to start it. One tap for less
+  time, a run-down day or pain.
+- **Workout**: one button that logs, starts a hold, resumes or finishes; warm-up ramps, plate math per
+  side, a rest timer that survives reloads and screen locks, any set corrected or undone, and the rest of
+  the workout fitted to the minutes you have left without cutting warm-ups or rests.
+- **Plan**: a weekly plan that adds weight as you follow it. Change any exercise for today or for every
+  week, with undo. Spare minutes go to muscles the week leaves short, and each lift gets its tendon work.
 - **Goals**: a total, a lift, a muscle, tendons or training days. Dates come with odds, the plan puts
   goals first, and only a confirmed single reaches a strength goal.
-- **Progress**: one estimated max per lift with its trend, confirmed singles versus estimates, body
-  weight and composition (FFMI), muscle-balance and tendon heat maps.
+- **What's holding you back**: one ranked answer from everything in the log (pain, missed workouts, too
+  little time, stalled lifts, a weak lift, muscle or side), with its evidence, the likely cause and one
+  change that fits your week. Stalls come with odds, or "not clear yet".
+- **Progress**: one estimated max per lift with its trend, confirmed singles versus estimates, lifts
+  compared with each other and left with right, body weight and composition (FFMI), muscle and tendon maps.
 - **Resilience**: tissue exposure, symptom check-ins with conservative safety gates (monitor /
   caution / stop / urgent), restrictions, short conditioning that skips affected areas.
-- **Plateau check**: per-lift status, evidence-linked hypotheses, one reversible change to test.
+- **Weekly review**: what you did, whether the last four weeks went as forecast, and one decision for the
+  week ahead. Worked out on the device; your AI can add a second opinion.
 - **Ask APEX / Coach**: one-tap questions on every main screen, answered on the device without AI or
   by your own AI connection; answers cite your records; changes are only proposals you accept.
 - **Labs (optional, off by default)**: Strength lab (N-of-1 experiments), typed/spoken set entry,
@@ -59,6 +67,14 @@ npm run build && npm run e2e
 Playwright runs every journey on a mobile (Pixel 7) and a desktop Chromium project against the
 production build served with production headers. CI (`.github/workflows/ci.yml`) runs `npm ci`,
 lint, typecheck, tests, build, the secret scan, `npm audit --omit=dev` and the e2e suite.
+
+```bash
+npm run eval:coach
+```
+
+Scores APEX's own coaching on simulated athletes with a known problem. `npm run eval:ai` does the same for
+an AI's second opinion: it says what that would cost and sends nothing until you set a limit and a key. See
+[docs/TEST_PLAN.md](docs/TEST_PLAN.md).
 
 ## Install on a phone
 - **iPhone/iPad (Safari)**: open the site, tap Share → **Add to Home Screen**. Data lives in that
@@ -130,6 +146,7 @@ service worker versions its cache per build and never reloads during a workout.
 - `src/data` — IndexedDB (Dexie) schema, migrations, audited repositories, export/import.
 - `src/ai`, `src/coach` — AI transport boundary, consent/budget gates, coach tools and agent.
 - `src/features`, `src/ui`, `src/app` — screens, components, routing, PWA wiring.
+- `eval/` — scores the coaching rules, and an AI's second opinion, on simulated athletes.
 - `docs/` — architecture, ADRs, data dictionary, threat model, test plan, requirements traceability.
 
 ## Building with Claude Code

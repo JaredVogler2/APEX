@@ -25,8 +25,8 @@ alone rose faster than the strength did.
 - **The trend** is a Theil–Sen slope over the same estimates in the last 84 days.
 - **The reps-only number stays visible** on the lift page as a muted line, because it is what a lifter
   sees in other apps, and in the personal records.
-- **"Stopped improving" needs two things:** no new best for as long as the athlete's level allows (4, 6 or
-  8 weeks), and sessions since that best which rise at less than half the usual pace for the level.
+- **"Stopped improving"** is measured against the usual pace of the athlete's level, on the same numbers. The
+  first rule for it (weeks without a new best, and a flat slope since) was replaced by odds in ADR 0027.
 
 ## Consequences
 - The same number everywhere. Tests compare the screens' sources with the coach's tool
@@ -35,5 +35,3 @@ alone rose faster than the strength did.
   6.6% low, 7.4%). See docs/SCIENCE.md.
 - Estimated maxes went up by 3 to 7% for most athletes. Nobody got stronger that day: the old number was
   wrong. Confirmed singles didn't change, and only those reach a goal.
-- Lifts that improve slowly are called a possible plateau less often: 27% instead of 37% of 16-week logs
-  at 0.25% a week, 27% instead of 51% at 0.15%. Real standstills are found about as often as before.

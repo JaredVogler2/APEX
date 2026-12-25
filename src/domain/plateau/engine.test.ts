@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { mulberry32 } from '../ids/ids'
 import { addDays, dayNumber, weekStart } from '../time/time'
-import { analyzeSeries, PATIENCE, type DateRange, type SeriesInput } from './engine'
+import { analyzeSeries, FOR_LEVEL, oddsText, type DateRange, type SeriesInput } from './engine'
 
 const AS_OF = '2026-11-28'
 
@@ -119,8 +119,17 @@ describe('plateau engine — synthetic histories', () => {
 
   it('thresholds are configurable', () => {
     const pts = history(12, () => 150, { noise: 1.5 })
-    expect(analyzeSeries(pts, AS_OF, {}, { plateauMinWeeks: 20 }).status).toBe('stable')
+    // Hardly any gain to expect: flat weeks then say nothing.
+    expect(analyzeSeries(pts, AS_OF, {}, { usualPctPerWeek: 0.05 })).toMatchObject({ status: 'stable', confidence: 'low' })
     expect(analyzeSeries(pts.slice(-6), AS_OF, {}, { minExposures: 8 }).status).toBe('insufficient')
+  })
+
+  it('says how likely it is, in words', () => {
+    const said = (value: (t: number) => number, ctx = {}) => oddsText(analyzeSeries(history(12, value, { noise: 1.5 }), AS_OF, ctx))
+    expect(said(() => 150)).toMatch(/^(About 9|More than 9) in 10 that it didn’t gain over the last four weeks$/)
+    expect(said((t) => 140 + t)).toBe('More than 9 in 10 that it gained over the last four weeks')
+    expect(said(() => 150, { deloads: [{ from: addDays(AS_OF, -6), to: AS_OF }] })).toBeNull()
+    expect(oddsText(analyzeSeries([], AS_OF))).toBeNull()
   })
 })
 
@@ -138,26 +147,33 @@ describe('plateau engine — what does not count as progress or as a stall', () 
   })
 
   it('stronger lifters get more time before a flat stretch counts', () => {
-    const flatSince = (weeks: number) => history(12, (t) => 140 + 1.5 * Math.min(t, 12 - weeks), { noise: 0.4 })
-    const stalled = (weeks: number) => (['novice', 'intermediate', 'advanced'] as const).filter((level) => analyzeSeries(flatSince(weeks), AS_OF, {}, PATIENCE[level]).status === 'plateau')
+    const levels = ['novice', 'intermediate', 'advanced'] as const
+    // Good weeks first, then nothing for this long.
+    const flatFor = (weeks: number, level: (typeof levels)[number]) => analyzeSeries(history(12, (t) => 140 + 1.5 * Math.min(t, 12 - weeks), { noise: 0.4 }), AS_OF, {}, FOR_LEVEL[level])
+    const stalled = (weeks: number) => levels.filter((level) => flatFor(weeks, level).status === 'plateau')
     expect(stalled(2)).toEqual([])
-    expect(stalled(4.2)).toEqual(['novice'])
-    expect(stalled(6.5)).toEqual(['novice', 'intermediate'])
-    expect(stalled(8.5)).toEqual(['novice', 'intermediate', 'advanced'])
+    expect(stalled(6)).toEqual(['novice', 'intermediate'])
+    expect(stalled(11)).toEqual(['novice', 'intermediate', 'advanced'])
+    for (const weeks of [4, 6, 8]) {
+      const gaining = levels.map((level) => flatFor(weeks, level).metrics.odds!.gaining)
+      expect(gaining).toEqual([...gaining].sort((a, b) => a - b))
+    }
   })
 
   it('slow progress in noisy numbers is called a stall far less often than no progress', () => {
     // Day-to-day swings of 3% hide a gain of 0.25% a week, the usual pace of an intermediate.
     const stalls = (gain: number) =>
-      Array.from({ length: 40 }, (_, seed) => analyzeSeries(history(12, (t) => 150 * (1 + gain) ** t, { noise: 4.5, seed: seed + 1 }), AS_OF, {}, PATIENCE.intermediate)).filter((a) => a.status === 'plateau').length
+      Array.from({ length: 40 }, (_, seed) => analyzeSeries(history(12, (t) => 150 * (1 + gain) ** t, { noise: 4.5, seed: seed + 1 }), AS_OF, {}, FOR_LEVEL.intermediate)).filter((a) => a.status === 'plateau').length
     const [improving, flat] = [stalls(0.0025), stalls(0)]
     expect(flat).toBeGreaterThanOrEqual(20)
     expect(improving).toBeLessThanOrEqual(flat / 3)
   })
 
-  it('says so when a long time without a best still fits slow progress', () => {
-    const seen = Array.from({ length: 40 }, (_, seed) => analyzeSeries(history(12, (t) => 150 * 1.002 ** t, { noise: 4.5, seed: seed + 1 }), AS_OF, {}, PATIENCE.intermediate))
-    expect(seen.some((a) => a.status === 'stable' && /no clear new best for \d+ weeks, but the sessions since then still fit slow progress/.test(a.headline))).toBe(true)
+  it('says so when it can’t tell yet', () => {
+    const seen = Array.from({ length: 40 }, (_, seed) => analyzeSeries(history(12, (t) => 150 * 1.002 ** t, { noise: 4.5, seed: seed + 1 }), AS_OF, {}, FOR_LEVEL.intermediate))
+    const headlines = new Set(seen.filter((a) => a.status === 'stable').map((a) => a.headline))
+    expect(headlines).toContain('Not clear yet: your workouts fit slow progress about as well as none.')
+    expect(headlines).toContain('Probably still gaining, but your log doesn’t show it clearly yet.')
   })
 
   it('the lighter week of a plan does not count against a lift, but a best in one counts for it', () => {
@@ -175,10 +191,10 @@ describe('plateau engine — what does not count as progress or as a stall', () 
   it('time away is not a stall, and the first weeks back are not judged', () => {
     // Three weeks off in the middle: those weeks without a new best are not training that failed.
     const away = without(history(12, (t) => 140 + 1.5 * Math.min(t, 6.5), { noise: 0.4 }), 38, 18)
-    expect(analyzeSeries(away, AS_OF, {}, PATIENCE.intermediate).status).not.toBe('plateau')
+    expect(analyzeSeries(away, AS_OF, {}, FOR_LEVEL.intermediate).status).not.toBe('plateau')
     // Back for two weeks, still below the old level.
     const back = without(history(12, (t) => (t > 9.8 ? 138 : 150), { noise: 0.4 }), 36, 15)
-    const a = analyzeSeries(back, AS_OF, {}, PATIENCE.intermediate)
+    const a = analyzeSeries(back, AS_OF, {}, FOR_LEVEL.intermediate)
     expect(a.status).toBe('deload')
     expect(a.headline).toMatch(/Back since .* after a break/)
   })

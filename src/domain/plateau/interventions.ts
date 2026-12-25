@@ -195,6 +195,8 @@ export function rankInterventions(input: RankInput): InterventionOption[] {
     if (a.status === 'insufficient' && !['log-effort', 'keep-standard', 'hold-load'].includes(s.kind)) continue
     // A lift that stalled is already at the same weight for weeks. Holding it is only for one that slips, or hurts.
     if (s.kind === 'hold-load' && a.status === 'plateau' && free) continue
+    // A lift that goes down gets less to recover from first. More work is for one that got less than before.
+    if (a.status === 'regression' && s.fatigue > 0 && !(plaus.get('inadequate-stimulus')! >= 0.27)) continue
     // Safety first: no progression and nothing that adds fatigue while symptoms or restrictions apply.
     if (!free && (s.progressesLoad || s.fatigue > 0)) continue
     if (input.safety === 'blocked' && s.kind !== 'recovery-focus') continue
@@ -204,6 +206,7 @@ export function rankInterventions(input: RankInput): InterventionOption[] {
     score += evidenceW[s.evidence] - s.fatigue * 0.05 - Math.max(0, s.minutesPerWeek) * 0.004
     if (a.status === 'insufficient') score += s.kind === 'log-effort' ? 0.3 : s.kind === 'keep-standard' && a.sinceChange ? 0.3 : 0
     if (a.symptomContext && s.kind === 'recovery-focus') score += 0.3
+    if (a.status === 'regression' && (s.kind === 'reduce-volume' || s.kind === 'hold-load')) score += 0.15
     if (input.rejected?.includes(s.kind)) score -= 0.25
     // For a stall, only what the log points to at least a little. "Not now" moves an option down, not out.
     if (free && (a.status === 'plateau' || a.status === 'regression') && score + (input.rejected?.includes(s.kind) ? 0.25 : 0) < LEAST) continue

@@ -7,7 +7,7 @@ import { decisionWords } from './words'
 const asOf = '2026-11-23'
 const item = (kind: LimiterKind, action: 'edit' | 'trial' | 'plan' | 'open' | null = 'trial'): Limiter =>
   ({ key: kind, kind, title: `About ${kind}`, why: 'Because.', action: action && { type: action } }) as Limiter
-const answer = (items: Limiter[], state: LimiterAnswer['state'] = 'holding'): LimiterAnswer => ({ state, items, trying: ['bench'], waitingFor: 'change', good: [], needs: [] })
+const answer = (items: Limiter[], state: LimiterAnswer['state'] = 'holding'): LimiterAnswer => ({ state, items, trying: ['bench'], waitingFor: 'change', good: [], unclear: [], needs: [] })
 const change = (over: Partial<PlanChange> = {}): PlanChange => ({
   id: 'c', kind: 'plan', title: 'Lateral raise on Day A', why: '', by: 'Muscle balance', since: '2026-11-02', reviewOn: '2026-12-07', due: false, paused: false, note: null, exerciseId: null, kept: false, ...over,
 })
@@ -60,5 +60,11 @@ describe('the one decision of the week', () => {
     expect(decide([], [], 'trying')).toEqual({ kind: 'trying' })
     expect(decide([], [], 'learning')).toEqual({ kind: 'learning' })
     expect(decisionWords({ kind: 'steady' }, answer([], 'on-track')).title).toBe('Nothing stands out')
+  })
+
+  it('doesn’t promise that every lift goes up while one isn’t clear', () => {
+    const words = (lifts: LimiterAnswer['unclear'][number]['lift'][]) => decisionWords({ kind: 'steady' }, { ...answer([], 'on-track'), unclear: lifts.map((lift) => ({ lift, text: '' })) })
+    expect(words(['bench'])).toEqual({ title: 'Nothing stands out so far', text: 'Good and bad days still hide whether your bench press goes up. Keep going: every workout makes it clearer.' })
+    expect(words(['bench', 'squat']).text).toContain('whether your bench press and squat go up')
   })
 })

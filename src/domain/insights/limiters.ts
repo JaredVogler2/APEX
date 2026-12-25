@@ -19,7 +19,8 @@ import { regionKey, type SuggestedEdit } from '../planner/suggest'
 import { recommendedTemplate, templateById, type Level, type LiftKey } from '../planner/templates'
 import { tendonWithoutRoom } from '../planner/tendon'
 import { LIFT_REGIONS, type Hypothesis, type HypothesisId } from '../plateau/diagnose'
-import type { DateRange, PlateauStatus } from '../plateau/engine'
+import { inTenths, oddsText, type DateRange, type PlateauStatus } from '../plateau/engine'
+import { noneGainedOdds } from '../plateau/odds'
 import { fitReport, optionDetail } from '../plateau/onPlan'
 import type { InterventionKind } from '../plateau/interventions'
 import type { PlateauReport } from '../plateau/report'
@@ -62,6 +63,11 @@ export interface Limiter {
   why: string
   /** How sure it is that this holds the athlete back. */
   confidence: 'clear' | 'likely' | 'possible'
+  /**
+   * For what the log can only make more or less likely: the finding as an open question, and the odds
+   * of it in words. A second opinion gets the question without the odds.
+   */
+  judged: { asked: string; odds: string } | null
   /** Why it comes before the rest. */
   first: string
   evidence: { label: string; value: string }[]
@@ -92,6 +98,8 @@ export interface LimiterAnswer {
   waitingFor: 'change' | 'lighter-week' | null
   /** Lifts that are going up. */
   good: { lift: LiftKey; text: string }[]
+  /** Lifts whose workouts fit progress and none about as well, with the odds. */
+  unclear: { lift: LiftKey; text: string }[]
   /** What it takes to judge the other lifts. */
   needs: { lift: LiftKey; text: string }[]
 }
@@ -173,6 +181,8 @@ const AFTER_LIGHTER_DAYS = 14
 const TRIED_DAYS = 60
 /** How long a finished change is worth telling about. */
 const TRIED_LATELY_DAYS = 180
+/** Odds that no lift gained from which they stopped together, from which that is likely, and clear. */
+const TOGETHER = { possible: 0.5, likely: 0.6, clear: 0.8 } as const
 /** Body weight falling faster than this costs strength. */
 const LOSING_PCT = 0.4
 const EFFORT_SHARE = 0.4
@@ -224,7 +234,7 @@ function goalLine(i: LimiterInput, lift: LiftKey, kg?: number): Limiter['evidenc
   return [{ label: 'Goal', value: `${i.formatMax(l.targetKg)}, about ${i.formatMax(l.targetKg - best)} to go` }]
 }
 
-const base = { cause: null, others: [], tried: [], lifts: [], sessionIds: [], alternatives: [], details: null, evidence: [] } satisfies Partial<Limiter>
+const base = { judged: null, cause: null, others: [], tried: [], lifts: [], sessionIds: [], alternatives: [], details: null, evidence: [] } satisfies Partial<Limiter>
 const open = (to: LimiterPlace, title: string, detail: string): LimiterAction => ({ type: 'open', to, title, detail, test: null, reviewDays: null })
 
 function pain(i: LimiterInput, f: Facts): Candidate[] {
@@ -416,22 +426,29 @@ const triedFor = (i: LimiterInput, lifts: readonly (LiftKey | 'all')[]): Limiter
     .slice(0, 3)
     .map((x) => ({ title: x.title, detail: `From ${formatLocalDate(x.startedOn)}: ${RESULT[x.outcome!]}.` }))
 
+/** How much a lift lost, in percent; null when the last four weeks don't show it yet. */
+const drop = (m: PlateauReport['analysis']['metrics']) => ((m.changePct ?? 0) <= -1 ? Math.abs(m.changePct!) : null)
 function howItStands(r: PlateauReport): string {
   const { status, metrics: m } = r.analysis
-  return status === 'regression' ? `Down ${Math.abs(m.changePct ?? 0)}% on the weeks before` : `No new best in ${m.weeksSinceBest} weeks`
+  if (status === 'regression') return drop(m) ? `Down ${drop(m)}% on the weeks before` : 'Going down lately'
+  return status === 'plateau' ? `No clear gain for about ${m.flatWeeks} weeks` : 'Not clear on its own'
 }
 
 function stalls(i: LimiterInput, f: Facts): Candidate[] {
   // A lighter week is the answer to a stall; the lifts are judged again after it.
   if (f.lighterWeek) return []
-  const clear = f.stalled.filter((r) => r.analysis.confidence !== 'low' && !f.trying(r.lift))
-  const shortOfWork = clear.filter((r) => plausible(r)[0]?.id === 'inadequate-stimulus')
+  const free = f.stalled.filter((r) => !f.trying(r.lift))
+  const shortOfWork = free.filter((r) => plausible(r)[0]?.id === 'inadequate-stimulus')
+  // One lift alone can be hard to read. Together they say more, also those that aren't clear on their own.
+  const judged = i.reports.filter((r) => r.analysis.metrics.odds && r.analysis.status !== 'deload' && !f.held.has(r.lift))
+  const open = judged.filter((r) => !f.trying(r.lift))
+  const odds = noneGainedOdds(judged.map((r) => r.analysis.metrics.odds!))
   // Put aside, each lift gets its own answer instead.
-  if (clear.length >= 2 && !f.improving.size && shortOfWork.length * 2 < clear.length && !i.hidden.has('all-lifts')) {
-    const shared = together(i, clear)
+  if (open.length >= 2 && odds >= TOGETHER.possible && !f.improving.size && shortOfWork.length * 2 < free.length && !i.hidden.has('all-lifts')) {
+    const shared = together(i, open, odds)
     if (shared) return [shared]
   }
-  return f.stalled.filter((r) => !f.trying(r.lift)).map((r) => stalledLift(i, f, r))
+  return free.map((r) => stalledLift(i, f, r))
 }
 
 /** Days since the last lighter week ended; null when there was none. */
@@ -444,7 +461,7 @@ function sinceLighterWeek(i: LimiterInput): number | null {
  * Lifts that stop at the same time: shared causes one by one, the cheapest to rule out first. Null
  * once they have been tried, so that each lift gets its own change.
  */
-function together(i: LimiterInput, reports: readonly PlateauReport[]): Candidate | null {
+function together(i: LimiterInput, reports: readonly PlateauReport[], odds: number): Candidate | null {
   const key = 'all-lifts'
   const lifts = reports.map((r) => r.lift)
   const tired = reports.some((r) => plausible(r).some((h) => h.id === 'excessive-fatigue' && h.for.some((e) => !e.others)))
@@ -468,9 +485,11 @@ function together(i: LimiterInput, reports: readonly PlateauReport[]): Candidate
     const next = recommendedTemplate('intermediate', i.plan.daysPerWeek ?? templateById(i.plan.templateId)?.daysPerWeek ?? null).template
     return { type: 'plan', templateId: next.id, minutes: i.context().usualMin, title: `Move up to ${next.name}`, detail: 'You have got what you can from adding weight every workout. This plan mixes heavier and lighter days, so each lift gets a new reason to grow.', test: 'Worked if two of your lifts have a new best within six weeks.', reviewDays: 42 }
   }
+  const unsure = odds < TOGETHER.likely
+  const asked = `Your ${names(lifts)} may have stalled together`
   return {
     key,
-    step: STEP.together,
+    step: unsure ? STEP.behind : STEP.together,
     weight: 1,
     make: () => {
       const signs = [...new Set(reports.flatMap((r) => plausible(r).filter((h) => h.id === 'recovery' || h.id === 'excessive-fatigue').flatMap((h) => h.for.filter((e) => !e.others).map((e) => e.text))))]
@@ -478,11 +497,12 @@ function together(i: LimiterInput, reports: readonly PlateauReport[]): Candidate
         ...base,
         key,
         kind: 'all-lifts',
-        title: onPurpose ? `Your ${names(lifts)} hold steady while you lose weight` : `Your ${names(lifts)} stalled together`,
+        title: onPurpose ? `Your ${names(lifts)} hold steady while you lose weight` : unsure ? asked : `Your ${names(lifts)} stalled together`,
         why: onPurpose
           ? 'That is normal while you eat less than you use, and holding your strength is a good result. It usually goes up again once your weight is steady.'
           : 'When lifts stop at the same time, the reason is usually something they share: sleep, food, stress or tiredness that has built up.',
-        confidence: 'likely',
+        confidence: odds >= TOGETHER.clear ? 'clear' : unsure ? 'possible' : 'likely',
+        judged: { asked, odds: `${inTenths(odds)} that none of them gained over the last four weeks` },
         first: HOW_IT_RANKS[3]!.why,
         evidence: [
           ...reports.map((r) => ({ label: LIFT_NAMES[r.lift], value: howItStands(r) })),
@@ -509,10 +529,13 @@ function stalledLift(i: LimiterInput, f: Facts, r: PlateauReport): Candidate {
   const { lift, analysis: a } = r
   const key = `stall:${lift}`
   const unsure = a.confidence === 'low'
+  const down = a.status === 'regression'
+  const asked = `Your ${lower(lift)} may ${down ? 'be going down' : 'have stopped improving'}`
+  const odds = oddsText(a)
   return {
     key,
     step: !f.matters(lift) ? STEP.outside : unsure ? STEP.behind : STEP.stalled,
-    weight: (a.status === 'regression' ? 1 : 0) + f.toGo(lift),
+    weight: (down ? 1 : 0) + f.toGo(lift),
     make: () => {
       const { options } = fitReport(r, i.context())
       const [cause, ...rest] = plausible(r)
@@ -528,13 +551,13 @@ function stalledLift(i: LimiterInput, f: Facts, r: PlateauReport): Candidate {
         ...base,
         key,
         kind: 'lift',
-        title: a.status === 'regression' ? `Your ${lower(lift)} is going down` : `Your ${lower(lift)} has stopped improving`,
-        why: a.status === 'regression' ? `The last four weeks are ${Math.abs(m.changePct ?? 0)}% below the weeks before.` : `No new best in ${m.weeksSinceBest} weeks, over ${m.exposuresSinceBest} workouts.`,
+        title: unsure ? asked : `Your ${lower(lift)} ${down ? 'is going down' : 'has stopped improving'}`,
+        why: a.status === 'plateau' ? `No clear gain for about ${m.flatWeeks} weeks, over ${m.flatWorkouts} workouts.` : drop(m) ? `The last four weeks are ${drop(m)}% below the weeks before.` : 'Your last workouts point down.',
         confidence: a.confidence === 'high' ? 'clear' : unsure ? 'possible' : 'likely',
+        judged: odds ? { asked, odds } : null,
         first: `${HOW_IT_RANKS[4]!.why}${furthest ? ` Of the ones that stopped, your ${lower(lift)} is furthest from its goal.` : ''}`,
         evidence: [
           ...(m.best !== null && m.bestDate ? [{ label: 'Best estimate', value: `${i.formatMax(m.best)} on ${formatLocalDate(m.bestDate)}` }] : []),
-          ...(m.changePct !== null ? [{ label: 'Last four weeks', value: m.changePct === 0 ? 'the same as before' : `${Math.abs(m.changePct)}% ${m.changePct < 0 ? 'lower' : 'higher'}` }] : []),
           ...goalLine(i, lift, m.best ?? undefined),
         ],
         cause: cause ? { title: CAUSE[cause.id], facts: cause.for.map((e) => e.text).slice(0, 3) } : null,
@@ -772,6 +795,15 @@ function goodNews(i: LimiterInput): LimiterAnswer['good'] {
   })
 }
 
+function notClear(i: LimiterInput, items: readonly Limiter[]): LimiterAnswer['unclear'] {
+  const answered = new Set(items.filter((x) => x.kind === 'all-lifts').flatMap((x) => x.lifts))
+  return i.reports.flatMap((r) => {
+    const { odds } = r.analysis.metrics
+    if (r.analysis.status !== 'stable' || !odds || answered.has(r.lift)) return []
+    return [{ lift: r.lift, text: `Not clear yet (${inSentence(inTenths(odds.gaining))} that it goes up)` }]
+  })
+}
+
 function stillNeeded(i: LimiterInput): LimiterAnswer['needs'] {
   return i.reports.flatMap((r) => {
     if (r.analysis.status !== 'insufficient') return []
@@ -810,5 +842,6 @@ export function findLimiters(i: LimiterInput, limit = 4): LimiterAnswer {
   const judged = i.reports.some((r) => r.analysis.status !== 'insufficient')
   const state: LimiterAnswer['state'] =
     top?.item.kind === 'stop' ? 'stop' : top?.step === STEP.pain ? 'limited' : top && top.step <= STEP.stalled ? 'holding' : !judged ? 'learning' : top ? 'improve' : trying.length ? 'trying' : 'on-track'
-  return { state, items: found.map((x) => x.item), trying, waitingFor, good: goodNews(i), needs: stillNeeded(i) }
+  const items = found.map((x) => x.item)
+  return { state, items, trying, waitingFor, good: goodNews(i), unclear: notClear(i, items), needs: stillNeeded(i) }
 }

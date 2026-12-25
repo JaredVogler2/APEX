@@ -34,7 +34,7 @@ export const HowSure = ({ of }: { of: Pick<Limiter, 'confidence'> }) => <Badge t
 export function Findings({ item, planner, running, first = false, headingLevel = 4 }: { item: Limiter; planner: PlannerState; running: readonly PlanChange[]; first?: boolean; headingLevel?: 3 | 4 }) {
   return (
     <>
-      <EvidenceRows rows={item.evidence} />
+      <EvidenceRows rows={item.judged ? [{ label: 'How likely', value: item.judged.odds }, ...item.evidence] : item.evidence} />
       {item.cause ? (
         <div className="rounded-xl bg-surface-2 p-3 text-[14px]">
           {item.kind === 'lift' ? <p className="text-[13px] font-semibold text-text-2">Most likely cause</p> : null}
@@ -114,9 +114,9 @@ function WhatToDo({ item, action: a, planner, running, headingLevel }: { item: L
   )
 }
 
-/** The lifts that go up, and what it takes to judge the others. */
-export function LiftNotes({ answer: { good, needs } }: { answer: Pick<LimiterAnswer, 'good' | 'needs'> }) {
-  if (!good.length && !needs.length) return null
+/** The lifts that go up, those that aren't clear yet, and what it takes to judge the others. */
+export function LiftNotes({ answer: { good, unclear, needs } }: { answer: Pick<LimiterAnswer, 'good' | 'unclear' | 'needs'> }) {
+  if (!good.length && !unclear.length && !needs.length) return null
   return (
     <ul className="space-y-1.5 text-[14px]">
       {good.map((g) => (
@@ -126,7 +126,7 @@ export function LiftNotes({ answer: { good, needs } }: { answer: Pick<LimiterAns
           <span className="num ml-auto text-right text-text-2">{g.text}</span>
         </li>
       ))}
-      {needs.map((n) => (
+      {[...unclear, ...needs].map((n) => (
         <li key={n.lift} className="flex items-center gap-2">
           <Icon name="clipboardList" size={16} className="shrink-0 text-text-3" />
           <span className="font-semibold">{LIFT_NAMES[n.lift]}</span>

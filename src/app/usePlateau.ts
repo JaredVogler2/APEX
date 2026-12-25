@@ -20,7 +20,7 @@ import { canTrain } from '../domain/planner/fixes'
 import { extraLiftDay } from '../domain/planner/generate'
 import { defaultTemplate, levelOf, templateById } from '../domain/planner/templates'
 import { lighterWeeks } from '../domain/planner/weekly'
-import { PATIENCE, type DateRange } from '../domain/plateau/engine'
+import { FOR_LEVEL, type DateRange } from '../domain/plateau/engine'
 import { fitReport } from '../domain/plateau/onPlan'
 import { plateauReport, type PlateauReport } from '../domain/plateau/report'
 import { reviewTrial, type TrialReview } from '../domain/plateau/trialReview'
@@ -204,7 +204,7 @@ export function plateauState(
       feelings,
       others: others?.filter((r) => r.lift !== l.lift).map((r) => ({ lift: r.lift, status: r.analysis.status })),
       changedOn: [program?.startedOn, ...edits.filter((e) => liftFamily(e.exerciseId) === l.lift || (e.withExerciseId && liftFamily(e.withExerciseId) === l.lift)).map((e) => e.startedOn), ...mine.filter((i) => i.status !== 'rejected').map((i) => i.startedOn)].reduce<string | null>((a, d) => (d && (!a || d > a) ? d : a), null),
-      config: level === 'unknown' ? undefined : PATIENCE[level],
+      config: level === 'unknown' ? undefined : FOR_LEVEL[level],
     })
   }
   // Each lift is judged on its own first; how the others do is evidence for or against a cause.

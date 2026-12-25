@@ -125,6 +125,18 @@ describe('Anthropic adapter (official SDK through the APEX boundary)', () => {
     expect((await failure(direct(cut.fn).send({ ...basic, schema }))).kind).toBe('truncated')
   })
 
+  it('a reply that ends badly still says what was billed', async () => {
+    const schema = z.object({ title: z.string() })
+    const billed = async (events: string[], req: Parameters<ReturnType<typeof direct>['send']>[0] = { ...basic, schema }) => (await failure(direct(fakeFetch(() => streamResponse(events)).fn).send(req))).billed
+    const usage = (inputTokens: number, outputTokens: number) => ({ inputTokens, outputTokens, cacheReadTokens: 0, cacheWriteTokens: 0 })
+    // Cut off while it was still reasoning: no text at all, and the whole allowance billed.
+    expect(await billed(anthropicEvents('', { stop: 'max_tokens', input: 9000, output: 8000 }))).toEqual({ usage: usage(9000, 8000), model: 'claude-opus-5-5', complete: true })
+    expect(await billed(anthropicEvents('Sure!', { input: 900, output: 700 }))).toMatchObject({ usage: usage(900, 700), complete: true })
+    expect(await billed(anthropicEvents('No.', { stop: 'refusal', input: 900, output: 60 }))).toMatchObject({ usage: usage(900, 60), complete: true })
+    // The connection drops after the first words: the input is known, the rest isn't.
+    expect(await billed(anthropicEvents('{"title":"Be', { input: 900 }).slice(0, 3))).toMatchObject({ usage: usage(900, 1), complete: false })
+  })
+
   it('structured output: the last text block is the answer', async () => {
     const schema = z.object({ title: z.string() })
     const block = (index: number, text: string) => [

@@ -30,9 +30,8 @@ explained as "too few heavy sets", and three accepted changes never reached the 
   template (`trials.test.ts`).
 - **Yes and no are both reversible.** Each returns an undo, offered in the message. "Not now" on a lift
   brings the next option; on a plan change it holds for eight weeks whoever asks next.
-- **A stalled trend is judged by its last best.** After two thirds of the patience period without a
-  best, a lift only counts as progressing when the sessions since then still rise. Patience depends on
-  training age. Lighter weeks, time away and the first three weeks back don't count against a lift.
+- **Whether a lift has stalled** is decided by odds since ADR 0027. Lighter weeks, time away and the first
+  three weeks back don't count against a lift.
 - **A lighter week is one thing** with one name, whether the plan brings it every fourth week or the
   athlete asks for it. It makes the plan lighter and is never judged.
 - **The coach uses the same list** (`get_limiters`) and is told to keep its order and suggest one

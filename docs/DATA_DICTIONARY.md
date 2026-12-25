@@ -176,7 +176,9 @@ Plateau changes and lighter weeks the athlete asked for (`deload`): `liftKey` (`
 `evidenceIds[]` (session IDs), `exerciseId?`, `status` (`active`/`completed`/`abandoned`/
 `rejected` — a rejection is a preference record only), `startedOn`, `reviewOn?`, `test?`,
 `analysisStatus?`, `outcome?` (`improved`/`no-change`/`worse`/`inconclusive`), `decidedAt?`.
-One active change per lift at a time; deloads may overlap.
+One change per lift is on trial at a time; deloads may overlap. A change that the athlete keeps stays
+`active`, gets an `outcome` and has no `reviewOn` any more: it goes on shaping the plan and leaves the lift
+free for the next one. Stopped at its review it is `completed`, stopped before that `abandoned`.
 
 ### `experiments` (stage 10, planned)
 N-of-1 experiments: baseline and follow-up windows, confounders, outcome, decision.
@@ -206,14 +208,17 @@ Home's For you; pruned of expired entries on write; safety notices ignore it), `
 said" — and one-off exercise changes, where
 `check` marks an added test set; ignored once the date has passed, cleared when a workout starts), `training.autoBalance` (spare minutes go to
 muscles the week leaves short; default on), `training.realPace` (estimates follow how long the last
-workouts really took; default on). (AI configuration
-lives in the separate device-level `apex-ai` database below.)
+workouts really took; default on), `coach.weeklyReviewSeen` (Monday of the last week whose review was
+opened; the only thing the weekly review stores). (AI configuration lives in the separate device-level
+`apex-ai` database below.)
 
 ### `coachThreads`, `coachMessages`, `coachMemories` (v6)
 - `coachThreads`: `title`, `intentId`. Deleting a thread deletes its messages.
 - `coachMessages`: `threadId`, `role` (`athlete`/`coach`), `text` (the athlete's question),
   `intent` (`{id, params}`), `answer` (structured coach answer JSON, re-validated on read),
-  `answerSource` (`ai`/`local`), `model`, `costUsd` (estimate), `evidence` (snapshot of the cited
+  `answerSource` (`ai`/`local`), `model`, `costUsd` (estimate, including replies that couldn't be used),
+  `sharedCategories?` (every kind of data the answer drew on; it is only sent along with a later question
+  while all of them are shared), `evidence` (snapshot of the cited
   local records: id, kind, label, date, link), `proposals` (JSON, re-validated before display or
   apply), `unverified` (citations removed), `error`. No hidden model reasoning is stored.
 - `coachMemories`: `kind` (`preference`/`note`), `text` (≤ 280). Only what the athlete adds.

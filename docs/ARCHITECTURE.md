@@ -74,21 +74,24 @@ src/
     timing/      rest timer deadline math, session time model, the athlete's real pace
     session/     draft of the next set, progress, fitting a running workout to the time left
     resilience/  tendon/region exposure, symptom rules, safety constraints
-    plateau/     status classification, diagnostics, intervention ranking
+    plateau/     odds that a lift has stalled, diagnostics, ranking of changes, what came of a trial
     insights/    the ranked answer to "what's holding me back"
+    review/      the week's review: which week, its facts, and the one decision
     planner/     program/block model, templates, session generator, in-session adaptation
     lab/         N-of-1 experiment comparisons (stage 10)
     nlp/         natural-language set parsing for typed/voice logging (stage 11)
   data/          Dexie schema + migrations, repositories (transactional, audited), export/import,
                  encrypted backup, storage health, tab coordination, demo database
   workers/       analytics worker + typed RPC client with main-thread fallback
-  ai/            provider adapters, capability flags, vault, consent/context builder, budgets,
-                 agent loop, local tools, proposal validation/application
+  ai/            provider adapters, capability flags, vault, consent, budgets
+  coach/         one-tap questions, local tools and their privacy filter, agent loop, second opinion,
+                 on-device answers, proposal validation/application
   features/      screens: onboarding, home, train (session runner, history), exercises, progress,
                  resilience, coach, settings
   ui/            design system: tokens, primitives, icons, charts (SVG), sheets, toasts
   app/           router, shell (bottom nav), providers, error boundary, update prompt
   sw/            service worker source (built to /sw.js with a generated precache manifest)
+eval/            scores the coaching rules, and an AI's second opinion, on simulated athletes
 ```
 
 Dependency rule: `domain` ← `data`/`workers`/`ai` ← `features`/`app`. `domain` never imports from
@@ -158,6 +161,14 @@ most four findings in a fixed order, each with one action. `insights/room.ts` te
 long enough for the lifts. `plateau/onPlan.ts` tries each plateau option on a normal week before it is
 offered. `app/useLimiters.ts` feeds the screens; the coach reads the same list through `get_limiters`.
 
+**Has a lift stalled? (ADR 0027).** `plateau/odds.ts` weighs how the lift may have moved against the log
+and returns odds for the last four weeks; `noneGainedOdds` does so for several lifts at once. `engine.ts` turns
+odds into a status and a confidence, `limiters.ts` into words. Every screen, the review and the coach use those.
+
+**The week's review (ADR 0026).** `app/weeklyReview.ts` joins the ranked answer, the changes that are due
+(`app/changeReviews.ts`), the week's facts (`review/week.ts`) and the forecast check (`goals/expectation.ts`),
+and `review/decide.ts` picks exactly one decision. Nothing of it is stored except which week was seen last.
+
 **An even week (ADR 0019).** `week.ts` plans a normal week of the athlete's own plan; `balance.ts`
 uses it to choose each day's extra work, scored by `coverage.ts`. `fixes.ts` turns a finding (a short
 muscle, a left/right gap) into one plan change by trying it on that normal week first.
@@ -173,6 +184,14 @@ muscle, a left/right gap) into one plan change by trying it on that normal week 
   schema validation with limited repair attempts, tool allowlist, untrusted-text framing of notes
   and tool output, no network or mutation tools. Mutations are proposals with exact diffs against a
   base `rev`; accepting applies them in one audited transaction; stale proposals are invalidated.
+- **Prepared questions** (`IntentDef.prepared`): the facts go out with the question, in one go and without
+  tool calls, so the number of calls and the worst-case cost are known before the athlete confirms.
+- **Second opinion (ADR 0026)**: `coach/caseFile.ts` builds the facts without APEX's answer,
+  `coach/secondOpinion.ts` checks the reply sentence by sentence and compares it with APEX's own decision.
+- **One privacy filter** (`coach/sharing.ts`) at the exit of every tool. The preview in Settings runs the same
+  tools through the same filter (`coach/preview.ts`), so it shows what would really be sent.
+- **Every reply is paid for**, also one that is cut off, declined or unreadable. `AiError.billed` carries what the
+  provider reported, and `runAi` counts it toward the athlete's limits.
 - **Offline/no-AI coach**: deterministic summaries and suggestions from the same analytics.
 - **Ask APEX in place (stage 13, ADR 0015)**: a small button on Home (For you), Train, Plan, the
   workout header, Progress, lift detail, Resilience and session review opens a lazily loaded panel
@@ -205,7 +224,8 @@ by `scripts/generate-headers.mjs`; CI fails if they drift. Strict CSP: `default-
 ## 9. Testing
 
 Vitest for pure modules (golden hand-calculated fixtures + fast-check properties), repositories
-(fake-indexeddb), and agent/transport (mock adapter + intercepted fetch). Playwright (mobile and
+(fake-indexeddb), and agent/transport (mock adapter + intercepted fetch). `eval/` scores the coaching
+rules on simulated athletes with a known problem, apart from the gates. Playwright (mobile and
 desktop Chromium projects) against the production build for journeys, offline, reload recovery,
 cross-tab, export/restore, accessibility (axe) and network-capture privacy proofs. See TEST_PLAN.md.
 

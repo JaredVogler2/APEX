@@ -28,6 +28,7 @@ export const SECOND_OPINION_INSTRUCTIONS = `You give a lifter a second opinion o
 
 Judging:
 - Use only the facts in the data. What isn't there is unknown, not a fault.
+- A finding that says "may" is an open question. Decide from the workouts whether it holds.
 - Look for the explanation that covers the most facts, and for the fact that separates it from the others. When one lift stops while the others go up, the reason is usually about that lift. When lifts stop together, it is usually something they share.
 - Estimated maxes go up and down by a few percent for no reason. A single workout proves nothing, and a lighter week is meant to look weaker.
 - The athlete's goals decide what matters. Something small in the way of a goal beats something large that isn't.

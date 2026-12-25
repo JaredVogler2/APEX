@@ -152,6 +152,37 @@ before the next. Status here is updated as stages land.
   Home, Progress and the lift page were looked at on phone and desktop, in light and dark. The estimate,
   the forecast and the stall check were measured on simulated lifters; the numbers are in SCIENCE.md.
 
+### 9. One decision a week, a second opinion, and a score for both ✅
+- **A weekly review** (`/review`, on the Coach tab): what was done and new bests, whether the last four
+  weeks went as APEX had forecast, and exactly one decision for the week ahead. It works without AI. See
+  ADR 0026.
+- **What came of a change counts.** At its review date the log gives a verdict and the athlete keeps it, gives it
+  more weeks or stops it, with Undo. A kept change stays in the plan. What didn't help isn't suggested again
+  for twelve weeks.
+- **Has a lift stalled?** is answered with odds that hold up on simulated lifters, or with "not clear yet".
+  Three lifts that each look a bit flat count together. A falling lift gets less work first, unless it was
+  trained less than before. See ADR 0027.
+- **A second opinion** from the athlete's own AI, on the same facts and without knowing APEX's answer. It picks
+  from changes that APEX has tried on the athlete's week, and every sentence is checked.
+- **The sharing preview** in Settings runs the same code as a real question, so it shows word for word what the
+  coach would read.
+- **Scores** (`npm run eval:coach`): on 320 simulated athletes with one known problem, APEX names it first 66% of
+  the time; when it says "clear", it is right 99% of the time. An AI that picks from the same list could reach
+  66% on the athletes it is asked about, against 63% for APEX's own answer. The numbers and their limits
+  are in SCIENCE.md.
+- **Not run:** `npm run eval:ai` with a real AI. It costs money, so it needs the owner's approval, a key and a
+  limit. It is built and tested with scripted replies, and says beforehand what it would cost.
+- Fixed: every fourth week was meant to be lighter and wasn't, because extra exercises filled the freed
+  minutes; a change that worked was taken out of the plan once it was marked "Improved"; the same change was
+  listed twice while an experiment ran; a stalled lift was described as "being worked on" during a lighter
+  week although nothing ran.
+- Fixed (cost): a reply that was cut off, declined or unreadable was logged at almost no cost although the
+  provider bills it, so the athlete's own spending limit could be passed unnoticed.
+- Fixed (privacy): an earlier answer that drew on recovery data could go along with a follow-up question after
+  that sharing was turned off; the sharing preview showed something other than what was sent.
+- Tests run on 2026-12-25: lint, type check, production build and secret scan clean; 1,176 unit tests passed;
+  the full browser suite on phone and desktop sizes passed (309, 1 skipped by design).
+
 ## Public fitness site and product review (2026-12-06)
 
 The [JaredVogler.com launch route](https://jaredvogler.com/apex-fitness) opens the production APEX project. [The product review](PRODUCT_REVIEW.md) tracks findings, changes, graphics, and storage behavior across the main journeys.
@@ -387,8 +418,10 @@ gateway-preferred AI transport, SVG charts, pure deterministic domain, npm 11 lo
   tendon evidence is sparse and labelled as such.
 - Symptom thresholds are conservative product rules, not a clinical protocol; APEX never diagnoses
   or prescribes rehab / return-to-sport timelines.
-- Coach quality for the new Haiku/Sonnet routing needs an authorized evaluation. Per-tier choices
-  apply to Anthropic connections.
+- How good a real AI is as a coach has not been measured. `npm run eval:ai` is ready for it and needs an
+  authorized key. Per-tier model choices apply to Anthropic connections.
+- With normal good and bad days, many real stalls can't be seen in their first weeks. APEX says "not clear
+  yet" then. The scores in SCIENCE.md come from simulated athletes with one problem each.
 - AI: verified against intercepted responses and the installed SDK, not against the live Anthropic
   API (no authorized credential). Gateways and local models need the deployer to add their origin
   to `deploy/csp.json` and redeploy. Session spend resets on reload (the monthly ledger persists).
@@ -397,9 +430,11 @@ gateway-preferred AI transport, SVG charts, pure deterministic domain, npm 11 lo
 
 ## Next tasks
 - Physical iPhone (Safari + installed PWA) pass of onboarding, a full workout, offline, backup/restore.
-- With the creator's authorization: one live provider check per offered AI mode, and a small eval
-  over the coach intents (schema validity, verified-citation rate, proposal validity, latency, cost);
-  then evaluate the cheaper per-tier model defaults.
+- With the creator's authorization: one live provider check per offered AI mode, and `npm run eval:ai` for the
+  second opinion (about $0.63 for 20 athletes with the default model, at most $3.47). Then decide whether a
+  cheaper model does as well. The other coach questions have no score yet.
+- Supersets for accessories that don't compete, when time is short: the records have a field for them, the time
+  model, the planner and the workout screen don't use it yet.
 - Optional features: QR/NFC equipment tags; on-device video technique analysis (locally hosted pose
   models, validation first).
 - Housekeeping: one-time repository-wide Prettier normalization (not enforced in CI today); startup
