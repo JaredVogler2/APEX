@@ -7,7 +7,7 @@ import { useCallback, useSyncExternalStore } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useDb } from '../../app/db-context'
 import { useAiReadiness } from '../../app/useAi'
-import { estimateTokens, priceFor, worstCaseUsd } from '../../ai/budget'
+import { estimateTokens, formatUsd, priceFor, worstCaseUsd } from '../../ai/budget'
 import { DATA_CATEGORIES, NO_CONSENT, type Consent, type DataCategory } from '../../ai/consent'
 import { asAiError, type AiError } from '../../ai/errors'
 import { modelForTier, route } from '../../ai/routing'
@@ -42,6 +42,9 @@ export async function acknowledge(origin: string, categories: readonly string[])
   await saveAiConfig({ coachAck: { origin, categories: [...categories], at: Date.now() } })
 }
 
+/** What a question without an answer cost, to end a sentence with. */
+export const failedCost = (usd: number | null): string => (usd ? ` The attempt cost at most ${formatUsd(usd)}.` : '')
+
 /** Upper bound for one coach question of a tier (every allowed call at its worst case). */
 export function worstCaseQuestionUsd(config: AiConfig, tier: Tier = 'analyst', intent?: IntentId): number | null {
   const price = priceFor(modelForTier(config, tier), config.customPrice, config.mode)
@@ -61,6 +64,8 @@ export interface CoachRun {
   controller: AbortController
 }
 let current: CoachRun | null = null
+/** From the tap until the answer is stored, so that a second tap can't ask, or pay, twice. */
+let busy = false
 let lastError: { threadId: string; error: AiError } | null = null
 const listeners = new Set<() => void>()
 function emit(): void {
@@ -134,82 +139,22 @@ export function useCoachRunner() {
       } = {},
     ): Promise<string | null> => {
       const resolved = resolveIntent(call)
-      if (!resolved || current) return null
-      const label = (opts.question?.trim() || resolved.def.label(resolved.params as never)).slice(
-        0,
-        1000,
-      )
-      const ctx = ctxFor(db, 'user')
-      const threadId =
-        opts.threadId ?? (await startThread(ctx, { title: label, intentId: call.id })).id
-      lastError = null
-      opts.onThread?.(threadId)
-      await addMessage(ctx, {
-        threadId,
-        role: 'athlete',
-        text: label,
-        intent: call,
-        answer: null,
-        answerSource: null,
-        model: null,
-        costUsd: null,
-        evidence: [],
-        proposals: [],
-        unverified: 0,
-        error: null,
-      })
-      const consent = config?.consent ?? NO_CONSENT
-      const env = await buildCoachEnv(db, {
-        now: Date.now(),
-        tz: systemClock.timeZone(),
-        consent,
-        demo: mode === 'demo',
-      })
-      const record = (
-        r: FinalAnswer,
-        source: 'ai' | 'local',
-        extra: { model?: string | null; costUsd?: number | null } = {},
-      ) =>
-        addMessage(ctx, {
-          threadId,
-          role: 'coach',
-          text: '',
-          intent: call,
-          answer: r.answer,
-          answerSource: source,
-          sharedCategories: r.sharedCategories,
-          model: extra.model ?? null,
-          costUsd: extra.costUsd ?? null,
-          evidence: r.evidence.slice(0, 120),
-          proposals: r.proposals,
-          unverified: r.unverified,
-          error: null,
-        })
-      if (opts.forceLocal || !status?.ready) {
-        await record(await localAnswer(call, env), 'local')
-        return threadId
-      }
-      const controller = new AbortController()
-      setRun({ threadId, progress: [], controller })
+      if (!resolved || busy) return null
+      busy = true
       try {
-        const r = await runCoach({
-          call,
-          question: opts.question,
-          history: opts.threadId ? await historyOf(db, threadId, categoriesFor(call, consent)) : [],
-          env,
-          signal: controller.signal,
-          onProgress: (p) => {
-            if (p.kind === 'tool' && current)
-              setRun({ ...current, progress: [...new Set([...current.progress, p.label])] })
-          },
-        })
-        await record(r, r.source, { model: r.model, costUsd: r.costUsd })
-      } catch (e) {
-        const err = asAiError(e)
+        const label = (opts.question?.trim() || resolved.def.label(resolved.params as never)).slice(
+          0,
+          1000,
+        )
+        const ctx = ctxFor(db, 'user')
+        const threadId =
+          opts.threadId ?? (await startThread(ctx, { title: label, intentId: call.id })).id
+        lastError = null
+        opts.onThread?.(threadId)
         await addMessage(ctx, {
           threadId,
-          role: 'coach',
-          text: '',
+          role: 'athlete',
+          text: label,
           intent: call,
           answer: null,
           answerSource: null,
@@ -218,13 +163,79 @@ export function useCoachRunner() {
           evidence: [],
           proposals: [],
           unverified: 0,
-          error: `${err.title}${err.detail ? ` ${err.detail}` : ''}`.slice(0, 300),
+          error: null,
         })
-        lastError = { threadId, error: err }
+        const consent = config?.consent ?? NO_CONSENT
+        const facts = () =>
+          buildCoachEnv(db, {
+            now: Date.now(),
+            tz: systemClock.timeZone(),
+            consent,
+            demo: mode === 'demo',
+          })
+        const record = (
+          r: FinalAnswer,
+          source: 'ai' | 'local',
+          extra: { model?: string | null; costUsd?: number | null } = {},
+        ) =>
+          addMessage(ctx, {
+            threadId,
+            role: 'coach',
+            text: '',
+            intent: call,
+            answer: r.answer,
+            answerSource: source,
+            sharedCategories: r.sharedCategories,
+            model: extra.model ?? null,
+            costUsd: extra.costUsd ?? null,
+            evidence: r.evidence.slice(0, 120),
+            proposals: r.proposals,
+            unverified: r.unverified,
+            error: null,
+          })
+        if (opts.forceLocal || !status?.ready) {
+          await record(await localAnswer(call, await facts()), 'local')
+          return threadId
+        }
+        const controller = new AbortController()
+        setRun({ threadId, progress: [], controller })
+        try {
+          const r = await runCoach({
+            call,
+            question: opts.question,
+            history: opts.threadId ? await historyOf(db, threadId, categoriesFor(call, consent)) : [],
+            env: await facts(),
+            signal: controller.signal,
+            onProgress: (p) => {
+              if (p.kind === 'tool' && current)
+                setRun({ ...current, progress: [...new Set([...current.progress, p.label])] })
+            },
+          })
+          await record(r, r.source, { model: r.model, costUsd: r.costUsd })
+        } catch (e) {
+          const err = asAiError(e)
+          await addMessage(ctx, {
+            threadId,
+            role: 'coach',
+            text: '',
+            intent: call,
+            answer: null,
+            answerSource: null,
+            model: null,
+            costUsd: err.spentUsd,
+            evidence: [],
+            proposals: [],
+            unverified: 0,
+            error: `${err.title}${err.detail ? ` ${err.detail}` : ''}`.slice(0, 300),
+          })
+          lastError = { threadId, error: err }
+        } finally {
+          setRun(null)
+        }
+        return threadId
       } finally {
-        setRun(null)
+        busy = false
       }
-      return threadId
     },
     [db, mode, config, status],
   )

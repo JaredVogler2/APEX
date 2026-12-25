@@ -224,6 +224,25 @@ test.describe('coach', () => {
     await expect(page.getByTestId('answer-source')).toContainText('On-device summary')
   })
 
+  test('a double tap asks once, and pays once', async ({ page, context }) => {
+    const seen = await scriptedProvider(context)
+    await loadDemo(page)
+    await connectDirect(page, true)
+    await openCoach(page)
+    const goals = page.getByTestId('starter-intents').getByRole('button', { name: 'Where am I on my goals?' })
+    await goals.click()
+    await page.getByRole('dialog', { name: 'Before APEX asks the AI' }).getByRole('button', { name: 'Ask' }).click()
+    await expect(page.getByTestId('coach-answer')).toBeVisible({ timeout: 15_000 })
+    expect(seen).toHaveLength(2)
+    // From now on a tap asks straight away.
+    await openCoach(page)
+    await goals.dblclick()
+    await expect(page.getByTestId('coach-answer')).toBeVisible({ timeout: 15_000 })
+    expect(seen).toHaveLength(4)
+    await openCoach(page)
+    await expect(page.getByRole('main').getByRole('button', { name: /^Where am I on my goals\?\s*\w+ \d+/ })).toHaveCount(2)
+  })
+
   test('memory is athlete-controlled; conversations can be deleted; review hand-off never sends by itself', async ({
     page,
   }) => {

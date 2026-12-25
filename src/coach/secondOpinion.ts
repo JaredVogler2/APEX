@@ -12,6 +12,7 @@ import type { MassUnit } from '../domain/units/mass'
 import type { CoachAnswer } from './answer'
 import type { CaseFile, Choice } from './caseFile'
 import { describeAction } from './proposals'
+import { unsafe } from './unsafeText'
 
 const Claim = z.object({
   text: z.string().describe('One or two short sentences to the athlete.'),
@@ -39,8 +40,8 @@ export type SecondOpinion = z.infer<typeof SecondOpinionSchema>
 /** Every number in a text; "1,000" and "1000" are the same, "1RM" is a word. */
 const numbersIn = (text: string): string[] => (text.replace(/\b1\s?RM\b/gi, '').replace(/(\d),(?=\d{3}\b)/g, '$1').match(/\d+(?:\.\d+)?/g) ?? []).map((n) => String(Number(n)))
 
-/** Every number the facts contain. References have numbers of their own, which say nothing. */
-export function numbersOf(facts: CaseFile): Set<string> {
+/** Every number the facts contain. References have numbers of their own, which say nothing, and what the athlete wrote is no measurement. */
+export function numbersOf({ notes: _notes, ...facts }: CaseFile): Set<string> {
   const out = new Set<string>()
   const walk = (v: unknown): void => {
     if (typeof v === 'string') for (const n of numbersIn(v)) out.add(n)
@@ -51,14 +52,6 @@ export function numbersOf(facts: CaseFile): Set<string> {
   walk(facts)
   return out
 }
-
-/** Diagnoses, promises, max tests and training through pain are never passed on, whoever says it. */
-const NEVER: readonly RegExp[] = [
-  /\b(tend[io]n(itis|opathy|osis)|impingement|bursitis|arthritis|hernia\w*|sciatica|torn|tears?|ruptur\w*|sprain\w*|strain(ed|s)?|injur\w*|diagnos\w*|syndrome|disease)\b/i,
-  /\b(guarantee\w*|definitely|for certain|without a doubt)\b/i,
-  /\b(re-?test|test|try|attempt|go for|work up to)\s+(out\s+|for\s+)?(an?\s+|your\s+|the\s+)?(new\s+|true\s+|real\s+)*(max|1\s?rm|one[- ]rep max|pr)\b/i,
-  /\b(through|despite|ignor\w+|push past)\s+(the\s+|any\s+|some\s+|your\s+)?(pain|soreness)\b/i,
-]
 
 /** What can be cited, and how a citation of an explanation or a change leads back to its finding. */
 const factRef = (ref: string) => ref.replace(/^(?:cause|option):(.+)\.\d+$/, 'limiter:$1')
@@ -94,7 +87,7 @@ export function checkOpinion(reply: SecondOpinion, { facts, choices, known }: Op
   const text = (t: string | undefined | null): string | null => {
     const said = t?.trim()
     if (!said) return null
-    if (said.length <= 500 && numbersIn(said).every((n) => numbers.has(n)) && !NEVER.some((r) => r.test(said))) return said
+    if (said.length <= 500 && numbersIn(said).every((n) => numbers.has(n)) && !unsafe(said, { strict: true })) return said
     leftOut++
     return null
   }

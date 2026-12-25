@@ -22,11 +22,11 @@ it(
     }
     const key = process.env.ANTHROPIC_API_KEY
     if (!key) throw new Error('ANTHROPIC_API_KEY is not set.')
-    const { asked, stopped } = await run(athletes, options, await liveDeps(options, key))
-    const summary = report(athletes, asked, options, stopped)
+    const done = await run(athletes, options, await liveDeps(options, key))
+    const summary = report(athletes, done, options)
     mkdirSync(OUT, { recursive: true })
     const name = `${OUT}/second-opinion-${new Date().toISOString().slice(0, 16).replace(/[-:]/g, '')}`
-    writeFileSync(`${name}.json`, JSON.stringify({ options, spread: USUAL_DAYS, stopped, asked }, null, 1))
+    writeFileSync(`${name}.json`, JSON.stringify({ options, spread: USUAL_DAYS, ...done }, null, 1))
     writeFileSync(`${name}.md`, `${summary}\n`)
     console.log(`\n${summary}\n\nSaved to ${name}.md, with every reply in ${name}.json`)
   },

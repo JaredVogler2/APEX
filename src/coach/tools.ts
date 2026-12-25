@@ -84,8 +84,8 @@ interface ToolDef<I> {
   /** Other categories the result draws on as well while they are shared. */
   uses?: readonly DataCategory[]
   input: z.ZodType<I>
-  /** Catalog facts only: the same for everyone, so general advice about pain may stay. */
-  general?: true
+  /** When the result is catalog facts, the same for everyone: general advice about pain may stay then. */
+  general?(input: I, env: CoachEnv): boolean
   run(input: I, env: CoachEnv, ctx: ToolCtx): Promise<ToolResult> | ToolResult
 }
 
@@ -273,7 +273,7 @@ export const TOOLS = {
     description:
       'Summary of one logged workout (default: the most recent): exercises, sets with loads/reps/RIR, duration vs budget, hard sets.',
     category: 'training',
-    uses: ['notes'],
+    uses: ['notes', 'recovery'],
     input: z.object({ sessionId: z.string().max(100).optional() }),
     async run({ sessionId }, env) {
       const id = sessionId?.replace(/^session:/, '')
@@ -332,7 +332,8 @@ export const TOOLS = {
           status: s.status,
           durationMinutes: Math.round((end - s.startedAt - paused) / 60000),
           timeBudgetMinutes: s.timeBudgetMin,
-          endReason: s.endReason,
+          // Why a workout ended can be how the athlete felt.
+          ...(env.consent.recovery ? { endReason: s.endReason } : {}),
           workSets: sets.filter((x) => x.setType !== 'warmup' && x.completed).length,
           hardSets: sets.filter(hard).length,
           exercises,
@@ -849,7 +850,8 @@ export const TOOLS = {
               return {
                 ref,
                 change: e.title,
-                why: e.reason || null,
+                // What an AI wrote may rest on data that isn't shared any more, or with this provider.
+                why: e.origin === 'coach' ? null : e.reason || null,
                 suggestedBy: SOURCE_LABEL[e.origin],
                 since: e.startedOn,
                 reviewOn: e.reviewOn,
@@ -1267,18 +1269,21 @@ export const TOOLS = {
     description:
       'Catalog facts for one exercise: how to perform it, coaching cues, cautions, muscles, typical reps and evidence notes.',
     category: 'training',
-    general: true,
+    uses: ['notes'],
+    general: ({ exerciseId }, env) => env.exercises.find((x) => x.id === exerciseId)?.source !== 'custom',
     input: z.object({ exerciseId: z.string().max(80) }),
     run({ exerciseId }, env) {
       const e = env.exercises.find((x) => x.id === exerciseId)
       if (!e) throw new ProposalError(`Unknown exerciseId "${exerciseId}".`)
       const id = `exercise:${e.id}`
+      // On an exercise of their own, this is the athlete's note.
+      const typed = e.source === 'custom'
       return {
         title: e.name,
         data: {
           ref: id,
           name: e.name,
-          how: e.action,
+          how: typed && !env.consent.notes ? null : e.action,
           cues: e.cues,
           cautions: e.cautions,
           primary: e.primary,
@@ -1339,6 +1344,7 @@ export const TOOLS = {
     description:
       'The athlete’s N-of-1 experiments (Strength lab): the change tested, windows, status and the deterministic baseline-versus-follow-up comparison (trend-adjusted effect, likely range, smallest worthwhile change, cautions). Read-only; only the athlete can keep, adjust or revert.',
     category: 'training',
+    uses: ['recovery', 'profile'],
     input: z.object({ limit: z.number().int().min(1).max(10).optional() }),
     run({ limit }, env) {
       const list = env.experiments.slice(0, limit ?? 6)
@@ -1346,14 +1352,9 @@ export const TOOLS = {
       const rows = list.map((e) => {
         const ref = `experiment:${e.id}`
         const running = e.status === 'active' || e.status === 'paused'
-        const a = running
-          ? analysisFor(e, {
-              dashboard: env.dashboard,
-              symptoms: env.resilience.symptoms,
-              programs: env.programs,
-              formatKg: (v) => kg(env, v, 1)!,
-            })
-          : null
+        const compare = (share: Record<'recovery' | 'profile', boolean>) =>
+          analysisFor(e, { dashboard: env.dashboard, symptoms: env.resilience.symptoms, programs: env.programs, formatKg: (v) => kg(env, v, 1)! }, share)
+        const a = running ? compare({ recovery: true, profile: true }) : null
         evidence.push({
           id: ref,
           kind: 'experiment',
@@ -1382,7 +1383,8 @@ export const TOOLS = {
                 smallestWorthwhileChange: a.swcKg === null ? null : kg(env, a.swcKg, 1),
                 sessionsBefore: a.baseline.n,
                 sessionsAfter: a.follow.n,
-                cautions: a.cautions,
+                // The verdict is the one on screen. What speaks against it can be body weight, sleep or pain.
+                cautions: compare(env.consent)!.cautions,
               }
             : null,
           decided: e.result
@@ -1625,7 +1627,7 @@ export type ToolRun =
 /** Every category a tool's result can draw on; a plan can always mention why an exercise is out. */
 export function toolCategories(name: ToolName): DataCategory[] {
   const t = TOOLS[name] as ToolDef<unknown>
-  return [...new Set<DataCategory>([t.category, ...(t.uses ?? []), ...(t.general ? [] : ['recovery' as const])])]
+  return [...new Set<DataCategory>([t.category, ...(t.uses ?? []), 'recovery'])]
 }
 
 /** What is said either way, without the hint that something may be missing. */
@@ -1639,7 +1641,7 @@ async function categoriesOf(t: ToolDef<unknown>, input: unknown, env: CoachEnv, 
     const consent = { ...env.consent, ...Object.fromEntries(extra.map((c) => [c, false])) }
     if (facts(await t.run(input, { ...env, consent }, ctx)) !== facts(result)) for (const c of extra) used.add(c)
   }
-  if (env.consent.recovery && !t.general && facts({ ...result, data: withoutHealth(result.data) }) !== facts(result)) used.add('recovery')
+  if (env.consent.recovery && !t.general?.(input, env) && facts({ ...result, data: withoutHealth(result.data) }) !== facts(result)) used.add('recovery')
   return [...used]
 }
 
@@ -1667,7 +1669,7 @@ export async function runTool(
       error: `Invalid input${issue ? ` at ${issue.path.join('.') || 'root'}: ${issue.message}` : ''}.`,
     }
   }
-  const all = env.consent.recovery || !!t.general
+  const all = env.consent.recovery || !!t.general?.(parsed.data, env)
   try {
     const result = await t.run(parsed.data, env, ctx)
     return { ok: true, result: all ? result : { ...result, data: withoutHealth(result.data) }, used: await categoriesOf(t, parsed.data, env, ctx, result) }

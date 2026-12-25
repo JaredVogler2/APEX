@@ -15,6 +15,7 @@ import type { CoachEnv } from './env'
 import { localAnswer } from './local'
 import { applyProposal, buildFromLimiter, ProposalStore } from './proposals'
 import { localSuggestions, type SuggestionInput } from './suggestions'
+import { unsafe } from './unsafeText'
 import { runTool, TOOL_NAMES } from './tools'
 
 const TRAINING: Consent = { ...NO_CONSENT, training: true }
@@ -134,6 +135,8 @@ describe('the on-device review', () => {
         for (const text of [answer.headline, answer.summary, ...answer.points.map((p) => p.text)].filter(Boolean)) {
           expect(text, name).toMatch(/[.!?]$/)
           expect(text, name).not.toMatch(/undefined|null|NaN|\.\.|\s{2}/)
+          // What an AI may not say, APEX doesn't say either.
+          expect(unsafe(text), text).toBeNull()
         }
         for (const p of answer.points) for (const id of p.evidence) expect(evidence.some((e) => e.id === id), id).toBe(true)
       }

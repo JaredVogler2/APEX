@@ -23,7 +23,11 @@ import { testDb } from '../test/fixtures'
 import { runCoach } from './agent'
 import { buildCoachEnv } from './buildEnv'
 import type { CoachEnv } from './env'
+import { addSymptom, NO_RED_FLAGS } from '../data/repositories/symptoms'
+import { CASES, knownAthlete } from '../test/knownAthlete'
+import { unsafe } from './unsafeText'
 import {
+  INTENTS,
   intentDef,
   offerable,
   resolveIntent,
@@ -85,6 +89,8 @@ function evidenceResolves(r: Awaited<ReturnType<typeof localAnswer>>): void {
   ]
   for (const t of visible)
     expect(t, t).not.toMatch(/\bnull\b|\bundefined\b|\bNaN\b|\[object|\.\.(?!\.)/)
+  // What an AI may not say, APEX doesn't say either.
+  for (const t of [...visible, ...r.answer.followUps, ...r.answer.needs]) expect(unsafe(t), t).toBeNull()
 }
 
 function deps(
@@ -235,6 +241,25 @@ describe('screen actions', () => {
     )
     expect(load.answer.points[0]!.text).toMatch(/^Plan: /)
   })
+
+  it('every action answers an athlete in pain, too, without a word against the safety rules', async () => {
+    const hurt = await knownAthlete({
+      ...CASES.benchStalled,
+      sim: {
+        setup: async (ctx, on) => {
+          on('2026-12-25')
+          await addSymptom(ctx, { phase: 'after', region: 'elbow', side: 'right', pain: 5, quality: 'ache', morningStiffnessMin: 30, redFlags: NO_RED_FLAGS } as never)
+          await addSymptom(ctx, { phase: 'after', region: 'knee', side: 'both', pain: 8, quality: 'sharp', morningStiffnessMin: null, redFlags: NO_RED_FLAGS } as never)
+        },
+      },
+    })
+    const params = { lift: 'bench', exerciseId: 'bench-press', name: 'Bench press', minutes: 50, minutesLeft: 20, weeks: 4 }
+    for (const id of Object.keys(INTENTS) as (keyof typeof INTENTS)[]) {
+      const r = await localAnswer({ id, params }, hurt.env)
+      expect(r.answer.headline.length, id).toBeGreaterThan(0)
+      evidenceResolves(r)
+    }
+  }, 60_000)
 
   it('in-workout tools read the active session, exercise cues and safe substitutes with evidence', async () => {
     const { db } = await demo()

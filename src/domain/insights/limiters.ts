@@ -458,6 +458,13 @@ function sinceLighterWeek(i: LimiterInput): number | null {
   return ends.length ? Math.min(...ends) : null
 }
 
+/** What a trial for all lifts is called. Its other name says that the athlete is losing weight. */
+const SLEEP_AND_FOOD = { title: 'Two weeks for sleep and food', test: 'Worked if a lift beats its recent best after the two weeks.' }
+
+/** The same trials, by names that give nothing away about body weight. */
+export const withoutWeight = <T extends { kind: string; liftKey: string | null; title: string; test: string | null }>(trials: readonly T[]): T[] =>
+  trials.map((x) => (x.kind === 'recovery-focus' && x.liftKey === 'all' ? { ...x, ...SLEEP_AND_FOOD } : x))
+
 /**
  * Lifts that stop at the same time: shared causes one by one, the cheapest to rule out first. Null
  * once they have been tried, so that each lift gets its own change.
@@ -482,7 +489,7 @@ function together(i: LimiterInput, reports: readonly PlateauReport[], odds: numb
     if (needsRest)
       return { type: 'lighter-week', title: 'Take a lighter week now', detail: 'Fewer sets and lighter weights for 7 days, starting today. Your plan does it for you.', test: 'Worked if your next two normal weeks match or beat your best.', reviewDays: 7 }
     if (!tried)
-      return { type: 'trial', lift: 'all', kind: 'recovery-focus', exerciseId: null, hypothesis: 'recovery', status: 'plateau', title: 'Two weeks for sleep and food', detail: `${rested !== null && rested <= LONG_WITHOUT_REST_DAYS ? 'You had a lighter week recently, so rest from training isn’t what is missing. ' : ''}Keep training with the weights you have, and give sleep and food the attention.`, test: 'Worked if a lift beats its recent best after the two weeks.', reviewDays: 14 }
+      return { type: 'trial', lift: 'all', kind: 'recovery-focus', exerciseId: null, hypothesis: 'recovery', status: 'plateau', ...SLEEP_AND_FOOD, detail: `${rested !== null && rested <= LONG_WITHOUT_REST_DAYS ? 'You had a lighter week recently, so rest from training isn’t what is missing. ' : ''}Keep training with the weights you have, and give sleep and food the attention.`, reviewDays: 14 }
     const next = recommendedTemplate('intermediate', i.plan.daysPerWeek ?? templateById(i.plan.templateId)?.daysPerWeek ?? null).template
     return { type: 'plan', templateId: next.id, minutes: i.context().usualMin, title: `Move up to ${next.name}`, detail: 'You have got what you can from adding weight every workout. This plan mixes heavier and lighter days, so each lift gets a new reason to grow.', test: 'Worked if two of your lifts have a new best within six weeks.', reviewDays: 42 }
   }

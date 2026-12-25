@@ -35,7 +35,7 @@ import { planReadiness, SETTINGS } from '../data/settings'
 import type { Dashboard } from '../domain/analytics/dashboard'
 import { allExercises, setCustomExercises } from '../domain/catalog/catalog'
 import type { CatalogExercise } from '../domain/catalog/types'
-import type { LimiterAnswer } from '../domain/insights/limiters'
+import { withoutWeight, type LimiterAnswer } from '../domain/insights/limiters'
 import { planChanges } from '../domain/planner/changes'
 import { reviewInvestigationCheck, reviewTrainingFocus, trainingFocusDose } from '../domain/strength/focusReview'
 import { addDays } from '../domain/time/time'
@@ -184,7 +184,7 @@ export async function buildCoachEnv(
       }
     : null
   const log = profile && planner ? await loadWeekLog(db, asOf, workoutsPerWeek(planner, profile)) : null
-  const changes = planChanges({ asOf, edits: planEdits, effects: planner?.editEffects ?? [], interventions, focuses, experiments })
+  const changes = (share: LimiterShare) => planChanges({ asOf, edits: planEdits, effects: planner?.editEffects ?? [], interventions: share.profile ? interventions : withoutWeight(interventions), focuses, experiments })
   return {
     now: opts.now,
     asOf,
@@ -198,7 +198,7 @@ export async function buildCoachEnv(
     planner,
     goals: profile ? goalViews({ profile, dash: dashboard, plateau: judged, goals, planner, tz: opts.tz }) : [],
     limiters: ranked,
-    review: profile && planner && ranked && log ? (share) => weeklyReview({ profile, dash: dashboard, planner, plateau: judged, answer: ranked(share), changes, log }) : null,
+    review: profile && planner && ranked && log ? (share) => weeklyReview({ profile, dash: dashboard, planner, plateau: share.profile ? judged : { ...judged, interventions: withoutWeight(judged.interventions) }, answer: ranked(share), changes: changes(share), log }) : null,
     strengthBenchmarks,
     weaknessHistory: focuses,
     trainingFocus: goalFocus

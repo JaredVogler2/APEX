@@ -5,8 +5,8 @@ Date: 2026-12-25 · Status: accepted · Adds to ADR 0018 and ADR 0022
 ## Context
 APEX could say "too little work for this lift" and then offer smaller weight jumps, because one more set had
 no room. Measured on every plan, that was the answer for a stalled squat or deadlift on the default plan
-at the default 50 minutes, and for six of the eight plans at 40 minutes. The rule that no change may ever cost
-another lift a set protected a bench press with eleven hard sets a week from giving up one.
+at the default 50 minutes, and at 40 minutes for at least one lift on every plan past the first year. The rule
+that no change may ever cost another lift a set protected a bench press with eleven hard sets a week from giving up one.
 
 The same measurement showed two smaller faults in short workouts. A tendon exercise was put on the day where
 most of its own sets survived, even if a day existed where the lifts lost none. And once trimming had taken
@@ -31,7 +31,8 @@ work got their own sets back.
 ## Consequences
 - At 50 minutes every plan except the 2-day plan and the advanced 4-day plan has room for one more set of any
   lift. Those two lack it for the deadlift only and say that 60 minutes would do.
-- Over eight plans and ten lengths, short workouts keep 8 more lift sets in total, and no tendon day is lost.
+- Over nine plans and ten lengths, short workouts keep 8 more lift sets in total (1,569 instead of 1,561). Tendon
+  work loses 3 of 425 sets and no day.
 - Ten hard sets a week as "plenty" follows the dose–response studies in SCIENCE.md. It is a product rule, not a
   personal limit.
 - The example data now follows this plan, with a deadlift that stopped improving, so the first thing a visitor

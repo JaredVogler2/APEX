@@ -107,8 +107,9 @@ export function AiBudget({
         </div>
         <p className="text-[13px] text-text-2">
           Every request is checked against these limits before it is sent, assuming the longest
-          possible reply. This is a local safeguard, not a billing cap — set a spend limit in your
-          provider console too.
+          possible reply. A reply that is stopped or breaks off counts at its highest possible cost,
+          because nobody says what it really was. This is a local safeguard, not a billing cap — set
+          a spend limit in your provider console too.
         </p>
         <Button
           size="sm"

@@ -85,14 +85,15 @@ describe('a run with a real AI', () => {
 
   it('asks Anthropic as the app does, and never writes the key down', async () => {
     const f = fakeFetch(() => says(guess(athletes.stalled, 'best')))
-    const { asked, stopped } = await run([athletes.stalled], options, await wire(options, f))
-    expect(stopped).toBeNull()
+    const done = await run([athletes.stalled], options, await wire(options, f))
+    const { asked } = done
+    expect(done).toMatchObject({ stopped: null, calls: 1, costUsd: expect.closeTo(0.018, 6) })
     expect(f.calls[0]!.url).toBe('https://api.anthropic.com/v1/messages')
     expect(f.calls[0]!.headers.get('authorization')).toBe(`Bearer ${KEY}`)
     expect(f.calls[0]!.body).toMatchObject({ model: MODEL, max_tokens: 8000, output_config: { effort: 'medium' } })
     // $2 per million read and $10 per million written.
     expect(asked[0]).toMatchObject({ outcome: 'answered', models: [MODEL], costUsd: expect.closeTo(0.018, 6), row: { right: true } })
-    const text = report([athletes.stalled], asked, options, stopped)
+    const text = report([athletes.stalled], done, options)
     expect(text).toContain('Asked 1 question in 1 call for $0.02')
     expect(text).toMatch(/\| The AI \| 100% .*\n\| APEX’s own answer \| 100% /)
     expect(text).toMatch(/Always “change nothing” \| 0%/)
@@ -103,11 +104,44 @@ describe('a run with a real AI', () => {
     const f = fakeFetch(() => says(guess(athletes.stalled, 'best'), 8000))
     // A question can cost $0.18 in two calls, so the third doesn't fit.
     const o = { ...options, times: 9, maxUsd: 0.25 }
-    const { asked, stopped } = await run([athletes.stalled], o, await wire(o, f))
-    expect(stopped).toMatch(/limit/i)
-    expect(asked.length).toBeLessThan(4)
-    expect(asked.reduce((t, a) => t + a.costUsd, 0)).toBeLessThanOrEqual(0.25)
-    expect(report([athletes.stalled], asked, o, stopped)).toContain('Stopped early')
+    const done = await run([athletes.stalled], o, await wire(o, f))
+    expect(done.stopped).toMatch(/limit/i)
+    expect(done.asked.length).toBeLessThan(4)
+    expect(done.costUsd).toBeLessThanOrEqual(0.25)
+    expect(report([athletes.stalled], done, o)).toContain('Stopped early')
+  })
+
+  it('counts what was spent on a question that ended the run', async () => {
+    // The first reply is no good, and by the second the key no longer works.
+    const f = fakeFetch(() => (f.calls.length === 1 ? says('I would bench more.', 8000) : jsonResponse(401, { type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } })))
+    const done = await run([athletes.stalled], options, await wire(options, f))
+    expect(done).toMatchObject({ asked: [], stopped: expect.any(String), calls: 2, costUsd: expect.closeTo(0.088, 6) })
+    expect(report([athletes.stalled], done, options)).toContain('- Asked 0 questions in 2 calls for $0.09. Stopped early:')
+  })
+
+  it('asks about the same athlete one after the other, so that every answer is a new one', async () => {
+    let [now, most] = [0, 0]
+    const f = fakeFetch(() => says(guess(athletes.stalled, 'best')))
+    const o = { ...options, times: 3 }
+    const deps = await wire(o, f)
+    const watched: AiDeps = {
+      ...deps,
+      createAdapter: async (c) => {
+        const adapter = await deps.createAdapter(c)
+        return {
+          ...adapter,
+          send: async (req) => {
+            most = Math.max(most, ++now)
+            await new Promise((r) => setTimeout(r, 5))
+            return adapter.send(req).finally(() => now--)
+          },
+        }
+      },
+    }
+    const done = await run([athletes.stalled], o, watched)
+    expect(done.asked).toHaveLength(3)
+    expect(f.calls).toHaveLength(3)
+    expect(most).toBe(1)
   })
 
   it('stops when the next question would fail for the same reason, but not for a hiccup', async () => {

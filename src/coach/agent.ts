@@ -156,15 +156,19 @@ export const openingFragments = (env: CoachEnv): ContextFragment[] => contextFra
 export async function runCoach(req: CoachRequest, deps: AiDeps = defaultDeps()): Promise<CoachResult> {
   // Every call ends in the usage log, whether its reply was any good or not.
   const costs: (number | null)[] = []
-  const result = await answerWithAi(req, {
-    ...deps,
-    record: (e) => {
-      costs.push(e.costUsd)
-      return deps.record(e)
-    },
-  })
-  const known = costs.flatMap((c) => c ?? [])
-  return { ...result, costUsd: costs.length && known.length === costs.length ? known.reduce((a, b) => a + b, 0) : null }
+  const spent = () => (costs.length && costs.every((c) => c !== null) ? costs.reduce<number>((a, b) => a + b!, 0) : null)
+  try {
+    const result = await answerWithAi(req, {
+      ...deps,
+      record: (e) => {
+        costs.push(e.costUsd)
+        return deps.record(e)
+      },
+    })
+    return { ...result, costUsd: spent() }
+  } catch (e) {
+    throw Object.assign(asAiError(e), { spentUsd: spent() })
+  }
 }
 
 async function answerWithAi(req: CoachRequest, deps: AiDeps): Promise<Unpriced> {
@@ -197,6 +201,8 @@ async function answerWithAi(req: CoachRequest, deps: AiDeps): Promise<Unpriced> 
   const sharedCategories = new Set<DataCategory>(context.map((f) => f.category))
   for (const turn of history)
     for (const category of turn.sharedCategories ?? []) sharedCategories.add(category)
+  // A condition the athlete named themselves may be named in the answer.
+  const said = [question, ...history.map((t) => t.question), ...(req.env.consent.notes ? req.env.memories.map((m) => m.text) : [])].join('\n')
   const messages: AiMessage[] = [
     {
       role: 'user',
@@ -279,7 +285,7 @@ async function answerWithAi(req: CoachRequest, deps: AiDeps): Promise<Unpriced> 
     if (answer) {
       req.onProgress?.({ kind: 'done' })
       return {
-        ...finalizeAnswer(answer, registry, proposals),
+        ...finalizeAnswer(answer, registry, proposals, { said }),
         source: 'ai',
         sharedCategories: [...sharedCategories],
         model,

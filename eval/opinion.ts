@@ -108,6 +108,7 @@ export async function ask(c: EvalCase, days: number, env: CoachEnv, deps: AiDeps
     }
   } catch (e) {
     const err = asAiError(e)
+    // The run stops here. What the question cost so far is in the run's own count.
     if (HOPELESS.has(err.kind)) throw err
     return { ...base, ...spent(), outcome: ENDS[err.kind] ?? 'failed', problems: [err.message] }
   }

@@ -13,6 +13,7 @@ import { Sheet } from '../../ui/Sheet'
 import { useToast } from '../../ui/Toast'
 import { AnswerCard } from './AnswerCard'
 import {
+  failedCost,
   stopCoach,
   useCoachError,
   useCoachRun,
@@ -178,7 +179,7 @@ function Conversation({
     >
       <p className="font-semibold">{last.error ?? 'No answer.'}</p>
       {error?.hint ? <Banner tone="info">{error.hint}</Banner> : null}
-      <p className="text-[14px] text-text-2">Nothing was changed.</p>
+      <p className="text-[14px] text-text-2">Nothing was changed.{failedCost(last.costUsd)}</p>
       {last.intent ? (
         <Button
           size="sm"

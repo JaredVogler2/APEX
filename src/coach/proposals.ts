@@ -12,6 +12,7 @@ import { acceptIntervention, isTrial } from '../data/repositories/interventions'
 import { acceptPlanEdit, declinePlanEdit, suggestionSettled, type PlanEditDraft } from '../data/repositories/planEdits'
 import { getProfile, standardFor } from '../data/repositories/profile'
 import { fitSession, getActiveSession, logSet, startSession } from '../data/repositories/sessions'
+import { listRestrictions, listSymptoms } from '../data/repositories/symptoms'
 import { z } from 'zod'
 import type { RepoCtx } from '../data/repo'
 import type { PlannedSet, SessionRecord } from '../data/records'
@@ -26,6 +27,7 @@ import { checkExercise } from '../domain/resilience/safety'
 import type { SessionPlan } from '../domain/planner/generate'
 import { templateById } from '../domain/planner/templates'
 import { refitWords, type Refit } from '../domain/session/refit'
+import { localDateOf } from '../domain/time/time'
 import { formatMass, toKg, type MassUnit } from '../domain/units/mass'
 import type { InterventionKind } from '../domain/plateau/interventions'
 import { optionDetail } from '../domain/plateau/onPlan'
@@ -592,6 +594,14 @@ export const planEditDraft = (p: PlanEditProposal): PlanEditDraft => ({
 /** "20 minutes left" is only true for so long. */
 const FIT_HOLDS_MIN = 15
 
+/** A planned workout is for its moment: that day and plan, and what APEX knew of pain, limits and training then. */
+async function workoutIsOld({ db, clock }: RepoCtx, p: Extract<Proposal, { kind: 'workout' }>): Promise<boolean> {
+  const day = (at: number) => localDateOf(at, clock.timeZone())
+  if (day(p.createdAt) !== day(clock.now()) || ((await getActiveProgram(db))?.id ?? null) !== p.programId) return true
+  const trained = await db.sessions.where('startedAt').above(p.createdAt).filter((s) => s.status === 'completed' && s.deletedAt === null).count()
+  return trained > 0 || [...(await listSymptoms(db)), ...(await listRestrictions(db))].some((x) => x.updatedAt > p.createdAt)
+}
+
 export interface ApplyResult {
   proposal: Proposal
   /** The workout to open next. */
@@ -630,6 +640,13 @@ export async function applyProposal(ctx: RepoCtx, p: Proposal): Promise<ApplyRes
       if (await getActiveSession(ctx.db))
         return {
           proposal: done({ status: 'failed', error: 'Finish or end the current workout first.' }),
+        }
+      if (await workoutIsOld(ctx, p))
+        return {
+          proposal: done({
+            status: 'stale',
+            error: 'Something changed since this was planned: the day, your plan, your training, or what you told APEX about pain and limits. Ask again for an up-to-date workout.',
+          }),
         }
       const s = await startSession(ctx, {
         kind: 'generated',

@@ -100,38 +100,54 @@ export async function liveDeps({ model, depth, price, maxUsd }: LiveOptions, key
   }
 }
 
+export interface LiveRun {
+  asked: Asked[]
+  stopped: string | null
+  /** Every call that was made, also for a question that ended without an answer. */
+  calls: number
+  costUsd: number
+}
+
 /** Asks a few at a time, until all are done, the limit is reached, or something fails that would fail again. */
-export async function run(athletes: readonly Athlete[], { times }: Pick<LiveOptions, 'times'>, deps: AiDeps): Promise<{ asked: Asked[]; stopped: string | null }> {
-  // Every athlete once before anyone twice, so that a run that stops early still covers the problems.
-  const queue = Array.from({ length: times }, () => athletes).flat()
-  const asked: Asked[] = []
-  let stopped: string | null = null
-  await Promise.all(
-    Array.from({ length: AT_ONCE }, async () => {
-      while (queue.length && !stopped) {
-        const next = queue.shift()!
-        try {
-          asked.push(await ask(next.case, USUAL_DAYS, next.env, deps))
-        } catch (e) {
-          stopped ??= asAiError(e).message
+export async function run(athletes: readonly Athlete[], { times }: Pick<LiveOptions, 'times'>, deps: AiDeps): Promise<LiveRun> {
+  const out: LiveRun = { asked: [], stopped: null, calls: 0, costUsd: 0 }
+  const counted: AiDeps = {
+    ...deps,
+    record: (e) => {
+      out.calls++
+      out.costUsd += e.costUsd ?? 0
+      return deps.record(e)
+    },
+  }
+  // Every athlete once before anyone twice: a run that stops early still covers the problems, and the
+  // same question is never asked twice at once, which the app would answer with one reply for both.
+  for (let round = 0; round < times && !out.stopped; round++) {
+    const queue = [...athletes]
+    await Promise.all(
+      Array.from({ length: AT_ONCE }, async () => {
+        while (queue.length && !out.stopped) {
+          const next = queue.shift()!
+          try {
+            out.asked.push(await ask(next.case, USUAL_DAYS, next.env, counted))
+          } catch (e) {
+            out.stopped ??= asAiError(e).message
+          }
         }
-      }
-    }),
-  )
-  return { asked, stopped }
+      }),
+    )
+  }
+  return out
 }
 
 const many = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
-export function report(athletes: readonly Athlete[], asked: readonly Asked[], o: LiveOptions, stopped: string | null): string {
+export function report(athletes: readonly Athlete[], { asked, stopped, calls, costUsd: cost }: LiveRun, o: LiveOptions): string {
   const rows = asked.flatMap((a) => a.row ?? [])
   const what = new Map(PROBLEMS.map((p) => [p.id, p.what]))
   const mine = new Map(athletes.map((a) => [a.case.id, a]))
   // The same questions for everyone: only athletes that the AI gave an answer on.
   const same = [...new Set(rows.map((r) => r.id))].map((id) => mine.get(id)!)
   const of = (outcome: Asked['outcome']) => asked.filter((a) => a.outcome === outcome).length
-  const calls = asked.reduce((t, a) => t + a.calls, 0)
-  const cost = asked.reduce((t, a) => t + a.costUsd, 0)
   const served = [...new Set(asked.flatMap((a) => a.models))]
   const perAthlete = new Map<string, Set<string>>()
   for (const r of rows) perAthlete.set(r.id, (perAthlete.get(r.id) ?? new Set()).add(r.said ?? 'nothing'))

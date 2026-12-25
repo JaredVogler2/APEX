@@ -16,6 +16,7 @@ export const LIFT_EXERCISE: Record<LiftKey, string> = {
   deadlift: 'deadlift',
 }
 
+/** `share` leaves out what else changed at the same time, where that is body weight (profile), or sleep and pain (recovery). */
 export function analysisFor(
   exp: Experiment,
   src: {
@@ -24,6 +25,7 @@ export function analysisFor(
     programs: readonly Program[]
     formatKg?: (kg: number) => string
   },
+  share: Record<'recovery' | 'profile', boolean> = { recovery: true, profile: true },
 ): Analysis | null {
   const lift = src.dashboard.lifts.find((l) => l.lift === exp.liftKey)
   if (!lift) return null
@@ -43,18 +45,18 @@ export function analysisFor(
       end: dayNumber(end) < dayNumber(exp.startedOn) ? exp.startedOn : end,
     },
     pauses: exp.pauses,
-    bodyweight: src.dashboard.body.points.map((b) => ({ localDate: b.localDate, kg: b.kg })),
+    bodyweight: share.profile ? src.dashboard.body.points.map((b) => ({ localDate: b.localDate, kg: b.kg })) : [],
     programChanges: src.programs
       .filter((p) => dayNumber(p.startedOn) > dayNumber(exp.startedOn))
       .map((p) => p.startedOn),
-    symptoms: src.symptoms
+    symptoms: (share.recovery ? src.symptoms : [])
       .filter((s) => s.deletedAt === null && REGION_TISSUES[s.region].some((t) => tissues.has(t)))
       .map((s) => ({ localDate: s.localDate, level: classifySymptom(s) }))
       .filter(
         (s): s is { localDate: LocalDate; level: 'caution' | 'stop' | 'urgent' } =>
           s.level === 'caution' || s.level === 'stop' || s.level === 'urgent',
       ),
-    reported: exp.reported,
+    reported: share.recovery ? exp.reported : { ...exp.reported, sleep: false },
     formatKg: src.formatKg,
   })
 }

@@ -91,7 +91,8 @@ test.describe('planner', () => {
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()
     expect(results.violations.map((v) => `${v.id}: ${v.nodes.length}`)).toEqual([])
 
-    // Less than the main lift alone takes at this athlete's pace: the plan says so and still doesn't cut rests.
+    // Less than the main lift of the deadlift day takes alone: the plan says so and still doesn't cut rests.
+    await page.getByRole('radio', { name: 'Deadlift + bench volume' }).click()
     await page.getByRole('radio', { name: '20 min' }).click()
     await expect(page.getByText(/The shortest safe version of this day takes about 2\d minutes\. Warm-ups and rests are never cut to fit\./)).toBeVisible()
     await expect(page.locator('[data-testid^="plan-slot-"]')).toHaveCount(1)

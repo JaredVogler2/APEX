@@ -186,6 +186,8 @@ export interface Billed {
 export class AiError extends Error {
   /** A reply that was cut off, declined or unreadable costs money too. */
   billed: Billed | null = null
+  /** What all calls of the question cost, this one included. Null when no call was made, or a cost is unknown. */
+  spentUsd: number | null = null
   readonly kind: AiErrorKind
   readonly title: string
   readonly hint: string

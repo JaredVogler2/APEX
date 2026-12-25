@@ -255,6 +255,7 @@ export async function runAi<T>(
 
   session.reservedUsd += perCall
   const started = deps.now()
+  let sent = false
   let streamedChars = 0
   const record = async (e: Omit<UsageEntry, 'id' | 'month'>) => {
     try {
@@ -268,6 +269,7 @@ export async function runAi<T>(
     try {
       if (req.signal?.aborted) throw new AiError('aborted')
       const adapter = await deps.createAdapter(ac)
+      sent = true
       const res = await adapter.send<T>({
         model,
         system,
@@ -311,15 +313,14 @@ export async function runAi<T>(
       }
     } catch (e) {
       const err = asAiError(e)
-      // A request that fails or is stopped can cost money too: what the provider counted, or at least what was read.
-      const seen = streamedChars ? estimateTokens('x'.repeat(streamedChars)) : 0
+      // A request that fails or is stopped can cost money too. Where the reply broke off, nobody says how much was
+      // written, reasoning included, so it counts at its highest possible cost.
       const { billed } = err
-      const usage: AiUsage = billed
-        ? { ...billed.usage, outputTokens: billed.complete ? billed.usage.outputTokens : Math.max(billed.usage.outputTokens, seen) }
-        : { inputTokens: seen && inputTokens, outputTokens: seen, cacheReadTokens: 0, cacheWriteTokens: 0 }
-      const cost = billed
-        ? costUsd(priceFor(billed.model, config.customPrice, config.mode) ?? price, usage)
-        : seen && worstCaseUsd(price, inputTokens, seen)
+      const underWay = billed || streamedChars > 0 || (sent && (err.kind === 'aborted' || err.kind === 'timeout'))
+      const usage: AiUsage = billed?.complete
+        ? billed.usage
+        : { inputTokens: underWay ? inputTokens : 0, cacheReadTokens: 0, cacheWriteTokens: 0, ...billed?.usage, outputTokens: underWay ? maxOutputTokens : 0 }
+      const cost = costUsd((billed && priceFor(billed.model, config.customPrice, config.mode)) ?? price, usage)
       await record({
         at: started,
         purpose: req.purpose,

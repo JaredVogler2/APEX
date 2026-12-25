@@ -10,7 +10,7 @@ import { muscleBalance, REGION_INFO } from '../domain/body/muscleBalance'
 import { REGION_LABEL } from '../domain/body/regions'
 import { exerciseName } from '../domain/catalog/catalog'
 import { goalNumbers, goalOutlook } from '../domain/goals/words'
-import { CAUSE, type Limiter, type LimiterAction } from '../domain/insights/limiters'
+import { CAUSE, withoutWeight, type Limiter, type LimiterAction } from '../domain/insights/limiters'
 import type { LiftKey } from '../domain/planner/templates'
 import { shareableReport } from '../domain/plateau/report'
 import { isLighterWeek } from '../domain/review/week'
@@ -152,8 +152,9 @@ export async function caseFile(env: CoachEnv): Promise<ToolResult & { data: Case
   }))
 
   const since = dayNumber(asOf) - TRIED_DAYS
+  const trials = plateau?.interventions ?? []
   const tried = [
-    ...(plateau?.interventions ?? []).flatMap((x) => (x.outcome && x.status !== 'abandoned' ? [{ id: x.id, change: x.title, from: x.startedOn, result: TRIAL_VERDICT[x.outcome].label }] : [])),
+    ...(consent.profile ? trials : withoutWeight(trials)).flatMap((x) => (x.outcome && x.status !== 'abandoned' ? [{ id: x.id, change: x.title, from: x.startedOn, result: TRIAL_VERDICT[x.outcome].label }] : [])),
     ...(planner?.planEdits ?? []).flatMap((x) => (x.reviews.length ? [{ id: x.id, change: x.title, from: x.startedOn, result: EDIT_VERDICT[x.reviews.at(-1)!.verdict].label }] : [])),
   ]
     .filter((x) => dayNumber(x.from) >= since)

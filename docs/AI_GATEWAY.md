@@ -135,4 +135,4 @@ origin → price known → per-request / per-session / per-month budget checked 
 → send through the single outbound boundary (origin re-checked, credential attached there only,
 redirects refused) → validate structured output → record tokens and estimated cost locally (never
 content). Requests start only from an explicit tap; identical in-flight requests are shared; every
-request can be stopped.
+request can be stopped. A reply that is stopped or breaks off counts at its highest possible cost.

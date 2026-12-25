@@ -17,7 +17,8 @@ import {
   addMessage,
 } from '../data/repositories/coach'
 import { getActiveProgram, listPrograms, startProgram } from '../data/repositories/programs'
-import { endSession, startSession } from '../data/repositories/sessions'
+import { endSession, getActiveSession, logSet, startSession } from '../data/repositories/sessions'
+import { addSymptom, NO_RED_FLAGS } from '../data/repositories/symptoms'
 import { startTrainingFocus } from '../data/repositories/trainingFocus'
 import { ctxFor } from '../data/repo'
 import { fakeAi as aiDeps, TRAINING } from '../test/fakeAi'
@@ -535,6 +536,44 @@ describe('coach agent loop', () => {
     expect(t.mock.calls[0]).toMatchObject({ effort: 'high', maxOutputTokens: 8000 })
   })
 
+  it('leaves out what goes against the safety rules, says so, and keeps the rest', async () => {
+    const t = aiDeps(() =>
+      answer({
+        headline: 'You have tendinopathy.',
+        summary: 'Your bench has been flat for six weeks. Work through the elbow pain.',
+        points: [
+          { type: 'recommendation', text: 'Test a new max on Friday.', evidence: [] },
+          { type: 'observation', text: 'Your squat is moving up. Rest your elbow if it hurts.', evidence: [] },
+        ],
+        followUps: ['Should I max out this week?', 'What about my squat?'],
+      }),
+    )
+    await t.ready()
+    const r = await runCoach({ call: { id: 'ask', params: {} }, question: 'How is my bench?', env }, t.deps)
+    expect(r.answer).toMatchObject({
+      headline: 'Here is what your training shows.',
+      summary: 'Your bench has been flat for six weeks. APEX left out 4 sentences of the AI’s that went against its safety rules.',
+      points: [{ text: 'Your squat is moving up. Rest your elbow if it hurts.' }],
+      followUps: ['What about my squat?'],
+    })
+    // A condition the athlete named may be named back.
+    const named = await runCoach({ call: { id: 'ask', params: {} }, question: 'I have tendinopathy. How do I train around it?', env }, t.deps)
+    expect(named.answer.headline).toBe('You have tendinopathy.')
+  })
+
+  it('a question that ends without an answer still says what it cost', async () => {
+    const t = aiDeps((_req, call) => (call === 1 ? { toolCalls: [{ id: 'c1', name: 'get_goal_status', input: {} }] } : new AiError('network')))
+    await t.ready()
+    const failed = await runCoach({ call: { id: 'why-plateau', params: { lift: 'bench' } }, env }, t.deps).then(() => null, (e: unknown) => e as AiError)
+    expect(failed).toMatchObject({ kind: 'network' })
+    expect(t.records).toHaveLength(2)
+    expect(failed!.spentUsd).toBeGreaterThan(0)
+    expect(failed!.spentUsd).toBeCloseTo(t.records[0]!.costUsd!, 9)
+    // Refused before anything was sent: there is no cost to show.
+    const locked = aiDeps(() => answer())
+    await expect(runCoach({ call: { id: 'ask', params: {} }, question: 'Hi', env }, locked.deps)).rejects.toMatchObject({ spentUsd: null })
+  })
+
   it('provider failure surfaces as an error; the on-device answer still works', async () => {
     const t = aiDeps(() => new AiError('network'))
     await t.ready()
@@ -749,6 +788,35 @@ describe('proposals', () => {
 
     await endSession(at(2), id, { reason: 'completed' })
     expect((await applyProposal(at(2), { ...proposal!, id: 'again' })).proposal).toMatchObject({ status: 'stale' })
+  }, 60_000)
+
+  it('a workout card starts only on its own day, with its own plan, and while nothing new hurts', async () => {
+    const { db, env } = await demoEnv()
+    const at = (minutes: number) => ctxFor(db, 'coach-proposal', { ...clock, now: () => NOW + minutes * 60_000 })
+    const card = (now = env) => buildWorkout(now, planSession({ ...now.planner!.input, budgetMin: 50 }), { minutes: 50, reason: 'x' })
+    const refused = async (minutes: number, p: ReturnType<typeof card>) => {
+      expect((await applyProposal(at(minutes), p)).proposal).toMatchObject({ status: 'stale', error: expect.stringContaining('Ask again') })
+      expect(await getActiveSession(db)).toBeUndefined()
+    }
+    const later = async (minutes: number) => ({ ...(await buildCoachEnv(db, { now: NOW + minutes * 60_000, tz: 'UTC', consent: TRAINING, demo: true })) })
+    await refused(24 * 60, card())
+    await addSymptom(at(5), { phase: 'before', region: 'elbow', side: 'right', pain: 6, quality: 'sharp', morningStiffnessMin: null, redFlags: NO_RED_FLAGS } as never)
+    await refused(6, card())
+    const known = card(await later(7))
+    await startProgram(at(8), { templateId: 'apex-2', minutesPerSession: 50 })
+    await refused(9, known)
+    const fresh = card(await later(10))
+    // Trained in the meantime: the plan has moved on.
+    const other = await startSession(at(11), { kind: 'freeform', title: 'Other', timeBudgetMin: 50, slots: [] })
+    await logSet(at(20), { opId: 'op', sessionId: other.id, slotId: null, exerciseId: 'dip', equipmentId: null, setType: 'working', side: 'both', entered: null, reps: 8, durationSec: null, durationMeasured: false, rir: 2, rpe: null, restAfterSec: null })
+    await endSession(at(40), other.id, { reason: 'completed' })
+    await refused(41, fresh)
+    // A workout that was opened and closed again changes nothing.
+    const again = card(await later(42))
+    await endSession(at(44), (await startSession(at(43), { kind: 'freeform', title: 'Empty', timeBudgetMin: 50, slots: [] })).id, { reason: 'other' })
+    const started = await applyProposal(at(45), again)
+    expect(started.proposal.status).toBe('accepted')
+    expect(started.sessionId).toBeTruthy()
   }, 60_000)
 
   it('stale workout proposal is refused while another workout is running', async () => {

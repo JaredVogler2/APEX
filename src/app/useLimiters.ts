@@ -3,7 +3,7 @@ import type { Profile } from '../data/records'
 import { activeEdits, settledKeys } from '../data/repositories/planEdits'
 import { SETTINGS } from '../data/settings'
 import type { Dashboard } from '../domain/analytics/dashboard'
-import { findLimiters, type LimiterAnswer } from '../domain/insights/limiters'
+import { findLimiters, withoutWeight, type LimiterAnswer } from '../domain/insights/limiters'
 import { levelOf } from '../domain/planner/templates'
 import { shareableReport } from '../domain/plateau/report'
 import type { EpochMs } from '../domain/time/time'
@@ -56,7 +56,7 @@ export function limiterAnswer({ profile, dash, resilience, plateau, planner, wei
     },
     context: planner.planContext,
     running: new Set(activeEdits(planner.planEdits).flatMap((e) => e.suggestionKey ?? [])),
-    interventions: plateau.interventions,
+    interventions: share.profile ? plateau.interventions : withoutWeight(plateau.interventions),
     lighterWeeks: plateau.lighterWeeks,
     weight: { goal: share.nutrition ? weightGoal : null, pctPerWeek: share.profile ? plateau.weightPctPerWeek : null },
     withoutPain: !share.recovery,
