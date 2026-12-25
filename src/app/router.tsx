@@ -18,7 +18,8 @@ export type Route =
   | { name: 'session'; id: string }
   | { name: 'session-review'; id: string }
   | { name: 'history' }
-  | { name: 'plan'; budgetMin?: number }
+  | { name: 'plan' }
+  | { name: 'plan-changes' }
   | { name: 'exercises' }
   | { name: 'exercise'; id: string }
   | { name: 'progress'; investigation?: true }
@@ -73,7 +74,8 @@ export function parseRoute(pathname: string): Route {
     case 'train':
       if (b === undefined) return { name: 'train' }
       if (b === 'history') return { name: 'history' }
-      if (b === 'plan') return { name: 'plan' }
+      if (b === 'plan' && c === undefined) return { name: 'plan' }
+      if (b === 'plan' && c === 'changes') return { name: 'plan-changes' }
       break
     case 'session':
       if (validId && c === undefined) return { name: 'session', id: id! }
@@ -129,6 +131,8 @@ export function href(route: Route): string {
       return '/train/history'
     case 'plan':
       return '/train/plan'
+    case 'plan-changes':
+      return '/train/plan/changes'
     case 'session':
       return `/session/${e(route.id)}`
     case 'session-review':
@@ -178,26 +182,12 @@ function subscribe(cb: () => void) {
 }
 const getPath = () => (typeof window === 'undefined' ? '/' : window.location.pathname)
 
-function validPlanBudget(value: unknown): value is number {
-  return typeof value === 'number' && Number.isInteger(value) && value >= 15 && value <= 180
-}
-
-// Keep a one-workout choice in this browser's history entry rather than in the URL.
-function getPlanBudget(): number | undefined {
-  if (typeof window === 'undefined') return undefined
-  const state = window.history.state as { apexPlanBudgetMin?: unknown } | null
-  const value = state?.apexPlanBudgetMin
-  return validPlanBudget(value) ? value : undefined
-}
-
 export function usePathname(): string {
   return useSyncExternalStore(subscribe, getPath, () => '/')
 }
 
 export function useRoute(): Route {
-  const route = parseRoute(usePathname())
-  const budgetMin = useSyncExternalStore(subscribe, getPlanBudget, () => undefined)
-  return route.name === 'plan' && budgetMin !== undefined ? { name: 'plan', budgetMin } : route
+  return parseRoute(usePathname())
 }
 
 function depth(): number {
@@ -207,12 +197,8 @@ function depth(): number {
 
 export function navigate(to: string | Route, opts: { replace?: boolean } = {}): void {
   const path = typeof to === 'string' ? to : href(to)
-  const budgetMin =
-    typeof to !== 'string' && to.name === 'plan' && validPlanBudget(to.budgetMin)
-      ? to.budgetMin
-      : undefined
-  if (path === window.location.pathname + window.location.search && budgetMin === getPlanBudget()) return
-  const state = { apexDepth: depth() + (opts.replace ? 0 : 1), apexPlanBudgetMin: budgetMin }
+  if (path === window.location.pathname + window.location.search) return
+  const state = { apexDepth: depth() + (opts.replace ? 0 : 1) }
   if (opts.replace) window.history.replaceState(state, '', path)
   else window.history.pushState(state, '', path)
   window.scrollTo({ top: 0 })

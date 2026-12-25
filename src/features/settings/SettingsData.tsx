@@ -360,6 +360,7 @@ const TABLE_LABELS: Record<DataTable, string> = {
   coachMemories: 'Coach memories',
   experiments: 'Experiments',
   trainingFocuses: 'Training focuses',
+  planEdits: 'Plan changes',
 }
 
 function ImportCard() {

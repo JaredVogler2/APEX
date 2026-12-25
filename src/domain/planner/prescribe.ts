@@ -13,11 +13,12 @@ import { holdTarget, topTarget, type LoadChange, type Target } from './progressi
 import type { LiftKey, Phase, Scheme, SlotSpec } from './templates'
 
 export interface Work {
-  spec: SlotSpec & { priority: 1 | 2 | 3 | 4 }
+  spec: SlotSpec
   ex: CatalogExercise
   scheme: Scheme
   rationale: string[]
   substitutedFor?: string
+  from?: 'plateau'
   hold: boolean
   maxLoadKg: number | null
   backoffDelta: number
@@ -54,6 +55,8 @@ export interface SupportOptions {
   /** Reps to leave, when different from the usual two. */
   rir?: number
   incrementFactor?: number
+  /** One-sided work: one more set on this side. */
+  extraSide?: 'left' | 'right'
 }
 
 export interface SupportWork {
@@ -77,11 +80,8 @@ export function supportWork(ex: CatalogExercise, input: PlannerInput, phase: Pha
       hold: o.hold,
       easier: phase === 'review' || input.readiness === 'low',
     })
-    return {
-      prescription: base.map((s) => ({ ...s, targetDurationSec: t.durationSec, targetLoadKg: t.loadKg })),
-      rationale: t.reasons.join(' '),
-      change: t.change,
-    }
+    const holds = base.map((s) => ({ ...s, targetDurationSec: t.durationSec, targetLoadKg: t.loadKg }))
+    return { prescription: withExtraSide(holds, o.extraSide), rationale: t.reasons.join(' '), change: t.change }
   }
   const range = accessoryRange(ex)
   const rir = o.rir ?? 2
@@ -129,14 +129,23 @@ export function supportWork(ex: CatalogExercise, input: PlannerInput, phase: Pha
   const switchRest = base.find((s) => s.side === 'left')?.restSec ?? 15
   const fullRest = base.find((s) => s.side === 'right')?.restSec ?? defaultRest(ex, o.role)
   const pairs = base.filter((s) => s.side === 'left')
+  const sets = pairs.flatMap((s) =>
+    weakerFirst.map((side, i) => planned(side === 'left' ? left : right, { ...s, side, restSec: i === 0 ? switchRest : fullRest })),
+  )
   return {
-    prescription: pairs.flatMap((s) =>
-      weakerFirst.map((side, i) => planned(side === 'left' ? left : right, { ...s, side, restSec: i === 0 ? switchRest : fullRest })),
-    ),
+    prescription: withExtraSide(sets, o.extraSide),
     rationale: `${differ ? 'Each side follows its own log, weaker side first. ' : ''}${t.reasons.join(' ')}`,
     change: t.change,
     ...(t.last ? { lastLoadKg: t.last.loadKg } : {}),
   }
+}
+
+/** Adds one more set on the side that needs it, after a full rest. */
+function withExtraSide(sets: PlannedSetLike[], side: 'left' | 'right' | undefined): PlannedSetLike[] {
+  const last = side && sets.findLast((s) => s.side === side)
+  if (!last) return sets
+  const rest = Math.max(...sets.map((s) => s.restSec))
+  return [...sets, { ...last, restSec: rest }]
 }
 
 export function buildSlot(w: Work, input: PlannerInput, phase: Phase): PlannedSlot {
@@ -149,16 +158,23 @@ export function buildSlot(w: Work, input: PlannerInput, phase: Phase): PlannedSl
     optional: spec.priority >= 3,
     ...(spec.lift ? { lift: spec.lift } : {}),
     ...(w.substitutedFor ? { substitutedFor: w.substitutedFor } : {}),
+    ...(spec.editId ? { editId: spec.editId } : {}),
+    ...(spec.today ? { today: true } : {}),
+    ...(w.from ? { from: w.from } : {}),
   }
+
+  // A number picked for today is used as it is; the weekly number gets lighter in review weeks.
+  const exact = spec.today ? spec.sets : undefined
 
   if (spec.role === 'resilience' || ex.category === 'resilience' || ex.tracking === 'time' || spec.scheme === 'accessory') {
     const role = spec.role === 'resilience' || ex.category === 'resilience' ? 'resilience' : 'accessory'
     const work = supportWork(ex, input, phase, {
-      sets: role === 'resilience' ? 2 : reviewSets(scheme.straight?.sets ?? 3, phase),
+      sets: exact ?? (role === 'resilience' ? (spec.sets ?? 2) : reviewSets(spec.sets ?? scheme.straight?.sets ?? 3, phase)),
       role,
       hold: w.hold,
       maxLoadKg: w.maxLoadKg,
       incrementFactor: w.incrementFactor,
+      ...(spec.extraSide ? { extraSide: spec.extraSide } : {}),
     })
     return {
       ...common,
@@ -204,12 +220,14 @@ export function buildSlot(w: Work, input: PlannerInput, phase: Phase): PlannedSl
     sets.push({ ...base, setType: 'top', targetReps: scheme.top.reps, targetRepsMax: null, targetLoadKg: load, targetRir: target.rir, restSec: rest })
     if (w.extra.includes('heavy-single') && e1rm !== null)
       sets.push({ ...base, setType: 'top', targetReps: 1, targetRepsMax: null, targetLoadKg: roundDown(Math.min(loadForReps(e1rm, 1, 2), (load ?? 0) * 1.08)), targetRir: 2, restSec: rest })
-    const n = Math.max(1, reviewSets(scheme.backoff!.sets, phase) + w.backoffDelta)
+    // One work set in total means the top set alone.
+    const backoffs = spec.sets !== undefined ? spec.sets - 1 : scheme.backoff!.sets
+    const n = backoffs === 0 || exact ? backoffs : Math.max(1, reviewSets(backoffs, phase) + w.backoffDelta)
     for (let i = 0; i < n; i++)
       sets.push({ ...base, setType: 'backoff', targetReps: scheme.backoff!.reps, targetRepsMax: null, targetLoadKg: load !== null ? roundDown(load * scheme.backoff!.pct) : null, targetRir: target.rir + 1, restSec: rest })
   } else {
     const st = scheme.straight!
-    const n = Math.max(1, reviewSets(st.sets, phase) + (spec.role === 'main' ? w.backoffDelta : 0))
+    const n = exact ?? Math.max(1, reviewSets(spec.sets ?? st.sets, phase) + (spec.role === 'main' ? w.backoffDelta : 0))
     for (let i = 0; i < n; i++)
       sets.push({ ...base, setType: 'working', targetReps: st.reps, targetRepsMax: target.repsMax, targetLoadKg: load, targetRir: target.rir, restSec: rest })
   }

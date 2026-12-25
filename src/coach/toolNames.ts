@@ -26,6 +26,7 @@ export const TOOL_NAMES = [
   'get_workout_energy',
   'get_fueling_plan',
   'propose_program_change',
+  'propose_plan_edit',
   'propose_workout',
   'propose_set_log',
   'propose_intervention',

@@ -86,7 +86,8 @@ deadline so reloads, background throttling and screen lock cannot drift it — `
 `sessionId`, `order`, `exerciseId`, `equipmentId?`, `role` (`main`/`secondary`/`accessory`/
 `resilience`), `prescription` (`sets[]` of `{setType, targetReps?, targetRepsMax?, targetLoadKg?,
 targetRir?, targetDurationSec?, restSec, tempo?, side?}`), `status` (`pending`/`active`/`done`/
-`skipped`), `skipReason?`, `substitutedFrom?`, `supersetGroup?`, `addedMidSession`.
+`skipped`), `skipReason?`, `substitutedFrom?`, `supersetGroup?`, `addedMidSession`, `planEditId?`
+(the plan change that put it there).
 
 ### `sets` (actual performed sets — the ground truth)
 `sessionId`, `slotId?`, `exerciseId`, `equipmentId?`, `opId` (client idempotency key: a repeated
@@ -137,6 +138,18 @@ it), `status` (`active`/`superseded`/`archived`), `version`, `parentId?` (previo
 carry `programId`, `dayKey`, the day label as `title` and `planEstimateSec` for planned-vs-actual.
 Onboarding creates version 1 in the same transaction as the profile.
 
+### `planEdits` (v9)
+The athlete's accepted, ended and declined changes to the weekly plan (ADR 0018): `kind`
+(`add`/`swap`/`remove`/`sets`), `exerciseId`, `withExerciseId?` (swap), `dayKey?` with `templateId?`
+(one plan day; null = every day it fits), `sets?`, `timesPerWeek?`, `side?` (one extra set for that
+side), `purpose` (`preference`/`muscle`/`tendon`/`weakness`/`side`/`plateau`/`goal`/`comfort`),
+`origin` (`athlete`/`balance`/`sides`/`limiter`/`goal`/`coach`), `title`, `reason`,
+`suggestionKey?` (what it was meant to move; a "no" is remembered by it), `evidence[]`,
+`prediction?` (`metric`, `target`, `label`, `baseline`, `expected`), `reviews[]` (date, verdict,
+measured value, times done, decision), `status` (`active`/`ended`/`rejected`), `startedOn`,
+`reviewOn?`, `endedOn?`, `endReason?` (`stopped`/`replaced`). A rejection is a preference record
+only. The published template is never modified.
+
 ### `interventions` (v4, stage 06)
 Plateau changes and planned deloads: `liftKey` (`bench`/`squat`/`deadlift`/`all`), `kind`
 (`hold-load`, `smaller-increments`, `add-backoff`, `reduce-volume`, `redistribute-frequency`,
@@ -169,7 +182,9 @@ Theme, units, feature flags (`lab`, `voice`, `bodyImport`; others reserved), tim
 screen wake lock (`timer.wakeLock`), `input.voiceConsentAt` (when the voice disclosure was accepted),
 body-figure choice, storage nudges,
 `coach.suggestionsHidden` (suggestion ID → hidden-until epoch ms, written by "Not now" / dismiss on
-Home's For you; pruned of expired entries on write; safety notices ignore it). (AI configuration
+Home's For you; pruned of expired entries on write; safety notices ignore it), `training.today`
+(choices for today's workout only: day, minutes, readiness and one-off exercise changes; ignored
+once the date has passed, cleared when a workout starts). (AI configuration
 lives in the separate device-level `apex-ai` database below.)
 
 ### `coachThreads`, `coachMessages`, `coachMemories` (v6)
@@ -235,6 +250,7 @@ confirmation.
 - v5 → v6 (stage 09): `coachThreads`, `coachMessages`, `coachMemories` (additive; imports of older
   files get empty tables).
 - v4 → v5 (stage 07): `programs` table (additive).
+- v8 → v9: `planEdits` table (additive; older exports import with an empty table).
 
 Dexie `version(n).stores(...).upgrade(fn)`. Rules: never drop user data silently; each upgrade has a
 test that opens a frozen fixture of the previous version and verifies the result; import of an

@@ -8,6 +8,8 @@ import { BODY_REGIONS } from '../domain/body/muscleBalance'
 import { REGION_IDS, TISSUE_IDS } from '../domain/body/regions'
 import { MOVEMENT_PATTERNS, MUSCLE_IDS } from '../domain/catalog/types'
 import { ID_RE } from '../domain/ids/ids'
+import { EDIT_KINDS, EDIT_PURPOSES, EDIT_SOURCES } from '../domain/planner/edits'
+import { PLAN_METRICS, PLAN_VERDICTS } from '../domain/planner/editReview'
 import { isLocalDate } from '../domain/time/time'
 
 export const IdSchema = z.string().regex(ID_RE, 'invalid id')
@@ -282,6 +284,8 @@ export const SlotSchema = z.object({
   rationale: ShortText.optional(),
   focusId: IdSchema.optional(),
   focusTrial: z.number().int().positive().optional(),
+  /** The plan change this exercise came from, when there is one. */
+  planEditId: IdSchema.optional(),
 })
 export type Slot = z.infer<typeof SlotSchema>
 
@@ -574,6 +578,7 @@ export const SlotDraftSchema = z.object({
   rationale: ShortText.optional(),
   focusId: IdSchema.optional(),
   focusTrial: z.number().int().positive().optional(),
+  planEditId: IdSchema.optional(),
 })
 export type SlotDraft = z.infer<typeof SlotDraftSchema>
 
@@ -628,6 +633,62 @@ export const ProgramSchema = z.object({
   changeNote: ShortText.nullable(),
 })
 export type Program = z.infer<typeof ProgramSchema>
+
+/**
+ * A change to the weekly plan (v9): add, swap, take out or re-size one exercise. `source` says how
+ * the record was written; `origin` says who suggested the change. Nothing is applied until the
+ * athlete accepts it, and a declined suggestion is stored only so that it isn't repeated.
+ */
+export const PlanEditSchema = z
+  .object({
+    ...meta,
+    ...soft,
+    kind: z.enum(EDIT_KINDS),
+    exerciseId: IdSchema,
+    withExerciseId: IdSchema.nullable(),
+    /** Null = every day the change fits. Belongs to `templateId`. */
+    dayKey: z.string().min(1).max(8).nullable(),
+    templateId: z.string().max(40).nullable(),
+    sets: z.number().int().min(1).max(8).nullable(),
+    timesPerWeek: z.number().int().min(1).max(6).nullable(),
+    side: z.enum(['left', 'right']).nullable(),
+    purpose: z.enum(EDIT_PURPOSES),
+    origin: z.enum(EDIT_SOURCES),
+    title: ShortText.min(1),
+    reason: z.string().max(600),
+    /** Identifies the finding behind a suggestion ("balance:side-delts"), so it isn't made twice. */
+    suggestionKey: z.string().max(160).nullable(),
+    evidence: z.array(z.object({ label: ShortText, value: ShortText })).max(12),
+    /** What should be different at the review, in numbers. */
+    prediction: z
+      .object({
+        metric: z.enum(PLAN_METRICS),
+        target: z.string().min(1).max(80),
+        label: ShortText,
+        baseline: z.number().finite().nullable(),
+        expected: z.number().finite(),
+      })
+      .nullable(),
+    status: z.enum(['active', 'ended', 'rejected']),
+    startedOn: LocalDateSchema,
+    reviewOn: LocalDateSchema.nullable(),
+    endedOn: LocalDateSchema.nullable(),
+    endReason: z.enum(['stopped', 'replaced']).nullable(),
+    reviews: z
+      .array(
+        z.object({
+          on: LocalDateSchema,
+          verdict: z.enum(PLAN_VERDICTS),
+          measured: z.number().finite().nullable(),
+          sessionsDone: z.number().int().min(0).max(500),
+          action: z.enum(['keep', 'extend', 'stop']),
+        }),
+      )
+      .max(24),
+  })
+  .refine((e) => e.kind !== 'swap' || (e.withExerciseId !== null && e.withExerciseId !== e.exerciseId), 'a swap needs a different exercise')
+  .refine((e) => e.kind !== 'sets' || e.sets !== null || e.side !== null, 'a change of sets needs a number or a side')
+export type PlanEditRecord = z.infer<typeof PlanEditSchema>
 
 const CoachEvidenceSchema = z.object({
   id: z.string().max(160),

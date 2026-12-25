@@ -18,6 +18,7 @@ import {
   BodyMetricSchema,
   BodyCompSchema,
   InterventionSchema,
+  PlanEditSchema,
   ProgramSchema,
   CoachThreadSchema,
   CoachMessageSchema,
@@ -73,6 +74,7 @@ export const TABLE_SCHEMAS: Record<DataTable, z.ZodType> = {
   coachMemories: CoachMemorySchema,
   experiments: ExperimentSchema,
   trainingFocuses: TrainingFocusSchema,
+  planEdits: PlanEditSchema,
 }
 
 const PRIMARY_KEY: Partial<Record<DataTable, string>> = { settings: 'key' }
@@ -312,6 +314,8 @@ export function migrateTables(
     if (!out.trainingFocuses) out.trainingFocuses = focus ? [focus] : []
     if (out.settings) out.settings = out.settings.filter((row) => row !== oldFocus)
   }
+  // v8 → v9: plan changes added.
+  if (fromVersion < 9 && !out.planEdits) out.planEdits = []
   return out
 }
 

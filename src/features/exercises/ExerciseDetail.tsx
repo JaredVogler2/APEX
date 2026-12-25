@@ -4,7 +4,7 @@ import { useDb, useProfile, useSetting } from '../../app/db-context'
 import { back, Link, navigate } from '../../app/router'
 import { useCatalog, useEquipment } from '../../app/useCatalog'
 import { useEnergyBodyMass } from '../../app/useEnergyBodyMass'
-import { deleteCustomExercise, listPrefs, setFavorite } from '../../data/repositories/exercises'
+import { deleteCustomExercise, listPrefs, setFavorite, setHidden } from '../../data/repositories/exercises'
 import { SETTINGS } from '../../data/settings'
 import { TISSUE_LABEL } from '../../domain/body/regions'
 import { getExercise } from '../../domain/catalog/catalog'
@@ -13,6 +13,7 @@ import {
   substitutes,
   supportedBy,
   supportersOf,
+  TYPICAL_GYM,
 } from '../../domain/catalog/graph'
 import {
   CATEGORY_LABEL,
@@ -57,27 +58,7 @@ export function ExerciseDetail({ id }: { id: string }) {
   const subs = useMemo(
     () =>
       e
-        ? substitutes(e, exercises, {
-            inventory:
-              (equipment?.length ?? 0) > 0
-                ? inventory
-                : {
-                    kinds: new Set([
-                      'barbell',
-                      'plates',
-                      'rack',
-                      'bench',
-                      'dumbbells',
-                      'cable',
-                      'machine-selectorized',
-                      'machine-plate-loaded',
-                      'bodyweight-station',
-                      'band',
-                      'ez-bar',
-                      'trap-bar',
-                    ]),
-                  },
-          })
+        ? substitutes(e, exercises, { inventory: equipment?.length ? inventory : TYPICAL_GYM })
         : [],
     [e, exercises, inventory, equipment],
   )
@@ -101,7 +82,8 @@ export function ExerciseDetail({ id }: { id: string }) {
       </div>
     )
   }
-  const fav = prefs?.find((p) => p.id === e.id)?.favorite ?? false
+  const pref = prefs?.find((p) => p.id === e.id)
+  const fav = pref?.favorite ?? false
   const figure =
     figurePref === 'auto' ? (profile?.dotsCategory === 'female' ? 'female' : 'male') : figurePref
   const hasEquipment = (equipment?.length ?? 0) > 0
@@ -145,6 +127,14 @@ export function ExerciseDetail({ id }: { id: string }) {
           />
         </div>
       </header>
+
+      {pref?.hidden ? (
+        <div className="mt-3">
+          <Banner tone="info" title="APEX never plans this" action={<Button size="sm" className="min-h-11" onClick={() => void setHidden(ctx(), e.id, false)}>Allow it again</Button>}>
+            You asked to leave it out. You can still add it to a workout yourself.
+          </Banner>
+        </div>
+      ) : null}
 
       {hasEquipment && !available ? (
         <div className="mt-3">
@@ -374,6 +364,19 @@ export function ExerciseDetail({ id }: { id: string }) {
           </Button>
         </div>
       )}
+      {!pref?.hidden && e.category !== 'competition' ? (
+        <Button
+          variant="ghost"
+          block
+          icon="x"
+          onClick={() => {
+            void setHidden(ctx(), e.id, true)
+            toast({ message: `${e.name} won’t be planned again.`, action: { label: 'Undo', run: () => setHidden(ctx(), e.id, false) } })
+          }}
+        >
+          Never plan this exercise
+        </Button>
+      ) : null}
       <CustomExerciseEditor
         open={editing}
         onClose={() => setEditing(false)}

@@ -1,10 +1,11 @@
 import { useState } from 'react'
-import { useDb } from '../../app/db-context'
+import { useDb, useProfile } from '../../app/db-context'
 import { navigate } from '../../app/router'
-import { applyProposal, rejectProposal, type Proposal } from '../../coach/proposals'
+import { applyProposal, declineProposal, type PlanEditProposal, type Proposal } from '../../coach/proposals'
 import { updateMessageProposals } from '../../data/repositories/coach'
 import { ctxFor } from '../../data/repo'
 import { RepoError } from '../../data/errors'
+import { formatMeasure } from '../../domain/planner/editReview'
 import { formatMass } from '../../domain/units/mass'
 import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/Icon'
@@ -18,6 +19,7 @@ const TITLE: Record<Proposal['kind'], string> = {
   workout: 'Proposed workout',
   'set-log': 'Set to log',
   intervention: 'Proposed plateau change',
+  'plan-edit': 'Proposed plan change',
 }
 
 const STATUS: Record<
@@ -111,7 +113,29 @@ function Body({ p }: { p: Proposal }) {
           </p>
         </div>
       )
+    case 'plan-edit':
+      return <PlanEditBody p={p} />
   }
+}
+
+function PlanEditBody({ p }: { p: PlanEditProposal }) {
+  const unit = useProfile()?.unitSystem ?? 'lb'
+  const show = (v: number) => formatMeasure(p.prediction!.metric, v, (kg) => formatMass(kg, unit, { decimals: 0 }))
+  return (
+    <div className="flex items-start gap-3 rounded-2xl border border-line bg-surface-2/60 p-2.5 text-[14px]">
+      <ExerciseThumbnail id={p.edit.withExerciseId ?? p.edit.exerciseId} />
+      <div className="min-w-0 space-y-0.5">
+        <p className="text-[15px] font-semibold">{p.title}</p>
+        <p className="text-text-2">On {p.days.join(' and ')}</p>
+        {p.prediction ? (
+          <p className="num text-text-2">
+            Aim: {p.prediction.label.toLowerCase()} {p.prediction.baseline !== null ? `from ${show(p.prediction.baseline)} ` : ''}to {show(p.prediction.expected)}
+          </p>
+        ) : null}
+        <p className="text-text-2">Checked again in {Math.round(p.reviewDays / 7)} weeks</p>
+      </div>
+    </div>
+  )
 }
 
 const CONFIRM: Record<Proposal['kind'], { title: string; body: string; label: string }> = {
@@ -134,6 +158,11 @@ const CONFIRM: Record<Proposal['kind'], { title: string; body: string; label: st
     title: 'Start this change?',
     body: 'One change at a time per lift; APEX reminds you at the review date.',
     label: 'Start change',
+  },
+  'plan-edit': {
+    title: 'Change your weekly plan?',
+    body: 'You can stop it any time under Plan changes. APEX checks whether it worked at the review.',
+    label: 'Change plan',
   },
 }
 
@@ -180,6 +209,10 @@ export function ProposalCard({
       setBusy(false)
       setConfirm(false)
     }
+  }
+
+  async function decline() {
+    await save(await declineProposal(ctxFor(db, 'user'), p), `Proposal declined: ${p.kind}`)
   }
 
   const status = STATUS[p.status]
@@ -229,7 +262,7 @@ export function ProposalCard({
             variant="ghost"
             className="min-h-11!"
             disabled={busy}
-            onClick={() => void save(rejectProposal(p, Date.now()), `Proposal declined: ${p.kind}`)}
+            onClick={() => void decline()}
           >
             Decline
           </Button>

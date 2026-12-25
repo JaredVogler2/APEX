@@ -3,6 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { useDb, useProfile } from '../../app/db-context'
 import { Link, navigate } from '../../app/router'
 import { useNow } from '../../app/useNow'
+import { useTodayPlan } from '../../app/useToday'
 import { RepoError } from '../../data/errors'
 import {
   draftsFromSession,
@@ -35,9 +36,9 @@ export function TrainScreen() {
   const active = useLiveQuery(() => getActiveSession(db), [db])
   const recent = useLiveQuery(() => listSessions(db, { limit: 5 }), [db])
   const templates = useLiveQuery(() => listTemplates(db), [db])
-  const [budget, setBudget] = useState<number | null>(null)
+  const { today, change } = useTodayPlan()
   const [busy, setBusy] = useState<string | null>(null)
-  const minutes = budget ?? profile?.sessionMinutes ?? 50
+  const minutes = today.budgetMin ?? profile?.sessionMinutes ?? 50
 
   async function start(key: string, input: Omit<StartSessionInput, 'timeBudgetMin'>) {
     setBusy(key)
@@ -113,7 +114,7 @@ export function TrainScreen() {
             </div>
             <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Time available">
               {WORKOUT_TIME_PRESETS.map((m) => (
-                <Chip key={m} selected={minutes === m} onClick={() => setBudget(m)}>
+                <Chip key={m} selected={minutes === m} onClick={() => void change({ budgetMin: m })}>
                   {m} min
                 </Chip>
               ))}
@@ -125,7 +126,7 @@ export function TrainScreen() {
                   size="xl"
                   block
                   icon="sparkles"
-                  onClick={() => navigate(budget === null ? { name: 'plan' } : { name: 'plan', budgetMin: budget })}
+                  onClick={() => navigate({ name: 'plan' })}
                 >
                   Plan today's session
                 </Button>

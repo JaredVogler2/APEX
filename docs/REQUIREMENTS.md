@@ -106,6 +106,12 @@ Status legend: ✅ implemented + tested · 🟡 partial (see note) · ⏳ planne
 | S13.5 | AI connection wizard, locked/offline/failed recovery | ✅ Settings → AI coach setup checklist (connection, credential, model, test, sharing, limits) with real state and jump-to-section; Ask APEX status line (off / offline / locked / needs credential → on-device answers + "Fix in Settings"), working/stop, error + hint + on-device fallback, budget and insufficient-data states. `ask-apex.spec.ts`, `ai.spec.ts`, `coach.spec.ts` |
 | S13.6 | Fast/Balanced/Deep preference plus optional model per LIVE/ANALYST/STRATEGIST tier; selected model and estimated cost shown; no automatic escalation | ✅ `tierModels` (Anthropic connections; new configuration routes quick answers to Haiku and analysis/planning to Sonnet, saved settings can use the cost-saving preset); cost estimate before first use follows the tier model. `stage13.test.ts` (routing, old settings still load, quick question sent to and priced at the quick model); `ask-apex.spec.ts` (live request body carries `claude-haiku-5-5`) |
 
+## Usability and coaching overhaul (2026-12-25)
+| ID | Requirement | Verification | Status |
+| --- | --- | --- | --- |
+| O1 | Following the plan makes it progress; every athlete starts with a plan (ADR 0017) | `followPlan` 8-week simulations of every template, `progression.test.ts`, `plan.integration.test.ts`, `plan.spec.ts` | ✅ |
+| O2 | One editable plan: change an exercise, its sets or its days for today or every week; every suggestion is the same kind of change with a reason, an aim and a review; accept, decline, stop and undo (ADR 0018) | `edits.test.ts`, `changes.test.ts`, `fit.test.ts`, `swapOptions.test.ts`, `planEdits.test.ts`, `planActions.test.ts`, `planEdit.test.ts` (coach proposal), v8 → v9 migration test, `plan-changes.spec.ts` | ✅ |
+
 ## User-requested additions
 | ID | Source | Requirement | Verification | Status |
 | --- | --- | --- | --- | --- |

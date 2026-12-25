@@ -43,6 +43,13 @@ export interface SlotSpec {
   /** 1 = essential (main lift) … 3 = optional accessory. Trimmed from the highest number first. */
   priority: 1 | 2 | 3
   lift?: LiftKey
+  /** Work sets, when a plan change sets them (otherwise the scheme decides). */
+  sets?: number
+  /** One-sided work: one more set on this side. */
+  extraSide?: 'left' | 'right'
+  /** The saved plan change behind this slot, or a change made just for today. */
+  editId?: string
+  today?: boolean
 }
 
 export interface DaySpec {

@@ -5,6 +5,7 @@
 import { z } from 'zod'
 import { BODY_REGIONS } from '../domain/body/muscleBalance'
 import { FuelingGoalSchema } from '../domain/fueling/fueling'
+import { EDIT_KINDS } from '../domain/planner/edits'
 
 const goalFocusSchema = z
   .object({
@@ -18,6 +19,35 @@ const goalFocusSchema = z
   .refine((focus) => focus.startedOn < focus.reviewOn)
 
 export type GoalFocus = z.infer<typeof goalFocusSchema>
+
+const exerciseId = z.string().min(1).max(80)
+const todaySchema = z.object({
+  date: z.iso.date(),
+  /** Goes up with every change, so a screen knows whether what it shows has been saved yet. */
+  rev: z.number().int().nonnegative(),
+  /** Null = the next day of the weekly plan. */
+  dayKey: z.string().min(1).max(8).nullable(),
+  /** Null = the usual session length. */
+  budgetMin: z.number().int().min(15).max(180).nullable(),
+  readiness: z.enum(['low', 'normal']),
+  edits: z
+    .array(
+      z.object({
+        kind: z.enum(EDIT_KINDS),
+        exerciseId,
+        withExerciseId: exerciseId.nullish(),
+        dayKey: z.string().min(1).max(8).nullish(),
+        sets: z.number().int().min(1).max(8).nullish(),
+        side: z.enum(['left', 'right']).nullish(),
+      }),
+    )
+    .max(20),
+})
+/** What the athlete chose for one day's workout. It lapses when the day is over. */
+export type TodayChoice = z.infer<typeof todaySchema>
+/** The choices themselves. */
+export type Today = Omit<TodayChoice, 'date' | 'rev'>
+export const NOTHING_CHOSEN: Today = { dayKey: null, budgetMin: null, readiness: 'normal', edits: [] }
 
 export interface SettingDef<T> {
   readonly key: string
@@ -60,6 +90,8 @@ export const SETTINGS = {
   bodyFigure: def('ui.bodyFigure', z.enum(['auto', 'male', 'female']), 'auto'),
   goalFocus: def('training.goalFocus', goalFocusSchema.nullable(), null),
   autoGoalWork: def('training.autoGoalWork', z.boolean(), true),
+  /** Choices for today's workout only: day, minutes, readiness and one-off changes. */
+  today: def('training.today', todaySchema.nullable(), null),
   fuelingGoal: def('fueling.goal', FuelingGoalSchema.nullable(), null),
   /** When the athlete accepted the voice-input disclosure (null = not yet; stage 11). */
   voiceConsentAt: def('input.voiceConsentAt', z.number().int().nullable(), null),

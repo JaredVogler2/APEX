@@ -8,7 +8,7 @@ import { useNow } from '../../app/useNow'
 import { useCatalog, useEquipment, inventoryOf } from '../../app/useCatalog'
 import { RepoError } from '../../data/errors'
 import { listBaselines, standardFor } from '../../data/repositories/profile'
-import { touchExercise } from '../../data/repositories/exercises'
+import { listPrefs, touchExercise } from '../../data/repositories/exercises'
 import {
   addSlot,
   adjustRestTimer,
@@ -26,7 +26,7 @@ import {
 } from '../../data/repositories/sessions'
 import type { PlannedSet, SetLog, Slot } from '../../data/records'
 import { getExercise } from '../../domain/catalog/catalog'
-import { substitutes } from '../../domain/catalog/graph'
+import { substitutes, TYPICAL_GYM } from '../../domain/catalog/graph'
 import type { CatalogExercise } from '../../domain/catalog/types'
 import { comparableKey, LOAD_CONVENTION_LABEL } from '../../domain/lifts/comparable'
 import { newId } from '../../domain/ids/ids'
@@ -67,6 +67,7 @@ import { useWorkoutLock } from './useWorkoutLock'
 import { ResilienceExtras } from './ResilienceExtras'
 import { AdaptNotice } from './AdaptNotice'
 import { adaptSession, type Adjustment } from '../../domain/planner/adapt'
+import { swapOptions } from '../../domain/planner/swapOptions'
 import { estimateItem } from '../../domain/timing/timeModel'
 import { useResilience } from '../../app/useResilience'
 import { checkExercise, type SafetyConstraints } from '../../domain/resilience/safety'
@@ -1316,8 +1317,6 @@ function LoadControl({
   )
 }
 
-const rank = (c: ReturnType<typeof checkExercise> | null) => (c === null || c.mode === 'ok' ? 0 : c.mode === 'hold' ? 1 : 2)
-
 function SwapSheet({
   open,
   onClose,
@@ -1333,46 +1332,27 @@ function SwapSheet({
   equipment: Parameters<typeof inventoryOf>[0]
   constraints: SafetyConstraints | null
 }) {
-  const { ctx } = useDb()
+  const { db, ctx } = useDb()
   const toast = useToast()
   const { exercises } = useCatalog()
   const [browse, setBrowse] = useState(false)
-  const inventory = inventoryOf(equipment)
+  const prefs = useLiveQuery(() => listPrefs(db), [db])
   const currentBlocked = constraints ? checkExercise(ex, constraints).mode === 'blocked' : false
   const { options, affected } = useMemo(() => {
-    const inv =
-      (equipment?.length ?? 0) > 0
-        ? inventory
-        : {
-            kinds: new Set([
-              'barbell',
-              'plates',
-              'rack',
-              'bench',
-              'dumbbells',
-              'cable',
-              'machine-selectorized',
-              'machine-plate-loaded',
-              'bodyweight-station',
-              'band',
-            ] as const),
-          }
-    if (!constraints) return { options: substitutes(ex, exercises, { inventory: inv }, 8).map((o) => ({ ...o, check: null })), affected: [] }
-    // Safety first: search the whole catalog for allowed matches, then show held ones after allowed.
-    const safe = substitutes(ex, exercises, { inventory: inv, blockedTissues: constraints.tissueLimits }, 40)
-      .map((o) => ({ ...o, check: checkExercise(o.exercise, constraints) }))
-      .filter((o) => o.check.mode !== 'blocked')
-      .map((o, i) => ({ ...o, i }))
-      .sort((a, b) => rank(a.check) - rank(b.check) || a.i - b.i)
-      .slice(0, 8)
-    const blocked = currentBlocked
-      ? substitutes(ex, exercises, { inventory: inv }, 4)
-          .map((o) => ({ ...o, check: checkExercise(o.exercise, constraints) }))
-          .filter((o) => o.check.mode === 'blocked')
-          .slice(0, 3)
-      : []
-    return { options: safe, affected: blocked }
-  }, [ex, exercises, inventory, equipment, constraints, currentBlocked])
+    const inventory = equipment?.length ? inventoryOf(equipment) : TYPICAL_GYM
+    const hidden = new Set(prefs?.flatMap((p) => (p.hidden ? [p.id] : [])))
+    const pool = exercises.filter((e) => !hidden.has(e.id))
+    return {
+      options: swapOptions(ex, pool, { inventory, constraints, prefer: new Set(prefs?.flatMap((p) => (p.favorite ? [p.id] : []))) }, 8),
+      // Close matches that are off the table today, so the athlete knows why they aren't offered.
+      affected:
+        currentBlocked && constraints
+          ? substitutes(ex, pool, { inventory }, 4)
+              .filter((o) => checkExercise(o.exercise, constraints).mode === 'blocked')
+              .slice(0, 3)
+          : [],
+    }
+  }, [ex, exercises, equipment, constraints, currentBlocked, prefs])
   const skip = async () => {
     try {
       const { skipSlot } = await import('../../data/repositories/sessions')
@@ -1428,7 +1408,7 @@ function SwapSheet({
               <span className="min-w-0 flex-1">
                 <span className="block font-semibold">{o.exercise.name}</span>
                 <span className="block text-[13px] text-text-2">{o.reasons.join(' · ')}</span>
-                {o.check?.mode === 'hold' ? (
+                {o.hold ? (
                   <span className="mt-1 block text-[12px] font-semibold text-warn">Allowed · hold loads</span>
                 ) : null}
               </span>

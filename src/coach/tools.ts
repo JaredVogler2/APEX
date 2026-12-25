@@ -11,13 +11,14 @@ import type { ToolSpec } from '../ai/types'
 import { REGION_LABEL } from '../domain/body/regions'
 import { analysisFor } from '../app/labAnalysis'
 import { muscleBalance, REGION_INFO } from '../domain/body/muscleBalance'
-import { substitutes, supportersOf } from '../domain/catalog/graph'
+import { supportersOf, TYPICAL_GYM } from '../domain/catalog/graph'
 import { energyBodyMassOn, estimatePlanEnergy, formatEnergyRange } from '../domain/energy/workout'
 import { planSession, type SessionPlan } from '../domain/planner/generate'
+import { SOURCE_LABEL } from '../domain/planner/changes'
+import { swapOptions } from '../domain/planner/swapOptions'
 import { TEMPLATES, templateById } from '../domain/planner/templates'
 import { STATUS_LABEL } from '../domain/plateau/engine'
 import { areaStatusLabel, summarizeAreas } from '../domain/resilience/groups'
-import { checkExercise } from '../domain/resilience/safety'
 import { estimate1rm } from '../domain/strength/e1rm'
 import { dayNumber, formatLocalDate, type LocalDate } from '../domain/time/time'
 import { formatMass } from '../domain/units/mass'
@@ -27,6 +28,7 @@ import { weaknessScope } from './intents'
 import { weaknessEvidence } from './weakness'
 import {
   buildIntervention,
+  buildPlanEdit,
   buildProgramChange,
   buildSetLog,
   buildWorkout,
@@ -701,7 +703,7 @@ export const TOOLS = {
   get_program: def({
     name: 'get_program',
     description:
-      'The active weekly plan (template, days, minutes, version, this week’s adherence and next day) and the templates APEX can use.',
+      'The active weekly plan (days with their exercises, minutes, version, this week’s adherence and next day), every change made to it with why and when it is reviewed, and the templates APEX can use.',
     category: 'training',
     input: z.object({}),
     run(_input, env) {
@@ -742,6 +744,35 @@ export const TOOLS = {
               }
             : null,
           athleteDaysPerWeek: env.profile?.trainingDaysPerWeek ?? null,
+          days: (env.planner?.template.days ?? []).map((d) => ({
+            dayKey: d.key,
+            day: d.label,
+            exercises: d.slots.map((s) => ({
+              exerciseId: s.exerciseId,
+              exercise: exName(env, s.exerciseId),
+              role: s.role,
+              ...(s.sets ? { sets: s.sets } : {}),
+              ...(s.editId ? { changed: true } : {}),
+            })),
+          })),
+          changes: (env.planner?.planEdits ?? [])
+            .filter((e) => e.status === 'active')
+            .slice(-12)
+            .map((e) => {
+              const due = env.planner?.dueReviews.find((r) => r.edit.id === e.id)
+              const ref = `plan-change:${e.id}`
+              evidence.push({ id: ref, kind: 'program', label: `${e.title} · since ${day(e.startedOn)}`, date: e.startedOn, link: { route: 'plan' } })
+              return {
+                ref,
+                change: e.title,
+                why: e.reason || null,
+                suggestedBy: SOURCE_LABEL[e.origin],
+                since: e.startedOn,
+                reviewOn: e.reviewOn,
+                target: e.prediction && { what: e.prediction.label, from: e.prediction.baseline, to: e.prediction.expected },
+                ...(due ? { result: { verdict: due.review.verdict, headline: due.review.headline, detail: due.review.detail } } : {}),
+              }
+            }),
           templates: TEMPLATES.map((t) => ({
             templateId: t.id,
             name: t.name,
@@ -1176,45 +1207,30 @@ export const TOOLS = {
       const target = env.exercises.find((x) => x.id === exerciseId)
       if (!target) throw new ProposalError(`Unknown exerciseId "${exerciseId}".`)
       const own = env.equipment.filter((e) => e.deletedAt === null && e.available)
-      const inventory = own.length
-        ? { kinds: new Set(own.map((e) => e.kind)) }
-        : {
-            kinds: new Set([
-              'barbell',
-              'plates',
-              'rack',
-              'bench',
-              'dumbbells',
-              'cable',
-              'machine-selectorized',
-              'machine-plate-loaded',
-              'bodyweight-station',
-              'band',
-            ] as const),
-          }
-      const options = substitutes(
+      const options = swapOptions(
         target,
-        env.exercises,
-        { inventory, blockedTissues: env.resilience.constraints.tissueLimits },
-        8,
+        env.exercises.filter((e) => !env.planner?.input.avoid?.has(e.id)),
+        {
+          inventory: own.length ? { kinds: new Set(own.map((e) => e.kind)) } : TYPICAL_GYM,
+          constraints: env.resilience.constraints,
+          prefer: env.planner?.input.prefer,
+        },
+        5,
       )
-        .map((o) => ({ o, check: checkExercise(o.exercise, env.resilience.constraints) }))
-        .filter((x) => x.check.mode !== 'blocked')
-        .slice(0, 5)
       return {
         title: `Alternatives to ${target.name}`,
         data: {
           for: target.name,
-          options: options.map(({ o, check }) => ({
+          options: options.map((o) => ({
             ref: `exercise:${o.exercise.id}`,
             exercise: o.exercise.name,
             exerciseId: o.exercise.id,
             why: o.reasons,
-            holdLoads: check.mode === 'hold',
+            holdLoads: o.hold,
           })),
-          note: 'Swap in the workout screen (Swap) — the coach cannot change the workout directly.',
+          note: 'The athlete swaps today’s exercise with Change on the plan or Swap in the workout. For every week, use propose_plan_edit.',
         },
-        evidence: options.map(({ o }): EvidenceRecord => ({
+        evidence: options.map((o): EvidenceRecord => ({
           id: `exercise:${o.exercise.id}`,
           kind: 'exercise',
           label: o.exercise.name,
@@ -1315,6 +1331,35 @@ export const TOOLS = {
     },
   }),
 
+  propose_plan_edit: def({
+    name: 'propose_plan_edit',
+    description:
+      'Proposes one change to the weekly plan: add, swap, remove or re-size an exercise, on one day or every day that has it. APEX works out the days, the measurable target and the review date, and checks equipment and safety. The athlete must accept it. Use get_program first for the days and exercises in the plan.',
+    category: 'training',
+    input: z.object({
+      change: z.enum(['add', 'swap', 'remove', 'sets']),
+      exerciseId: z.string().max(80).describe('The exercise to add, replace, take out or re-size.'),
+      withExerciseId: z.string().max(80).optional().describe('swap: the replacement.'),
+      dayKey: z.string().max(40).optional().describe('One plan day; omit for every day it fits.'),
+      sets: z.number().int().min(1).max(6).optional().describe('Work sets per session (add, sets).'),
+      timesPerWeek: z.number().int().min(1).max(6).optional().describe('add: how many days a week.'),
+      side: z.enum(['left', 'right']).optional().describe('sets: one extra set for this side.'),
+      purpose: z.enum(['muscle', 'tendon', 'weakness', 'side', 'plateau', 'goal', 'comfort']),
+      reason: z.string().min(1).max(300),
+    }),
+    run(input, env, ctx) {
+      const p = ctx.proposals.add(guard(() => buildPlanEdit(env, input)))
+      return {
+        title: 'Proposal: plan change',
+        data: {
+          ...proposalData(p),
+          change: p.kind === 'plan-edit' ? { title: p.title, days: p.days, target: p.prediction, reviewDays: p.reviewDays } : null,
+        },
+        evidence: [],
+      }
+    },
+  }),
+
   propose_workout: def({
     name: 'propose_workout',
     description:
@@ -1405,6 +1450,7 @@ export const TOOLS = {
 export { TOOL_NAMES, type ToolName }
 export const PROPOSAL_TOOLS: readonly ToolName[] = [
   'propose_program_change',
+  'propose_plan_edit',
   'propose_workout',
   'propose_set_log',
   'propose_intervention',

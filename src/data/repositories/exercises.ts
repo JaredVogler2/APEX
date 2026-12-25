@@ -80,28 +80,32 @@ export async function listPrefs(db: ApexDB): Promise<ExercisePref[]> {
   return db.exercisePrefs.toArray()
 }
 
-export async function setFavorite(
-  ctx: RepoCtx,
-  exerciseId: string,
-  favorite: boolean,
-): Promise<void> {
+async function setPref(ctx: RepoCtx, exerciseId: string, change: Partial<Pick<ExercisePref, 'favorite' | 'hidden'>>): Promise<void> {
   await tx(ctx, [ctx.db.exercisePrefs], async () => {
     const cur = await ctx.db.exercisePrefs.get(exerciseId)
     const rec = validate(
       ExercisePrefSchema,
       {
         id: exerciseId,
-        favorite,
+        favorite: cur?.favorite ?? false,
         hidden: cur?.hidden ?? false,
         lastUsedAt: cur?.lastUsedAt ?? null,
         updatedAt: ctx.clock.now(),
         ...(cur?.note ? { note: cur.note } : {}),
+        ...change,
       },
       'preference',
     )
     await ctx.db.exercisePrefs.put(rec)
   })
 }
+
+export const setFavorite = (ctx: RepoCtx, exerciseId: string, favorite: boolean): Promise<void> =>
+  setPref(ctx, exerciseId, { favorite })
+
+/** A hidden exercise is never planned or suggested. It stays in the library and in the log. */
+export const setHidden = (ctx: RepoCtx, exerciseId: string, hidden: boolean): Promise<void> =>
+  setPref(ctx, exerciseId, { hidden })
 
 export async function touchExercise(ctx: RepoCtx, exerciseId: string): Promise<void> {
   const cur = await ctx.db.exercisePrefs.get(exerciseId)

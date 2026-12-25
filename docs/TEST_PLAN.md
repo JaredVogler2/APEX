@@ -28,6 +28,10 @@ behaviour is documented from platform docs and must be checked on a physical iPh
   growth, single bad session, inconsistent RIR, planned deload, machine change, acute symptoms,
   sparse data, edited history, DST transitions, mixed units.
 
+- **Plan changes**: applying, merging and undoing every kind on every template; the trimming order
+  checked minute by minute from 120 down to 10 (work left out at one budget is left out at every
+  shorter one, rests and warm-ups never change); reviews by rule, including "not done often enough".
+
 ## Data layer
 Repository transactions roll back on any validation/reference failure; idempotent `opId`; soft
 delete/undo; migrations from frozen fixtures; export → import round-trip equality; malicious import
@@ -56,3 +60,6 @@ encrypted backup round-trip and wrong-passphrase failure; cross-tab live-query p
     (snooze persists, tap runs in place); with AI configured, no request on launch, set completion
     or suggestions, exactly one request after tap + confirmation using the per-type model; offline
     answers on the device; axe and keyboard focus return.
+13. Changing the plan (`plan-changes.spec.ts`): swap for today (survives reload, leaves the week
+    alone, undo), swap and add for every week, the list of changes and Stop, exact sets for today
+    used by the workout and then spent, ruling an exercise out and allowing it again; axe; 320 px.

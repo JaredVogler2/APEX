@@ -5,6 +5,8 @@
 import type { PlannedSet, SessionRecord } from '../data/records'
 import type { RepoCtx } from '../data/repo'
 import { startSession, type StartSessionInput } from '../data/repositories/sessions'
+import { changeToday } from '../data/repositories/settings'
+import { NOTHING_CHOSEN } from '../data/settings'
 import type { SessionPlan } from '../domain/planner/generate'
 
 const MAX_REASON = 200
@@ -40,12 +42,18 @@ export function plannedSession(
       supersetGroup: null,
       ...(x.rationale ? { rationale: clipReason(x.rationale) } : {}),
       ...(x.focusId ? { focusId: x.focusId, focusTrial: x.focusTrial } : {}),
+      ...(x.editId ? { planEditId: x.editId } : {}),
     })),
   }
 }
 
-export const startPlannedSession = (
+export async function startPlannedSession(
   ctx: RepoCtx,
   plan: SessionPlan,
   o: { programId: string | null; budgetMin: number; readinessId?: string | null },
-): Promise<SessionRecord> => startSession(ctx, plannedSession(plan, o))
+): Promise<SessionRecord> {
+  const session = await startSession(ctx, plannedSession(plan, o))
+  // Today's choices are used up; a second workout today starts from the plan again.
+  await changeToday(ctx, () => NOTHING_CHOSEN)
+  return session
+}

@@ -3,27 +3,30 @@
  *   1. Safety: urgent symptoms pause everything; exercises that load a paused area are swapped for
  *      an allowed alternative or skipped; holds and load caps flow into progression.
  *   2. Equipment: unavailable exercises are swapped for the closest available alternative.
- *   3. Accepted plateau changes for the day's lifts (variation, accessory, volume tweaks).
+ *   3. Accepted plateau changes for the day's lifts (variation, accessory, volume tweaks). Changes
+ *      to the plan itself are already part of the template (see edits.ts).
  *   4. Candidates in priority order: main lift, specific supporting work, accessories, then a few
  *      minutes of targeted tendon/stability work — no exercise twice in one session.
  *   5. Time: estimate with the session time model (warm-ups, setup, work, safe rests, buffer) and
- *      trim optional work first; rests are never shortened. If even the main lift doesn't fit,
- *      say so and suggest a shorter safe session instead of compressing it.
+ *      trim in one fixed order (see fit.ts); rests are never shortened. If even the main lift
+ *      doesn't fit, say so and suggest a shorter safe session instead of compressing it.
  *   6. When time allows, exchange one optional accessory for goal work.
  * Pure: the same inputs always give the same plan (ties broken by priority, then exercise id).
  */
 import { REGION_INFO, type BodyRegionId } from '../body/muscleBalance'
 import type { TissueId } from '../body/regions'
-import { equipmentAvailable, substitutes, type Inventory } from '../catalog/graph'
+import { equipmentAvailable, TYPICAL_GYM, type Inventory } from '../catalog/graph'
 import type { CatalogExercise } from '../catalog/types'
 import { suggestConditioning } from '../resilience/conditioning'
 import type { TissueExposure } from '../resilience/exposure'
 import { checkExercise, type SafetyConstraints } from '../resilience/safety'
 import type { PlannedSetLike } from '../session/state'
 import { estimateSession, type TimeBreakdown, type TimedItem, type TimeModelOptions } from '../timing/timeModel'
+import { fitToTime, type Trim } from './fit'
 import type { LastSetQuery } from './history'
 import { buildSlot, supportWork, type Work } from './prescribe'
 import type { LastHold, LastSet, LoadChange } from './progression'
+import { swapOptions } from './swapOptions'
 import { blockPhase, SCHEMES, type LiftKey, type Phase, type ProgramTemplate, type Role, type SchemeKey, type SlotSpec } from './templates'
 
 export interface PlannerInput {
@@ -66,6 +69,11 @@ export interface PlannerInput {
     maintenance?: boolean
     weeklyDoseReached?: boolean
   }
+  /** Exercises the athlete doesn't want suggested, and ones they like. */
+  avoid?: ReadonlySet<string>
+  prefer?: ReadonlySet<string>
+  /** Left out of today's workout: not planned, replaced or suggested. */
+  skip?: ReadonlySet<string>
   /** Competition lifts trained hard in the last 48 hours (fatigue across days). */
   recentHeavyLifts?: readonly LiftKey[]
   timeModel?: Partial<TimeModelOptions>
@@ -87,6 +95,13 @@ export interface PlannedSlot {
   substitutedFor?: string
   focusId?: string
   focusTrial?: number
+  /** The saved plan change behind this exercise, or a change made just for today. */
+  editId?: string
+  today?: boolean
+  /** Tendon work this week still needs. */
+  due?: boolean
+  /** Not part of the weekly plan: added by an accepted plateau change, or suggested for today. */
+  from?: 'plateau' | 'suggested'
 }
 
 type GoalWorkState =
@@ -101,7 +116,7 @@ export interface SessionPlan {
   budgetSec: number
   estimate: TimeBreakdown
   slots: PlannedSlot[]
-  trimmed: { exerciseId: string; what: string; reason: string }[]
+  trimmed: Trim[]
   warnings: string[]
   notes: string[]
   feasible: boolean
@@ -126,7 +141,7 @@ export function planSession(input: PlannerInput): SessionPlan {
   const budgetSec = Math.round(input.budgetMin * 60)
   const warnings: string[] = []
   const notes: string[] = []
-  const trimmed: SessionPlan['trimmed'] = []
+  const trimmed: Trim[] = []
   const byId = (id: string) => pool.find((e) => e.id === id)
   const empty = (blocked: boolean): SessionPlan => ({ dayKey: day.key, title: day.label, phase, blockWeek, budgetSec, estimate: estimateSession([], input.timeModel), slots: [], trimmed, warnings, notes, feasible: !blocked, blocked })
 
@@ -138,7 +153,7 @@ export function planSession(input: PlannerInput): SessionPlan {
   if (input.readiness === 'low') notes.push('Low readiness: loads about 5% lighter, one more rep in reserve and one fewer back-off set.')
 
   // Specs: the day plus accepted plateau changes.
-  const specs: (SlotSpec & { priority: 1 | 2 | 3 | 4 })[] = day.slots.map((s) => ({ ...s }))
+  const specs: (SlotSpec & { from?: 'plateau' })[] = day.slots.map((s) => ({ ...s }))
   const active = input.interventions
   for (const iv of active) {
     if (iv.kind === 'variation' && iv.exerciseId) {
@@ -151,36 +166,41 @@ export function planSession(input: PlannerInput): SessionPlan {
       if (sec) {
         sec.exerciseId = iv.exerciseId
         sec.scheme = 'volume'
+        sec.from = 'plateau'
         notes.push(`Accepted change: ${exName(pool, iv.exerciseId)} for ${iv.liftKey}.`)
       } else if (!planHasSecondary && firstDay?.key === day.key) {
-        specs.push({ exerciseId: iv.exerciseId, role: 'secondary', scheme: 'volume', priority: 2, lift: iv.liftKey as LiftKey })
+        specs.push({ exerciseId: iv.exerciseId, role: 'secondary', scheme: 'volume', priority: 2, lift: iv.liftKey as LiftKey, from: 'plateau' })
         notes.push(`Accepted change: ${exName(pool, iv.exerciseId)} for ${iv.liftKey}.`)
       }
     } else if (iv.kind === 'accessory' && iv.exerciseId && specs.some((s) => s.lift === iv.liftKey)) {
-      specs.push({ exerciseId: iv.exerciseId, role: 'accessory', scheme: 'accessory', priority: 2 })
+      specs.push({ exerciseId: iv.exerciseId, role: 'accessory', scheme: 'accessory', priority: 2, from: 'plateau' })
       notes.push(`Accepted change: ${exName(pool, iv.exerciseId)} added.`)
     }
   }
 
-  // Resolve exercises with safety and equipment precedence; one of each exercise per session.
+  // Resolve exercises with safety, equipment and preference precedence; one of each per session.
   const works: Work[] = []
   const used = new Set<string>()
-  const allowed = (e: CatalogExercise) => checkExercise(e, constraints).mode !== 'blocked' && (!input.inventory || input.inventory.kinds.size === 0 || equipmentAvailable(e, input.inventory))
+  const wanted = pool.filter((e) => !input.avoid?.has(e.id) && !input.skip?.has(e.id))
+  const inventory = input.inventory?.kinds.size ? input.inventory : TYPICAL_GYM
   for (const spec of specs) {
     let ex = byId(spec.exerciseId)
-    if (!ex) continue
+    if (!ex || input.skip?.has(ex.id)) continue
     let substitutedFor: string | undefined
     const check = checkExercise(ex, constraints)
     const noEquipment = !!input.inventory && input.inventory.kinds.size > 0 && !equipmentAvailable(ex, input.inventory)
-    if (check.mode === 'blocked' || noEquipment) {
-      const alt = substitutes(ex, pool, { inventory: input.inventory ?? { kinds: new Set() }, blockedTissues: constraints.tissueLimits }, 30).find((o) => allowed(o.exercise) && !used.has(o.exercise.id))
+    const unwanted = !!input.avoid?.has(ex.id) && !spec.editId && !spec.today
+    if (check.mode === 'blocked' || noEquipment || unwanted) {
+      const alt = swapOptions(ex, wanted, { inventory, constraints, exclude: used, prefer: input.prefer }, 1)[0]?.exercise
       if (!alt) {
-        warnings.push(`${ex.name} skipped: ${check.mode === 'blocked' ? 'it loads an area affected by symptoms or a restriction' : 'the equipment isn’t available'} and no suitable alternative was found.`)
+        warnings.push(`${ex.name} skipped: ${check.mode === 'blocked' ? 'it loads an area affected by symptoms or a restriction' : noEquipment ? 'the equipment isn’t available' : 'you asked not to see it'} and no suitable alternative was found.`)
         continue
       }
-      warnings.push(`${ex.name} → ${alt.exercise.name}: ${check.mode === 'blocked' ? 'the original loads an area affected by symptoms or a restriction' : 'equipment not available'}.`)
+      if (check.mode === 'blocked' || noEquipment)
+        warnings.push(`${ex.name} → ${alt.name}: ${check.mode === 'blocked' ? 'the original loads an area affected by symptoms or a restriction' : 'equipment not available'}.`)
+      else notes.push(`${alt.name} takes the place of ${ex.name}, which you asked not to see.`)
       substitutedFor = ex.id
-      ex = alt.exercise
+      ex = alt
     }
     if (used.has(ex.id)) continue
     used.add(ex.id)
@@ -199,6 +219,7 @@ export function planSession(input: PlannerInput): SessionPlan {
       scheme: SCHEMES[schemeKey],
       rationale: [],
       ...(substitutedFor ? { substitutedFor } : {}),
+      ...(spec.from ? { from: spec.from } : {}),
       hold: c2.mode === 'hold' || ivFor.some((i) => i.kind === 'hold-load' || i.kind === 'recovery-focus'),
       maxLoadKg: c2.maxLoadKg,
       backoffDelta: (isFirstMainOfLift && ivFor.some((i) => i.kind === 'add-backoff') ? 1 : 0) - (input.readiness === 'low' ? 1 : 0),
@@ -217,60 +238,25 @@ export function planSession(input: PlannerInput): SessionPlan {
 
   // A few minutes of targeted tendon/stability work, if it adds something new.
   const lifts = [...new Set(works.flatMap((w) => (w.spec.lift ? [w.spec.lift] : [])))]
-  const suggestions = suggestConditioning({ pool, exposure: input.exposure, constraints, inventory: input.inventory, mainLifts: lifts, liftContext: 'today', maxSec: 6 * 60, maxItems: 2 })
+  const tendonPlanned = slots.filter((s) => s.role === 'resilience').length
+  const suggestions = tendonPlanned >= 2 ? [] : suggestConditioning({ pool: wanted.filter((e) => !used.has(e.id)), exposure: input.exposure, constraints, inventory: input.inventory, mainLifts: lifts, liftContext: 'today', maxSec: 6 * 60, maxItems: 2 - tendonPlanned })
   for (const s of suggestions) {
-    if (used.has(s.exercise.id)) continue
     used.add(s.exercise.id)
     const work = supportWork(s.exercise, input, phase, { sets: 2, role: 'resilience', hold: false, maxLoadKg: null })
-    slots.push({ exerciseId: s.exercise.id, role: 'resilience', priority: 4, optional: true, ...work, rationale: `${s.reason}. ${work.rationale}`.trim() })
+    slots.push({ exerciseId: s.exercise.id, role: 'resilience', priority: 4, optional: true, from: 'suggested', ...work, rationale: `${s.reason}. ${work.rationale}`.trim() })
   }
 
-  // Fit the time budget: optional work first, never rests.
-  const est = () => estimateSession(slots.map((s) => itemOf(byId(s.exerciseId)!, s.prescription)), input.timeModel)
-  let estimate = est()
-  const over = () => estimate.total > budgetSec
-  const dropWhere = (pred: (s: PlannedSlot) => boolean, reason: string) => {
-    for (let i = slots.length - 1; i >= 0 && over(); i--) {
-      if (!pred(slots[i]!)) continue
-      const [gone] = slots.splice(i, 1)
-      trimmed.push({ exerciseId: gone!.exerciseId, what: exName(pool, gone!.exerciseId), reason })
-      estimate = est()
-    }
-  }
-  // Tendon work is a first-class goal: keep the best conditioning item longer than optional
-  // accessories; drop a second item first.
-  const firstConditioning = slots.findIndex((s) => s.priority === 4)
-  const keep = firstConditioning === -1 ? null : slots[firstConditioning]!
-  dropWhere((s) => s.priority === 4 && s !== keep, 'Time: second tendon item left out')
-  dropWhere((s) => s.priority === 3, 'Time: optional accessory left out')
-  dropWhere((s) => s.priority === 4, 'Time: optional tendon work left out')
-  dropWhere((s) => s.role === 'accessory', 'Time: accessory left out to protect the main work')
-  const shrink = (pred: (s: PlannedSlot) => boolean, min: number, what: string) => {
-    let changed = true
-    while (over() && changed) {
-      changed = false
-      for (const s of slots) {
-        if (!over() || !pred(s)) continue
-        const idx = lastReducible(s.prescription)
-        const count = s.prescription.filter((p) => p.setType !== 'warmup' && p.setType !== 'top').length
-        if (idx === -1 || count <= min) continue
-        s.prescription.splice(idx, 1)
-        changed = true
-        estimate = est()
-        if (!trimmed.some((t) => t.exerciseId === s.exerciseId && t.what === what)) trimmed.push({ exerciseId: s.exerciseId, what, reason: `Time: fewer ${s.role === 'main' ? 'back-off' : ''} sets of ${exName(pool, s.exerciseId)}`.replace('  ', ' ') })
-      }
-    }
-  }
-  shrink((s) => s.role === 'secondary', 2, 'fewer secondary sets')
-  shrink((s) => s.role === 'main', 1, 'fewer main back-off sets')
-  dropWhere((s) => s.role === 'secondary', 'Time: secondary lift left out to protect the main lift')
-  let feasible = true
-  if (over()) {
-    feasible = false
-    warnings.push(`Even the main lift needs about ${Math.ceil(estimate.total / 60)} minutes with safe warm-ups and rests. Do a shorter main-lift-only session, or plan this day when you have more time — rests are never cut to fit.`)
-  }
+  const fit = fitToTime({
+    slots,
+    budgetSec,
+    estimate: (xs) => estimateSession(xs.map((s) => itemOf(byId(s.exerciseId)!, s.prescription)), input.timeModel),
+    nameOf: (id) => exName(pool, id),
+  })
+  trimmed.push(...fit.trimmed)
+  if (!fit.fits)
+    warnings.push(`Even the main lift needs about ${Math.ceil(fit.estimate.total / 60)} minutes with safe warm-ups and rests. Do a shorter main-lift-only session, or plan this day when you have more time — rests are never cut to fit.`)
 
-  const plan = applyGoalFocus(input, { dayKey: day.key, title: day.label, phase, blockWeek, budgetSec, estimate, slots, trimmed, warnings, notes, feasible, blocked: false }, originalAccessory)
+  const plan = applyGoalFocus(input, { dayKey: day.key, title: day.label, phase, blockWeek, budgetSec, estimate: fit.estimate, slots: fit.slots, trimmed, warnings, notes, feasible: fit.fits, blocked: false }, originalAccessory)
   if (plan.feasible && budgetSec - plan.estimate.total > 12 * 60) plan.notes.push('Finishes early — that’s fine; extra filler isn’t added.')
   return plan
 }
@@ -311,6 +297,7 @@ function applyGoalFocus(input: PlannerInput, plan: SessionPlan, originalAccessor
   const alreadyMainWork = existing?.role === 'main' || existing?.role === 'secondary'
   if (automatic && alreadyMainWork) return plan
   const ex = input.pool.find((exercise) => exercise.id === focus.exerciseId)
+  if (input.skip?.has(focus.exerciseId)) return defer('you left it out today.')
   if (
     !ex || ex.deprecated || ex.category === 'competition' || ex.category === 'variation'
     || ex.fatigue === 'high' || ex.resilience?.advanced
@@ -348,7 +335,7 @@ function applyGoalFocus(input: PlannerInput, plan: SessionPlan, originalAccessor
     : `${label} for ${region.label}. Log the same exercise and setup to compare at your review.`
   const replacement: PlannedSlot = existing
     ? { ...existing, prescription, rationale: `${rationale} ${existing.rationale}`.trim() }
-    : { exerciseId: ex.id, role: 'accessory', priority: 3, optional: true, ...work, rationale: `${rationale} ${work.rationale}`.trim() }
+    : { exerciseId: ex.id, role: 'accessory', priority: 3, optional: true, from: 'suggested', ...work, rationale: `${rationale} ${work.rationale}`.trim() }
   const slots = [...plan.slots]
   if (input.goalFocus?.focusId && input.goalFocus.focusTrial !== undefined) {
     replacement.focusId = input.goalFocus.focusId
@@ -368,9 +355,4 @@ function applyGoalFocus(input: PlannerInput, plan: SessionPlan, originalAccessor
         : `For your goal focus, ${ex.name} replaces ${replacedName}.`]
   const trimmed = index >= 0 ? plan.trimmed : plan.trimmed.filter((item) => item.exerciseId !== sourceSlot.exerciseId)
   return { ...plan, slots, estimate, notes, trimmed, goalWork: { status: 'scheduled' } }
-}
-
-function lastReducible(p: readonly PlannedSetLike[]): number {
-  for (let i = p.length - 1; i >= 0; i--) if (p[i]!.setType === 'backoff' || p[i]!.setType === 'working') return i
-  return -1
 }

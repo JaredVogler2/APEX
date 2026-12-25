@@ -91,6 +91,7 @@ function makeSlot(
       addedMidSession,
       ...(d.rationale ? { rationale: d.rationale } : {}),
       ...(d.focusId && d.focusTrial ? { focusId: d.focusId, focusTrial: d.focusTrial } : {}),
+      ...(d.planEditId ? { planEditId: d.planEditId } : {}),
     },
     'planned exercise',
   )

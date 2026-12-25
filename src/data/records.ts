@@ -5,6 +5,7 @@ export type {
   BodyComp,
   Intervention,
   Program,
+  PlanEditRecord,
   CustomExercise,
   Equipment,
   ExercisePref,

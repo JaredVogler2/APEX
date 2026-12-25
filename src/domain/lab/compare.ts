@@ -6,6 +6,7 @@
  * per competition lift, tendon-work minutes, what gets trimmed — and never forecasts strength
  * gains as established fact.
  */
+import { applyEdits, type PlanEdit } from '../planner/edits'
 import { planSession, type PlannerInput } from '../planner/generate'
 import { templateById } from '../planner/templates'
 
@@ -40,13 +41,16 @@ export const COMPARISON_ASSUMPTIONS: readonly string[] = [
   'This compares what each plan asks of you. It does not predict strength gains.',
 ]
 
+/** `edits` are the athlete's own plan changes: they come along to whichever plan they pick. */
 export function compareScenarios(
   base: PlannerInput,
   scenarios: readonly Scenario[],
+  edits: readonly PlanEdit[] = [],
 ): ScenarioResult[] {
   return scenarios.flatMap((sc) => {
-    const template = templateById(sc.templateId)
-    if (!template) return []
+    const published = templateById(sc.templateId)
+    if (!published) return []
+    const { template } = applyEdits(published, edits, (id) => base.pool.find((e) => e.id === id))
     const hardSets: Record<LiftKey, number> = { bench: 0, squat: 0, deadlift: 0 }
     let totalSec = 0
     let tendonSec = 0

@@ -75,6 +75,9 @@ const PlateauScreen = lazy(() =>
   import('../features/progress/PlateauScreen').then((m) => ({ default: m.PlateauScreen })),
 )
 const PlanScreen = lazy(() => import('../features/train/PlanScreen').then((m) => ({ default: m.PlanScreen })))
+const PlanChangesScreen = lazy(() =>
+  import('../features/train/PlanChangesScreen').then((m) => ({ default: m.PlanChangesScreen })),
+)
 const BodyScreen = lazy(() =>
   import('../features/progress/BodyScreen').then((m) => ({ default: m.BodyScreen })),
 )
@@ -139,7 +142,9 @@ function Screen({ route }: { route: Route }): ReactNode {
     case 'lab':
       return <LabScreen />
     case 'plan':
-      return <PlanScreen key={route.budgetMin ?? 'default'} initialBudgetMin={route.budgetMin} />
+      return <PlanScreen />
+    case 'plan-changes':
+      return <PlanChangesScreen />
     case 'exercises':
       return <ExercisesScreen />
     case 'exercise':

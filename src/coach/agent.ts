@@ -60,6 +60,7 @@ export const TOOL_LABEL: Record<ToolName, string> = {
   get_workout_energy: 'Estimating workout energy',
   get_fueling_plan: 'Reading your fueling targets',
   propose_program_change: 'Preparing a plan proposal',
+  propose_plan_edit: 'Preparing a plan change',
   propose_workout: 'Preparing a workout proposal',
   propose_set_log: 'Preparing a set to log',
   propose_intervention: 'Preparing a plateau change',

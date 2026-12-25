@@ -19,6 +19,23 @@ before the next. Status here is updated as stages land.
 - Tests: 8-week simulations of every template with three logging styles, a 15,000-combination check
   that no weight drops without a reason, and an onboarding-to-session-five run on a real database.
 
+### 2. One editable plan, and one kind of change ✅
+- Every exercise on the plan has **Change**: swap it, re-size it or take it out, for today or for
+  every week, with Undo. **Add an exercise** picks well-spaced days. **Never plan this exercise**
+  rules one out for good. See ADR 0018.
+- **Plan changes** (`/train/plan/changes`) lists everything that differs from the base plan, why,
+  who suggested it and when it is reviewed, including plateau changes, focuses and experiments.
+  Reviews compare the aim with the log and offer keep, four more weeks, or stop.
+- Day, minutes, readiness and one-off changes for today are shared by Train and the plan and survive
+  a reload.
+- The coach can propose the same kind of change (`propose_plan_edit`). APEX works out the days, the
+  aim and the review date, checks equipment and safety, and refuses to take out a main lift.
+- Fixed: with no equipment listed, safety replacements were limited to bodyweight exercises.
+- Schema v9 (`planEdits`), with a frozen v8 fixture test.
+- Tests run on 2026-12-25: 696 unit tests, lint, types, secret scan, build; Playwright phone 110 passed + 1
+  skipped by design and desktop 111 passed, with one regression (a checkbox that lagged behind the
+  database) fixed and re-run green on both.
+
 ## Public fitness site and product review (2026-12-06)
 
 The [JaredVogler.com launch route](https://jaredvogler.com/apex-fitness) opens the production APEX project. [The product review](PRODUCT_REVIEW.md) tracks findings, changes, graphics, and storage behavior across the main journeys.

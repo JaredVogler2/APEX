@@ -7,13 +7,18 @@
 import { clipReason } from '../app/startPlan'
 import { getActiveProgram, startProgram } from '../data/repositories/programs'
 import { acceptIntervention } from '../data/repositories/interventions'
+import { acceptPlanEdit, declinePlanEdit, suggestionSettled, type PlanEditDraft } from '../data/repositories/planEdits'
 import { getProfile, standardFor } from '../data/repositories/profile'
 import { getActiveSession, logSet, startSession } from '../data/repositories/sessions'
 import { z } from 'zod'
 import type { RepoCtx } from '../data/repo'
 import type { PlannedSet } from '../data/records'
 import { PlannedSetSchema } from '../data/schema'
-import { getExercise } from '../domain/catalog/catalog'
+import { getExercise, liftFamily } from '../domain/catalog/catalog'
+import { equipmentAvailable, TYPICAL_GYM } from '../domain/catalog/graph'
+import { PLAN_METRICS } from '../domain/planner/editReview'
+import { applyEdits, describeEdit, EDIT_KINDS, EDIT_PURPOSES, type EditKind, type EditPurpose, type PlanEdit } from '../domain/planner/edits'
+import { addedSets, predictEdit, REVIEW_DAYS, suggestionKeyOf } from '../domain/planner/suggest'
 import { checkExercise } from '../domain/resilience/safety'
 import type { SessionPlan } from '../domain/planner/generate'
 import { templateById } from '../domain/planner/templates'
@@ -53,8 +58,40 @@ const ProposalSlotSchema = z.object({
   rationale: z.string().max(200),
   focusId: z.string().max(80).optional(),
   focusTrial: z.number().int().positive().optional(),
+  planEditId: z.string().max(80).optional(),
 })
 export type ProposalSlot = z.infer<typeof ProposalSlotSchema>
+
+const PlanEditProposalSchema = ProposalBaseSchema.extend({
+  kind: z.literal('plan-edit'),
+  /** The plan it was written for; null when the athlete had not started one. */
+  base: z.object({ programId: z.string().max(80).nullable(), templateId: z.string().max(40) }),
+  title: z.string().max(200),
+  /** The plan days it lands on. */
+  days: z.array(z.string().max(60)).min(1).max(7),
+  purpose: z.enum(EDIT_PURPOSES),
+  reviewDays: z.number().int().min(7).max(84),
+  suggestionKey: z.string().max(200),
+  prediction: z
+    .object({
+      metric: z.enum(PLAN_METRICS),
+      target: z.string().max(80),
+      label: z.string().max(120),
+      baseline: z.number().min(0).max(2000).nullable(),
+      expected: z.number().min(0).max(2000),
+    })
+    .nullable(),
+  edit: z.object({
+    kind: z.enum(EDIT_KINDS),
+    exerciseId: z.string().max(80),
+    withExerciseId: z.string().max(80).nullable(),
+    dayKey: z.string().max(40).nullable(),
+    sets: z.number().int().min(1).max(8).nullable(),
+    timesPerWeek: z.number().int().min(1).max(7).nullable(),
+    side: z.enum(['left', 'right']).nullable(),
+  }),
+})
+export type PlanEditProposal = z.infer<typeof PlanEditProposalSchema>
 
 /**
  * Runtime schema for proposals (stored with coach messages and re-validated before display or
@@ -120,6 +157,7 @@ export const ProposalSchema = z.discriminatedUnion('kind', [
       ]),
     }),
   }),
+  PlanEditProposalSchema,
 ])
 export type Proposal = z.infer<typeof ProposalSchema>
 
@@ -268,6 +306,7 @@ export function buildWorkout(
       prescription: s.prescription as PlannedSet[],
       rationale: clipReason(s.rationale),
       ...(s.focusId ? { focusId: s.focusId, focusTrial: s.focusTrial } : {}),
+      ...(s.editId ? { planEditId: s.editId } : {}),
     })),
     leftOut: plan.trimmed
       .map(
@@ -374,6 +413,96 @@ export function buildIntervention(
   }
 }
 
+export interface PlanEditInput {
+  change: EditKind
+  exerciseId: string
+  withExerciseId?: string | null
+  dayKey?: string | null
+  sets?: number | null
+  timesPerWeek?: number | null
+  side?: 'left' | 'right' | null
+  purpose: EditPurpose
+  reason: string
+}
+
+/** One change to the weekly plan. APEX, not the model, works out the days, the target and the review date. */
+export function buildPlanEdit(env: CoachEnv, input: PlanEditInput): Proposal {
+  const planner = env.planner
+  if (!planner) throw new ProposalError('Planner data is not available yet.')
+  const { template, baseTemplate } = planner
+  const find = (id: string) => {
+    const ex = env.exercises.find((e) => e.id === id && !e.deprecated)
+    if (!ex) throw new ProposalError(`Unknown exerciseId "${id}".`)
+    return ex
+  }
+  const ex = find(input.exerciseId)
+  const incoming = input.change === 'swap' ? find(input.withExerciseId ?? '') : ex
+  const day = input.dayKey ? template.days.find((d) => d.key === input.dayKey) : null
+  if (input.dayKey && !day)
+    throw new ProposalError(`Unknown dayKey "${input.dayKey}". This plan has: ${template.days.map((d) => d.key).join(', ')}.`)
+  if (input.change === 'add' || input.change === 'swap') {
+    const own = env.equipment.filter((e) => e.deletedAt === null && e.available)
+    if (!equipmentAvailable(incoming, own.length ? { kinds: new Set(own.map((e) => e.kind)) } : TYPICAL_GYM))
+      throw new ProposalError(`${incoming.name} needs equipment the athlete does not have.`)
+    if (planner.input.avoid?.has(incoming.id)) throw new ProposalError(`The athlete asked never to plan ${incoming.name}.`)
+    const check = checkExercise(incoming, env.resilience.constraints)
+    if (check.mode === 'blocked') throw new ProposalError(`${incoming.name} is paused by a safety rule (${check.reasons[0] ?? 'symptoms'}).`)
+  }
+  const main = template.days.some((d) => (!day || d.key === day.key) && d.slots.some((s) => s.exerciseId === ex.id && s.role === 'main'))
+  if (main && (input.change === 'remove' || (input.change === 'swap' && liftFamily(ex.id) !== liftFamily(incoming.id))))
+    throw new ProposalError(`${ex.name} is a main lift. Keep it, or swap it for a variation of the same lift.`)
+  if ((input.change === 'sets' || input.side) && !input.side && !input.sets) throw new ProposalError('Say how many sets.')
+  if (input.side && ex.laterality === 'bilateral') throw new ProposalError(`${ex.name} is not trained one side at a time.`)
+  const edit: PlanEdit = {
+    kind: input.change,
+    exerciseId: ex.id,
+    withExerciseId: input.change === 'swap' ? incoming.id : null,
+    dayKey: day?.key ?? null,
+    sets: input.side || input.change === 'remove' || input.change === 'swap' ? null : (input.sets ?? (input.change === 'add' ? 3 : null)),
+    timesPerWeek: input.change === 'add' && !day ? Math.min(template.days.length, input.timesPerWeek ?? 2) : null,
+    side: input.change === 'sets' ? (input.side ?? null) : null,
+  }
+  if (edit.sets && edit.sets > 6) throw new ProposalError('At most 6 sets of one exercise in a session.')
+  const effect = applyEdits(template, [{ ...edit, id: 'preview' }], (id) => env.exercises.find((e) => e.id === id)).effects[0]!
+  if (!effect.days.length) throw new ProposalError(effect.note ?? 'That would change nothing in the current plan.')
+  if (edit.kind === 'add' && !addedSets(template, ex.id, edit.sets ?? 3, effect.days)) throw new ProposalError(`The plan already has that much ${ex.name}.`)
+  const prediction = predictEdit(edit, input.purpose, incoming, effect.days, template, planner.measure)
+  const suggestionKey = suggestionKeyOf(edit, prediction)
+  if (suggestionSettled(planner.planEdits, suggestionKey, env.asOf))
+    throw new ProposalError('The athlete already has a change for this, or turned one down in the last 8 weeks. Suggest something else.')
+  return {
+    ...base(env, input.reason),
+    kind: 'plan-edit',
+    base: { programId: env.programs.find((p) => p.status === 'active')?.id ?? null, templateId: baseTemplate.id },
+    title: describeEdit(edit, (id) => env.exercises.find((e) => e.id === id)?.name ?? id, day?.label),
+    days: template.days.filter((d) => effect.days.includes(d.key)).map((d) => d.label),
+    purpose: input.purpose,
+    reviewDays: REVIEW_DAYS[input.purpose],
+    suggestionKey,
+    prediction,
+    edit: {
+      kind: edit.kind,
+      exerciseId: edit.exerciseId,
+      withExerciseId: edit.withExerciseId ?? null,
+      dayKey: edit.dayKey ?? null,
+      sets: edit.sets ?? null,
+      timesPerWeek: edit.timesPerWeek ?? null,
+      side: edit.side ?? null,
+    },
+  }
+}
+
+export const planEditDraft = (p: PlanEditProposal): PlanEditDraft => ({
+  ...p.edit,
+  purpose: p.purpose,
+  origin: 'coach',
+  title: p.title,
+  reason: p.reason,
+  suggestionKey: p.suggestionKey,
+  prediction: p.prediction,
+  reviewDays: p.reviewDays,
+})
+
 // ---------------------------------------------------------------------------------------------
 // Apply (data layer; only after the athlete accepts)
 // ---------------------------------------------------------------------------------------------
@@ -432,6 +561,7 @@ export async function applyProposal(ctx: RepoCtx, p: Proposal): Promise<ApplyRes
           supersetGroup: null,
           ...(x.rationale ? { rationale: x.rationale } : {}),
           ...(x.focusId ? { focusId: x.focusId, focusTrial: x.focusTrial } : {}),
+          ...(x.planEditId ? { planEditId: x.planEditId } : {}),
         })),
       })
       return { proposal: done({ status: 'accepted' }), sessionId: s.id }
@@ -471,7 +601,24 @@ export async function applyProposal(ctx: RepoCtx, p: Proposal): Promise<ApplyRes
       await acceptIntervention(ctx, { ...p.draft, kind: p.draft.kind as InterventionKind })
       return { proposal: done({ status: 'accepted' }) }
     }
+    case 'plan-edit': {
+      if (((await getActiveProgram(ctx.db))?.id ?? null) !== p.base.programId)
+        return {
+          proposal: done({
+            status: 'stale',
+            error: 'Your plan changed since this was proposed. Ask again for an up-to-date proposal.',
+          }),
+        }
+      await acceptPlanEdit(ctx, planEditDraft(p), p.base.templateId)
+      return { proposal: done({ status: 'accepted' }) }
+    }
   }
+}
+
+/** Declining a plan change is remembered, so the same idea stays away for a while. */
+export async function declineProposal(ctx: RepoCtx, p: Proposal): Promise<Proposal> {
+  if (p.status === 'pending' && p.kind === 'plan-edit') await declinePlanEdit(ctx, planEditDraft(p))
+  return rejectProposal(p, ctx.clock.now())
 }
 
 export function rejectProposal(p: Proposal, now: number): Proposal {

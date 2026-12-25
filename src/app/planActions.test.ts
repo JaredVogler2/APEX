@@ -1,0 +1,101 @@
+import { describe, expect, it } from 'vitest'
+import { activeEdits, listPlanEdits } from '../data/repositories/planEdits'
+import { changeToday, getSetting } from '../data/repositories/settings'
+import { NOTHING_CHOSEN, SETTINGS } from '../data/settings'
+import { exerciseName, getExercise } from '../domain/catalog/catalog'
+import { applyEdits } from '../domain/planner/edits'
+import { templateById } from '../domain/planner/templates'
+import { onboardedDb } from '../test/fixtures'
+import { changeEveryWeek, changeForToday, keepEveryWeek, putBack, withTodayEdits, type PlanView } from './planActions'
+import { newestChoice, todayFrom } from './useToday'
+
+const apex4 = templateById('apex-4')!
+const view = (over: Partial<PlanView> = {}): PlanView => ({ baseTemplate: apex4, template: apex4, planEdits: [], plan: { dayKey: 'U1' }, ...over })
+const swap = { kind: 'swap' as const, exerciseId: 'bench-press', withExerciseId: 'db-bench' }
+
+describe('changes for today', () => {
+  it('belong to the day they were made on and leave the weekly plan alone', async () => {
+    const { db, ctx } = await onboardedDb()
+    await changeForToday(ctx, view(), [swap])
+    expect((await getSetting(db, SETTINGS.today))!.edits).toEqual([{ kind: 'swap', exerciseId: 'bench-press', withExerciseId: 'db-bench', dayKey: 'U1' }])
+    expect(await listPlanEdits(db)).toEqual([])
+  })
+
+  it('swapping back leaves nothing behind, and other days keep theirs', () => {
+    const current = [{ ...swap, dayKey: 'U1' }, { kind: 'remove' as const, exerciseId: 'deadlift', dayKey: 'L2' }]
+    expect(withTodayEdits(view(), current, [{ kind: 'swap', exerciseId: 'db-bench', withExerciseId: 'bench-press' }])).toEqual([current[1]])
+  })
+
+  it('undo restores exactly what was there', async () => {
+    const { db, ctx } = await onboardedDb()
+    await changeForToday(ctx, view(), [swap])
+    const undo = await changeForToday(ctx, view(), [{ kind: 'add', exerciseId: 'lateral-raise', sets: 2 }])
+    expect((await getSetting(db, SETTINGS.today))!.edits).toHaveLength(2)
+    await undo()
+    expect((await getSetting(db, SETTINGS.today))!.edits).toHaveLength(1)
+  })
+
+  it('lapse the next day', async () => {
+    const { db, ctx, clock } = await onboardedDb()
+    await changeToday(ctx, () => ({ budgetMin: 30, readiness: 'low' }))
+    const stored = await getSetting(db, SETTINGS.today)
+    expect(todayFrom(stored, '2026-11-02')).toMatchObject({ budgetMin: 30, readiness: 'low' })
+    expect(todayFrom(stored, '2026-11-03')).toEqual({ dayKey: null, budgetMin: null, readiness: 'normal', edits: [] })
+    clock.advance(86_400_000)
+    await changeToday(ctx, () => ({ budgetMin: 40 }))
+    expect(await getSetting(db, SETTINGS.today)).toMatchObject({ date: '2026-11-03', budgetMin: 40, readiness: 'normal' })
+  })
+
+  it('a tap shows at once, and gives way to what was saved', () => {
+    const at = (rev: number, budgetMin: number) => ({ ...NOTHING_CHOSEN, date: '2026-11-02', rev, budgetMin })
+    expect(newestChoice(at(1, 30), null)?.budgetMin).toBe(30)
+    // Two quick taps: the first save arriving must not undo the second tap on screen.
+    expect(newestChoice(at(2, 40), at(1, 30))?.budgetMin).toBe(40)
+    expect(newestChoice(at(2, 40), at(2, 40))).toEqual(at(2, 40))
+    // Starting a workout, undo or another tab saved something newer.
+    expect(newestChoice(at(2, 40), at(3, 60))?.budgetMin).toBe(60)
+    expect(newestChoice(null, null)).toBeNull()
+  })
+
+  it('a damaged value is ignored instead of planned', async () => {
+    const { db } = await onboardedDb()
+    await db.settings.put({ key: 'training.today', value: { date: '2026-11-02', rev: 1, budgetMin: 999, dayKey: null, readiness: 'normal', edits: [] }, updatedAt: 1 })
+    expect(await getSetting(db, SETTINGS.today)).toBeNull()
+  })
+})
+
+describe('changes for every week', () => {
+  it('are saved with a readable title, and undo removes them', async () => {
+    const { db, ctx } = await onboardedDb()
+    const undo = await changeEveryWeek(ctx, view(), { ...swap, dayKey: 'U1' })
+    const [saved] = activeEdits(await listPlanEdits(db))
+    expect(saved).toMatchObject({ dayKey: 'U1', templateId: 'apex-4', origin: 'athlete', title: `${exerciseName('db-bench')} instead of Bench press on ${apex4.days[0]!.label}` })
+    await undo()
+    expect(activeEdits(await listPlanEdits(db))).toEqual([])
+  })
+
+  it('today’s change can become permanent, and that can be undone too', async () => {
+    const { db, ctx } = await onboardedDb()
+    await changeForToday(ctx, view(), [swap])
+    const today = (await getSetting(db, SETTINGS.today))!.edits
+    const undo = await keepEveryWeek(ctx, view(), today, { exerciseId: 'db-bench' })
+    expect((await getSetting(db, SETTINGS.today))!.edits).toEqual([])
+    expect(activeEdits(await listPlanEdits(db))).toMatchObject([{ kind: 'swap', withExerciseId: 'db-bench', dayKey: 'U1' }])
+    await undo()
+    expect((await getSetting(db, SETTINGS.today))!.edits).toHaveLength(1)
+    expect(activeEdits(await listPlanEdits(db))).toEqual([])
+  })
+
+  it('putting an exercise back ends the change behind it', async () => {
+    const { db, ctx } = await onboardedDb()
+    await changeEveryWeek(ctx, view(), swap)
+    const saved = activeEdits(await listPlanEdits(db))
+    const mine = applyEdits(apex4, saved, getExercise).template
+    const slot = mine.days[0]!.slots[0]!
+    expect(slot).toMatchObject({ exerciseId: 'db-bench', editId: saved[0]!.id })
+    const undo = await putBack(ctx, slot)
+    expect(activeEdits(await listPlanEdits(db))).toEqual([])
+    await undo()
+    expect(activeEdits(await listPlanEdits(db))).toHaveLength(1)
+  })
+})

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import Dexie from 'dexie'
-import { ApexDB, CURRENT_SCHEMA_VERSION, SCHEMA_V1, SCHEMA_V2, SCHEMA_V7 } from './db'
+import { ApexDB, CURRENT_SCHEMA_VERSION, SCHEMA_V1, SCHEMA_V2, SCHEMA_V7, SCHEMA_V8 } from './db'
 import { PROFILE_ID, updateProfile } from './repositories/profile'
 import { addBodyComp, listBodyComps } from './repositories/body'
 import { migrateTables, previewImport } from './exportImport'
@@ -152,6 +152,23 @@ describe('schema migrations', () => {
     expect(migrated.trainingFocuses).toEqual([{ ...focus, source: 'import' }])
     expect(migrated.settings).toEqual([])
     expect(db.slots.schema.indexes.some((i) => i.name === 'focusId')).toBe(true)
+    db.close()
+  })
+
+  it('opens a frozen v8 database: plan changes start empty and existing records stay', async () => {
+    const name = `apex-migration-v8-${Math.random().toString(36).slice(2)}`
+    const v8 = new Dexie(name)
+    v8.version(8).stores(SCHEMA_V8)
+    await v8.open()
+    await v8.table('settings').put({ key: 'ui.theme', value: 'dark', updatedAt: 1 })
+    v8.close()
+
+    const db = new ApexDB('real', name)
+    await db.open()
+    expect(db.verno).toBe(CURRENT_SCHEMA_VERSION)
+    expect(await db.planEdits.count()).toBe(0)
+    expect((await db.settings.get('ui.theme'))?.value).toBe('dark')
+    expect(migrateTables({}, 8).planEdits).toEqual([])
     db.close()
   })
 })

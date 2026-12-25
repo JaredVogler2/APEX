@@ -22,14 +22,13 @@ test.describe('planner', () => {
     await expect(page.getByTestId('plan-estimate')).toContainText('of 40 min')
     await page.reload()
     await expect(time.getByRole('radio', { name: '40 min' })).toBeChecked()
+    // The choice is for today's workout, wherever it is shown.
     await page.goBack()
-    await expect(page.getByRole('heading', { name: 'Train', level: 1 })).toBeVisible()
+    await expect(page.getByRole('group', { name: 'Time available' }).getByRole('button', { name: '40 min' })).toHaveAttribute('aria-pressed', 'true')
     await page.goForward()
-    await expect(time.getByRole('radio', { name: '40 min' })).toBeChecked()
-
-    await page.evaluate(() => window.history.replaceState({ ...window.history.state, apexPlanBudgetMin: 999 }, ''))
-    await page.reload()
-    await expect(time.getByRole('radio', { name: '50 min' })).toBeChecked()
+    await time.getByRole('radio', { name: '30 min' }).click()
+    await page.goBack()
+    await expect(page.getByRole('group', { name: 'Time available' }).getByRole('button', { name: '30 min' })).toHaveAttribute('aria-pressed', 'true')
   })
 
   test('new athlete: a weekly plan from day one, no invented loads, and versioned changes', async ({ page }) => {
@@ -41,7 +40,7 @@ test.describe('planner', () => {
     await expect(page.getByTestId('week-message')).toContainText('0 of 3 sessions this week')
     await expect(page.getByText(/No history on this lift yet/).first()).toBeVisible()
 
-    await page.getByRole('button', { name: 'Change plan' }).click()
+    await page.getByRole('button', { name: 'Change plan', exact: true }).click()
     await expect(page.getByRole('radio', { name: /Foundations \(3 days\)/ })).toContainText('Suggested for you')
     await page.getByRole('radio', { name: /APEX 1,000 \(4 days\)/ }).click()
     await expect(page.getByText(/v1 · Foundations \(3 days\) · active/)).toBeVisible()

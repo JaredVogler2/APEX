@@ -76,7 +76,7 @@ export const INTENTS = {
     label: () => 'Review everything',
     question: () =>
       'Review my strength trends, plateaus, workload balance, goals, accepted training focus and related evidence. Include recovery and fueling context when shared. What is going well, what is most likely limiting progress, and what should I do next?',
-    tools: [...READ_TOOLS, 'propose_program_change', 'propose_workout', 'propose_intervention'],
+    tools: [...READ_TOOLS, 'propose_program_change', 'propose_plan_edit', 'propose_workout', 'propose_intervention'],
     needs: ['training'],
     available: (env) => env.dashboard.totalSessions >= 3,
   }),
@@ -194,7 +194,7 @@ export const INTENTS = {
     label: () => 'Is my tendon work enough?',
     question: () =>
       'Is my targeted tendon and conditioning work enough and well placed for my lifts this week?',
-    tools: ['get_tendon_exposure', 'get_program', 'get_recovery_profile', 'get_exercise_supports'],
+    tools: ['get_tendon_exposure', 'get_program', 'get_recovery_profile', 'get_exercise_supports', 'propose_plan_edit'],
     needs: ['training'],
     available: (env) => env.dashboard.totalSessions > 0,
   }),
@@ -303,6 +303,7 @@ export const INTENTS = {
       'get_lift_history',
       'detect_plateaus',
       'get_program',
+      'propose_plan_edit',
     ],
     needs: ['training'],
     available: () => true,
@@ -407,6 +408,7 @@ export const INTENTS = {
     tools: [
       ...READ_TOOLS,
       'propose_program_change',
+      'propose_plan_edit',
       'propose_workout',
       'propose_set_log',
       'propose_intervention',

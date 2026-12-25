@@ -132,6 +132,13 @@ tie-breaking, safety filter last (hard constraints can only remove or reduce wor
 with a time breakdown and trade-off explanations. In-session adaptation re-runs the same model on
 the remaining work.
 
+**One plan everywhere (ADR 0018).** Published template + active `planEdits` = the athlete's plan
+(`applyEdits`), then today's one-off choices (`training.today`), then `planSession`. The pure
+builder `plannerState` does this for the screens and the coach alike and also returns the reviews
+that are due. `app/planActions.ts` is the only way screens change a plan; each action returns its
+undo. `domain/planner/swapOptions.ts` ranks replacements for the planner, the plan screen, the
+workout and the coach. `domain/planner/fit.ts` is the one order in which work is trimmed.
+
 ## 6. AI transport and coach (stages 08–09, 13)
 
 - **Adapters** declare capabilities (`streaming`, `toolCalls`, `structuredOutput`, `vision`,

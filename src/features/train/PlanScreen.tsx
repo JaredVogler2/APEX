@@ -3,7 +3,8 @@ import { useDb, useProfile, useSetting } from '../../app/db-context'
 import { back, Link, navigate } from '../../app/router'
 import { useEnergyBodyMass } from '../../app/useEnergyBodyMass'
 import { startPlannedSession } from '../../app/startPlan'
-import { usePlanner } from '../../app/usePlanner'
+import { usePlanChanges } from '../../app/usePlanChanges'
+import { useTodayPlan } from '../../app/useToday'
 import { RepoError } from '../../data/errors'
 import { startProgram } from '../../data/repositories/programs'
 import { getActiveSession } from '../../data/repositories/sessions'
@@ -26,6 +27,8 @@ import { BackButton } from '../settings/SettingsPage'
 import { ExerciseGuideSheet, ExerciseThumbnail } from '../exercises/ExerciseTechnique'
 import { screenIntents } from '../../coach/intents'
 import { AskApex } from '../coach/AskApex'
+import { AddExerciseSheet } from './AddExerciseSheet'
+import { ChangeExerciseSheet } from './ChangeExerciseSheet'
 import { WORKOUT_TIME_PRESETS } from './features'
 
 const ROLE: Record<PlannedSlot['role'], string> = { main: 'Main lift', secondary: 'Supporting', accessory: 'Accessory', resilience: 'Tendon & stability' }
@@ -56,20 +59,20 @@ export function summarize(p: readonly PlannedSetLike[], unit: MassUnit): string[
   return lines
 }
 
-export function PlanScreen({ initialBudgetMin }: { initialBudgetMin: number | undefined }) {
+export function PlanScreen() {
   const profile = useProfile()
   const { db, ctx } = useDb()
   const toast = useToast()
-  const [dayKey, setDayKey] = useState<string | null>(null)
-  const [budget, setBudget] = useState<number | null>(initialBudgetMin ?? null)
-  const [readiness, setReadiness] = useState<'low' | 'normal'>('normal')
   const [setup, setSetup] = useState(false)
+  const [changing, setChanging] = useState<string | null>(null)
+  const [adding, setAdding] = useState(false)
   const [guide, setGuide] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [savingGoalWork, setSavingGoalWork] = useState(false)
   const [, setAutoGoalWork] = useSetting(SETTINGS.autoGoalWork)
   const bodyMass = useEnergyBodyMass()
-  const state = usePlanner({ dayKey, budgetMin: budget, readiness })
+  const { today, state, change } = useTodayPlan()
+  const changes = usePlanChanges(state?.editEffects)
   const unit: MassUnit = profile?.unitSystem ?? 'lb'
   if (!state) return <div className="mx-auto max-w-3xl space-y-3 px-4 pt-10"><Skeleton className="h-32" /><Skeleton className="h-64" /></div>
   const { plan, program, template, review } = state
@@ -77,6 +80,7 @@ export function PlanScreen({ initialBudgetMin }: { initialBudgetMin: number | un
   const budgetMin = state.input.budgetMin
   const est = plan.estimate
   const pct = Math.min(1.25, est.total / plan.budgetSec)
+  const changingSlot = plan.slots.find((s) => s.exerciseId === changing)
   const activeFocus = state.goalFocus
   const investigationCheck = activeFocus?.investigation?.stage === 'check' ? activeFocus.investigation : null
   const maintenance = state.maintenanceFocus
@@ -112,16 +116,20 @@ export function PlanScreen({ initialBudgetMin }: { initialBudgetMin: number | un
     setBusy(true)
     try {
       await startProgram(ctx(), { templateId, minutesPerSession: minutes, changeNote: program ? 'Changed by the athlete' : null })
+      await change({ dayKey: null, budgetMin: null, edits: [] })
       setSetup(false)
-      setDayKey(null)
-      setBudget(null)
-      if (initialBudgetMin !== undefined) navigate({ name: 'plan' }, { replace: true })
       toast({ message: program ? 'Plan updated. The previous version is kept in history.' : 'Plan started.', tone: 'good' })
     } catch (e) {
       toast({ message: e instanceof RepoError ? e.userMessage : 'Could not save.', tone: 'bad' })
     } finally {
       setBusy(false)
     }
+  }
+
+  async function undoToday() {
+    const { edits } = today
+    await change({ edits: [] })
+    toast({ message: 'Back to your plan.', action: { label: 'Undo', run: () => change({ edits }) } })
   }
 
   async function start() {
@@ -197,6 +205,10 @@ export function PlanScreen({ initialBudgetMin }: { initialBudgetMin: number | un
               <Button size="sm" variant="secondary" onClick={() => setSetup(true)}>Change plan</Button>
             </div>
             {review ? <p className="text-[13px] text-text-2" data-testid="week-message">{review.message}</p> : null}
+            <Link to={{ name: 'plan-changes' }} className="flex min-h-11 items-center justify-between gap-2 border-t border-line pt-1 text-[14px] font-semibold text-accent-ink">
+              <span>{changes?.length ? `${changes.length} ${changes.length === 1 ? 'change' : 'changes'} to this plan` : 'Plan changes'}</span>
+              {changes?.some((c) => c.due) ? <Badge tone="accent">Review due</Badge> : null}
+            </Link>
           </>
         ) : (
           <div className="space-y-2">
@@ -215,7 +227,7 @@ export function PlanScreen({ initialBudgetMin }: { initialBudgetMin: number | un
           const st = review?.days.find((x) => x.key === d.key)?.status
           const on = plan.dayKey === d.key
           return (
-            <button key={d.key} type="button" role="radio" aria-checked={on} onClick={() => setDayKey(d.key)} className={cx('min-h-11 rounded-2xl border px-3 text-left text-[14px] font-semibold', on ? 'border-[var(--accent-bright)] bg-accent-soft text-accent-ink' : 'border-line text-text-2')}>
+            <button key={d.key} type="button" role="radio" aria-checked={on} onClick={() => void change({ dayKey: d.key })} className={cx('min-h-11 rounded-2xl border px-3 text-left text-[14px] font-semibold', on ? 'border-[var(--accent-bright)] bg-accent-soft text-accent-ink' : 'border-line text-text-2')}>
               {d.label}{st === 'done' ? ' ✓' : st === 'next' ? ' · next' : ''}
             </button>
           )
@@ -225,16 +237,16 @@ export function PlanScreen({ initialBudgetMin }: { initialBudgetMin: number | un
       <SectionTitle>Time</SectionTitle>
       <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label="Time budget">
         {WORKOUT_TIME_PRESETS.map((b) => (
-          <button key={b} type="button" role="radio" aria-checked={Math.round(budgetMin) === b} onClick={() => setBudget(b)} className={cx('num min-h-11 min-w-16 rounded-2xl border px-3 text-[15px] font-semibold', Math.round(budgetMin) === b ? 'border-[var(--accent-bright)] bg-accent-soft text-accent-ink' : 'border-line text-text-2')}>
+          <button key={b} type="button" role="radio" aria-checked={Math.round(budgetMin) === b} onClick={() => void change({ budgetMin: b })} className={cx('num min-h-11 min-w-16 rounded-2xl border px-3 text-[15px] font-semibold', Math.round(budgetMin) === b ? 'border-[var(--accent-bright)] bg-accent-soft text-accent-ink' : 'border-line text-text-2')}>
             {b} min
           </button>
         ))}
       </div>
       <div className="mt-2 max-w-xs">
-        <Stepper value={Math.round(budgetMin)} onChange={(v) => setBudget(v ?? 50)} step={5} min={15} max={180} label="Minutes" unit="min" decimals={0} size="md" testId="budget-stepper" />
+        <Stepper value={Math.round(budgetMin)} onChange={(v) => void change({ budgetMin: Math.round(v ?? 50) })} step={5} min={15} max={180} label="Minutes" unit="min" decimals={0} size="md" testId="budget-stepper" />
       </div>
       <label className="mt-3 flex min-h-11 items-center gap-3 text-[15px]">
-        <input type="checkbox" className="size-5" checked={readiness === 'low'} onChange={(e) => setReadiness(e.target.checked ? 'low' : 'normal')} />
+        <input type="checkbox" className="size-5" checked={today.readiness === 'low'} onChange={(e) => void change({ readiness: e.target.checked ? 'low' : 'normal' })} />
         Feeling run down today (lighter, more in reserve)
       </label>
 
@@ -291,23 +303,12 @@ export function PlanScreen({ initialBudgetMin }: { initialBudgetMin: number | un
                     <div className="min-w-0 flex-1">
                       <p className="font-semibold">{ex?.name ?? s.exerciseId}</p>
                       <div className="flex flex-wrap items-center gap-1">
+                        {s.today ? <Badge tone="accent">Changed for today</Badge> : s.editId ? <Badge tone="accent">Your change</Badge> : null}
                         {s.optional ? <Badge>Optional</Badge> : null}
                         {s.focusId ? <Badge tone="accent">Training focus</Badge> : null}
                         <Badge tone={s.role === 'main' ? 'accent' : s.role === 'resilience' ? 'info' : 'neutral'}>{ROLE[s.role]}</Badge>
                       </div>
                     </div>
-                    {ex ? (
-                      <Button
-                        variant="quiet"
-                        size="sm"
-                        className="min-h-11 shrink-0 px-2"
-                        aria-label={`How to do ${ex.name}`}
-                        aria-haspopup="dialog"
-                        onClick={() => setGuide(ex.id)}
-                      >
-                        How to
-                      </Button>
-                    ) : null}
                   </div>
                   <ul className="num mt-2 space-y-0.5 text-[13px] text-text-2">
                     {summarize(s.prescription, unit).map((l) => <li key={l}>{l}</li>)}
@@ -318,10 +319,24 @@ export function PlanScreen({ initialBudgetMin }: { initialBudgetMin: number | un
                     </p>
                   ) : null}
                   {s.rationale ? <p className="mt-1 text-[12px] text-text-3">{s.rationale}</p> : null}
+                  {ex ? (
+                    <div className="-mb-1.5 -ml-2 mt-1 flex gap-1">
+                      <Button variant="quiet" size="sm" className="min-h-11" icon="arrowLeftRight" aria-label={`Change ${ex.name}`} aria-haspopup="dialog" onClick={() => setChanging(s.exerciseId)}>
+                        Change
+                      </Button>
+                      <Button variant="quiet" size="sm" className="min-h-11" aria-label={`How to do ${ex.name}`} aria-haspopup="dialog" onClick={() => setGuide(ex.id)}>
+                        How to
+                      </Button>
+                    </div>
+                  ) : null}
                 </li>
               )
             })}
           </ol>
+          <Button block icon="plus" onClick={() => setAdding(true)}>Add an exercise</Button>
+          {today.edits.length ? (
+            <Button block variant="ghost" onClick={() => void undoToday()}>Undo today’s changes</Button>
+          ) : null}
           {plan.trimmed.length ? (
             <div className="rounded-xl bg-surface-2/60 p-3">
               <p className="text-[13px] font-semibold">Left out to fit {Math.round(budgetMin)} min</p>
@@ -371,6 +386,8 @@ export function PlanScreen({ initialBudgetMin }: { initialBudgetMin: number | un
       ) : null}
 
       <ExerciseGuideSheet exercise={guide ? getExercise(guide) : undefined} onClose={() => setGuide(null)} />
+      {changingSlot ? <ChangeExerciseSheet slot={changingSlot} state={state} today={today.edits} onClose={() => setChanging(null)} /> : null}
+      {adding ? <AddExerciseSheet state={state} onClose={() => setAdding(false)} /> : null}
       {setup ? (
         <ProgramSheet
           open

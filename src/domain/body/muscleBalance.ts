@@ -13,7 +13,7 @@
  *    hypothesis; it never proves which muscle limits a lift.
  *  - Strength: each competition lift's recent estimated max vs its goal or planning target.
  */
-import type { MuscleId } from '../catalog/types'
+import type { CatalogExercise, MuscleId } from '../catalog/types'
 import { addDays, isoWeekKey, type LocalDate } from '../time/time'
 
 export const BODY_REGIONS = [
@@ -63,6 +63,10 @@ export const REGION_INFO: Record<BodyRegionId, RegionInfo> = {
   calves: { label: 'Calves', muscles: ['gastrocnemius', 'soleus'], tier: 'minor' },
 }
 
+/** The region an exercise mainly trains: the one its first primary muscle belongs to. */
+export const regionOfExercise = (ex: Pick<CatalogExercise, 'primary'>): BodyRegionId | null =>
+  BODY_REGIONS.find((r) => ex.primary[0] !== undefined && REGION_INFO[r].muscles.includes(ex.primary[0])) ?? null
+
 /** Weekly set thresholds: below `red` = very low; [low, high] = typical range. */
 export const VOLUME_RANGES = {
   major: { red: 4, low: 8, high: 22 },
@@ -100,6 +104,15 @@ export interface MuscleBalance {
   lifts: LiftStrength[]
 }
 
+type MuscleWeek = { week: string; muscleSets: Partial<Record<MuscleId, number>> }
+
+/** Average weekly sets a region got over the given ISO weeks; its best-trained muscle counts. */
+export function regionWeeklySets(weeks: readonly MuscleWeek[], keys: readonly string[], region: BodyRegionId): number {
+  if (!keys.length) return 0
+  const byKey = new Map(weeks.map((w) => [w.week, w.muscleSets]))
+  return Math.max(0, ...REGION_INFO[region].muscles.map((m) => keys.reduce((t, k) => t + (byKey.get(k)?.[m] ?? 0), 0) / keys.length))
+}
+
 const STICKING_MAP: Record<LiftKey, Record<string, { phrase: string; regions: BodyRegionId[] }>> = {
   bench: {
     'off-chest': { phrase: 'off the chest', regions: ['chest', 'front-delts'] },
@@ -122,7 +135,7 @@ const LIFT_NAME: Record<LiftKey, string> = { bench: 'Bench', squat: 'Squat', dea
 const r1 = (v: number) => Math.round(v * 10) / 10
 
 export function muscleBalance(args: {
-  weeks: readonly { week: string; muscleSets: Partial<Record<MuscleId, number>> }[]
+  weeks: readonly MuscleWeek[]
   asOf: LocalDate
   sticking?: Partial<Record<LiftKey, Record<string, number>>>
   lifts?: readonly { lift: LiftKey; latestE1rm: number | null; bestE1rm84d: number | null; targetKg: number | null; targetBasis: 'goal' | 'supporting' | null }[]
@@ -138,8 +151,7 @@ export function muscleBalance(args: {
   const weeksWithData = window.filter((k) => byKey.has(k)).length
   const status: MuscleBalance['status'] = weeksWithData >= 2 ? 'ok' : 'insufficient'
 
-  const avg = (m: MuscleId) => (window.length ? window.reduce((t, k) => t + (byKey.get(k)?.muscleSets[m] ?? 0), 0) / window.length : 0)
-  const regionSets = (id: BodyRegionId) => Math.max(0, ...REGION_INFO[id].muscles.map(avg))
+  const regionSets = (id: BodyRegionId) => regionWeeklySets(args.weeks, window, id)
 
   const regions = {} as Record<BodyRegionId, RegionBalance>
   for (const id of BODY_REGIONS) {

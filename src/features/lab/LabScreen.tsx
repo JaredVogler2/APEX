@@ -11,6 +11,7 @@ import {
   stopExperiment,
 } from '../../data/repositories/experiments'
 import type { Experiment } from '../../data/records'
+import { activeEdits } from '../../data/repositories/planEdits'
 import {
   COMPARISON_ASSUMPTIONS,
   compareScenarios,
@@ -405,10 +406,14 @@ function CompareSection() {
   const altId = alt || TEMPLATES.find((t) => t.id !== currentId)?.id || currentId
   const minutes = Number(altMin || currentMin)
   if (!state) return null
-  const [a, b] = compareScenarios(state.input, [
-    { label: 'Current', templateId: currentId, minutes: currentMin },
-    { label: 'Alternative', templateId: altId, minutes },
-  ])
+  const [a, b] = compareScenarios(
+    state.input,
+    [
+      { label: 'Current', templateId: currentId, minutes: currentMin },
+      { label: 'Alternative', templateId: altId, minutes },
+    ],
+    activeEdits(state.planEdits),
+  )
   if (!a || !b) return null
   const rows: [string, (r: ScenarioResult) => string][] = [
     ['Plan', (r) => `${r.template.name}`],

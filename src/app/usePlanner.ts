@@ -4,7 +4,9 @@ import { useDb, useProfile } from './db-context'
 import { useCatalog, useEquipment } from './useCatalog'
 import { useDashboard } from './useDashboard'
 import { useResilience } from './useResilience'
+import { listPrefs } from '../data/repositories/exercises'
 import { listInterventions } from '../data/repositories/interventions'
+import { activeEdits, listPlanEdits } from '../data/repositories/planEdits'
 import { listBaselines, standardFor } from '../data/repositories/profile'
 import { getActiveProgram, listPrograms } from '../data/repositories/programs'
 import { getSetting } from '../data/repositories/settings'
@@ -13,7 +15,9 @@ import { SETTINGS } from '../data/settings'
 import type {
   Baseline,
   Equipment,
+  ExercisePref,
   Intervention,
+  PlanEditRecord,
   Profile,
   Program,
   SessionRecord,
@@ -27,6 +31,8 @@ import type { Inventory } from '../domain/catalog/graph'
 import type { ResilienceState } from './useResilience'
 import { getExercise } from '../domain/catalog/catalog'
 import { comparableKey } from '../domain/lifts/comparable'
+import { dueReviews, type ChangeReview, type MeasureSources } from '../domain/planner/changes'
+import { applyEdits, type EditEffect, type PlanEdit } from '../domain/planner/edits'
 import { planSession, type PlannerInput, type SessionPlan } from '../domain/planner/generate'
 import { trainingHistory } from '../domain/planner/history'
 import { COMPETITION } from '../domain/planner/prescribe'
@@ -37,17 +43,31 @@ import {
   type ProgramTemplate,
 } from '../domain/planner/templates'
 import { nextPlanDay, weekReview, type WeekReview } from '../domain/planner/weekly'
+import { targetedDaysPerWeek } from '../domain/resilience/targets'
 import { trainingFocusDose } from '../domain/strength/focusReview'
 import { goalPriorities, weaknessEvidenceIsFresh, type GoalPriority } from '../domain/strength/goalPriorities'
 import { investigateWeaknesses, type WeaknessInvestigation } from '../domain/strength/weaknessInvestigation'
 import { addDays, dayNumber, isoWeekKey, type LocalDate } from '../domain/time/time'
+import type { TissueId } from '../domain/body/regions'
+import { formatMass } from '../domain/units/mass'
 
 const LB = 0.45359237
+/** How far back the planner's sets go. */
+export const RECENT_DAYS = 84
 
 export interface PlannerState {
   program: Program | null
   programs: Program[]
+  /** The plan as published, and the athlete's own version of it with their changes applied. */
+  baseTemplate: ProgramTemplate
   template: ProgramTemplate
+  /** Every stored plan change, and what each active one does to this plan. */
+  planEdits: PlanEditRecord[]
+  editEffects: EditEffect[]
+  /** Changes that are due for a look, with what they did. */
+  dueReviews: ChangeReview<PlanEditRecord>[]
+  /** Where the numbers a change is judged by stand today. */
+  measure: MeasureSources
   review: WeekReview | null
   goalFocus: TrainingFocus | null
   maintenanceFocus: TrainingFocus | null
@@ -64,6 +84,8 @@ export function usePlanner(opts: {
   dayKey: string | null
   budgetMin: number | null
   readiness: 'low' | 'normal'
+  /** Changes for today's workout only. Pass a stable array. */
+  todayEdits?: readonly PlanEdit[]
 }): PlannerState | null {
   const { db } = useDb()
   const profile = useProfile()
@@ -88,10 +110,12 @@ export function usePlanner(opts: {
   const programs = useLiveQuery(() => listPrograms(db), [db])
   const baselines = useLiveQuery(() => listBaselines(db), [db])
   const interventions = useLiveQuery(() => listInterventions(db), [db])
+  const planEdits = useLiveQuery(() => listPlanEdits(db), [db])
+  const prefs = useLiveQuery(() => listPrefs(db), [db])
   const asOf = dash?.asOf ?? null
   const recent = useLiveQuery(async () => {
     if (!asOf) return null
-    const since = addDays(asOf, -84)
+    const since = addDays(asOf, -RECENT_DAYS)
     const focusId = goalSettings?.goalFocus?.id
     const [sets, sessions, focusSlots] = await Promise.all([
       db.sets.where('localDate').aboveOrEqual(since).toArray(),
@@ -120,6 +144,8 @@ export function usePlanner(opts: {
       !programs ||
       !baselines ||
       !interventions ||
+      !planEdits ||
+      !prefs ||
       !recent ||
       !programSessions
     )
@@ -136,11 +162,13 @@ export function usePlanner(opts: {
         programs,
         baselines,
         interventions,
+        planEdits,
+        prefs,
         ...goalSettings,
         recent,
         programSessions,
       },
-      { dayKey: opts.dayKey, budgetMin: opts.budgetMin, readiness: opts.readiness },
+      { dayKey: opts.dayKey, budgetMin: opts.budgetMin, readiness: opts.readiness, todayEdits: opts.todayEdits },
     )
   }, [
     profile,
@@ -150,6 +178,8 @@ export function usePlanner(opts: {
     programs,
     baselines,
     interventions,
+    planEdits,
+    prefs,
     goalSettings,
     recent,
     programSessions,
@@ -159,6 +189,7 @@ export function usePlanner(opts: {
     opts.dayKey,
     opts.budgetMin,
     opts.readiness,
+    opts.todayEdits,
   ])
 }
 
@@ -173,6 +204,8 @@ export interface PlannerSources {
   programs: Program[]
   baselines: Baseline[]
   interventions: Intervention[]
+  planEdits?: PlanEditRecord[]
+  prefs?: ExercisePref[]
   goalFocus?: TrainingFocus | null
   closedGoalFocuses?: TrainingFocus[]
   strengthBenchmarks: Record<string, number>
@@ -195,7 +228,7 @@ function focusSessionsThisWeek(recent: PlannerSources['recent'], focus: Training
 /** Pure: the planner input and today's plan from local data (shared by the hook and the coach). */
 export function plannerState(
   src: PlannerSources,
-  opts: { dayKey: string | null; budgetMin: number | null; readiness: 'low' | 'normal' },
+  opts: { dayKey: string | null; budgetMin: number | null; readiness: 'low' | 'normal'; todayEdits?: readonly PlanEdit[] },
 ): PlannerState {
   const {
     profile,
@@ -208,6 +241,8 @@ export function plannerState(
     programs,
     baselines,
     interventions,
+    planEdits = [],
+    prefs = [],
     goalFocus,
     closedGoalFocuses,
     strengthBenchmarks,
@@ -216,12 +251,15 @@ export function plannerState(
     programSessions,
   } = src
   const unit = profile.unitSystem
-  const template =
+  const baseTemplate =
     (program && templateById(program.templateId)) ||
     defaultTemplate(
       profile.experience === 'new' ? 'novice' : profile.experience,
       profile.trainingDaysPerWeek,
     )
+  const exerciseOf = (id: string) => exercises.find((e) => e.id === id)
+  const own = applyEdits(baseTemplate, activeEdits(planEdits), exerciseOf)
+  const template = own.template
   const review = program
     ? weekReview(template, program, programSessions as SessionRecord[], dash.asOf)
     : null
@@ -234,9 +272,10 @@ export function plannerState(
     const st = ex.liftGroup ? standardFor(ex.liftGroup, profile.liftStandards) : null
     return comparableKey(ex, { exerciseId, equipmentId: null, standard: st })
   }
+  const done = recent.sets.filter((s) => completed.has(s.sessionId))
   // Competition lifts compare only sets done to the athlete's own standard (touch-and-go vs paused).
   const history = trainingHistory(
-    recent.sets.filter((s) => completed.has(s.sessionId)),
+    done,
     dash.asOf,
     (s) => {
       const ex = getExercise(s.exerciseId)
@@ -298,9 +337,11 @@ export function plannerState(
     set.exerciseId === maintenanceFocus.exerciseId &&
     set.localDate <= dash.asOf && isoWeekKey(set.localDate) === isoWeekKey(dash.asOf),
   )
+  const today = (opts.todayEdits ?? []).filter((e) => !e.dayKey || e.dayKey === dayKey).map((e) => ({ ...e, id: undefined, dayKey, templateId: null }))
+  const prefIds = (key: 'hidden' | 'favorite') => prefs.filter((p) => p[key]).map((p) => p.id)
   const activeCheck = activeGoalFocus?.investigation?.stage === 'check' ? activeGoalFocus.investigation : null
   const input: PlannerInput = {
-    template,
+    template: applyEdits(template, today, exerciseOf).template,
     dayKey,
     weekIndex: review?.weekIndex ?? 0,
     budgetMin: opts.budgetMin ?? program?.minutesPerSession ?? profile.sessionMinutes,
@@ -350,8 +391,26 @@ export function plannerState(
           lifts: suggestedGoalWork.lifts,
         } }
       : {}),
+    avoid: new Set(prefIds('hidden')),
+    prefer: new Set(prefIds('favorite')),
+    skip: new Set(today.flatMap((e) => (e.kind === 'remove' || e.kind === 'swap' ? [e.exerciseId] : []))),
     readiness: opts.readiness,
     recentHeavyLifts,
   }
-  return { program, programs, template, review, goalFocus: goalFocus ?? null, maintenanceFocus, goalCandidates, investigation, suggestedGoalWork, autoGoalWork, plan: planSession(input), input }
+  const measure: MeasureSources = {
+    asOf: dash.asOf,
+    weeks: dash.weeks,
+    estimateKg: (id) => (Object.entries(COMPETITION) as [LiftKey, string][]).flatMap(([l, c]) => (c === id ? (lifts[l]?.e1rmKg ?? []) : []))[0] ?? input.exerciseE1rm(id),
+    tendonSessions: (tissue, weeks) => targetedDaysPerWeek(done, getExercise, tissue as TissueId, weeks),
+    sideGap: () => null,
+  }
+  const due = dueReviews(planEdits, {
+    asOf: dash.asOf,
+    effects: own.effects,
+    sets: done,
+    from: addDays(dash.asOf, -RECENT_DAYS),
+    measure,
+    formatKg: (kg) => formatMass(kg, unit),
+  })
+  return { program, programs, baseTemplate, template, planEdits, editEffects: own.effects, dueReviews: due, measure, review, goalFocus: goalFocus ?? null, maintenanceFocus, goalCandidates, investigation, suggestedGoalWork, autoGoalWork, plan: planSession(input), input }
 }
