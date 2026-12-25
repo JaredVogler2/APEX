@@ -3,7 +3,7 @@ import { plannerInput, withWeek } from '../../test/plannerInput'
 import type { PlanContext } from '../planner/fixes'
 import { plannedWeek } from '../planner/week'
 import type { InterventionKind, InterventionOption } from './interventions'
-import { fitReport, optionDetail } from './onPlan'
+import { fitReport, needsTimeText, needyLifts, optionDetail } from './onPlan'
 import type { PlateauReport } from './report'
 
 const context = (templateId: string, usualMin = 50): PlanContext => {
@@ -28,6 +28,35 @@ describe('options for a stalled lift, tried on the athlete’s own week', () => 
     expect(optionDetail(once.recommended!)).toBe('What to do. It takes the place of Long-pause bench on Deadlift + bench volume.')
     expect(fitReport(once, c)).toEqual(once)
     expect(optionDetail(option('log-effort'))).toBe('What to do.')
+  })
+
+  it('puts one more set on one day when there is no room on every day, and says which', () => {
+    const squat = { ...report([option('add-backoff')]), lift: 'squat' as const }
+    const r = fitReport(squat, context('apex-3'))
+    const { dayKey, title, detail } = r.recommended!
+    const day = context('apex-3').input.template.days.find((d) => d.key === dayKey)!
+    expect(title).toBe('Add one squat back-off set a week')
+    expect(detail).toBe(`On ${day.label}, after the top set: one more lighter set that leaves about 3 reps.`)
+    expect(fitReport(r, context('apex-3'))).toEqual(r)
+    expect(fitReport(squat, context('apex-3', 60)).recommended).toMatchObject({ title: 'add-backoff' })
+    expect(fitReport(squat, context('apex-3', 60)).recommended!.dayKey).toBeUndefined()
+  })
+
+  it('names the first choice when only the time is missing', () => {
+    const c = context('apex-2')
+    const deadlift = { ...report([option('add-backoff'), option('smaller-increments')]), lift: 'deadlift' as const }
+    const r = fitReport(deadlift, c)
+    expect(r.recommended?.kind).toBe('smaller-increments')
+    expect(r.needsTime).toEqual({ kind: 'add-backoff', title: 'add-backoff', minutes: 60 })
+    expect(needsTimeText(r.needsTime!, c.usualMin)).toBe('“add-backoff” would be the first choice, but your 50 minutes are full. It fits from 60 minutes.')
+    // Nothing to say about time when the first choice fits, or when no time would help.
+    expect(fitReport(deadlift, context('apex-2', 60)).needsTime).toBeUndefined()
+    expect(fitReport(report([option('redistribute-frequency'), option('log-effort')]), context('apex-3')).needsTime).toBeUndefined()
+  })
+
+  it('knows which lifts have no sets to spare', () => {
+    const with_ = (lift: PlateauReport['lift'], status: string) => ({ lift, analysis: { status } as never })
+    expect(needyLifts([with_('bench', 'plateau'), with_('squat', 'progressing'), with_('deadlift', 'regression')])).toEqual(['bench', 'deadlift'])
   })
 
   it('keeps four at most and recommends nothing when nothing fits', () => {

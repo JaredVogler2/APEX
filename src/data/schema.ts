@@ -640,6 +640,8 @@ export const InterventionSchema = z.object({
   hypothesis: z.string().max(40).nullable(),
   evidenceIds: z.array(z.string().max(80)).max(200),
   exerciseId: z.string().max(80).nullable(),
+  /** The only plan day it is for; every day with the lift when left out. */
+  dayKey: z.string().min(1).max(8).optional(),
   status: z.enum(['active', 'completed', 'abandoned', 'rejected']),
   startedOn: LocalDateSchema,
   reviewOn: LocalDateSchema.nullable(),

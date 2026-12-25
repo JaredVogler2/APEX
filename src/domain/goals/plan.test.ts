@@ -115,8 +115,11 @@ describe('a tendon goal in the week', () => {
         week.days.forEach((d, i) => {
           const lifts = (p: PlanContext['week']['days'][number], role: string) => p.slots.filter((s) => s.role === role).map((s) => [s.exerciseId, workSets(s.prescription)] as const)
           const before = c.week.days[i]!
-          expect(lifts(d, 'main'), label).toEqual(lifts(before, 'main'))
-          // In a short workout the second lift may give up one set for it, as it does for any tendon work that is due.
+          // In a short workout a fourth set of the main lift may make way for it, but never one of the first three.
+          const main = lifts(before, 'main')
+          expect(lifts(d, 'main').map(([ex]) => ex), label).toEqual(main.map(([ex]) => ex))
+          lifts(d, 'main').forEach(([, sets], n) => expect(sets, label).toBeGreaterThanOrEqual(minutes < 50 ? Math.min(3, main[n]![1]) : main[n]![1]))
+          // And the second lift may give up one set for it, as it does for any tendon work that is due.
           const second = lifts(before, 'secondary')
           expect(lifts(d, 'secondary').map(([ex]) => ex), label).toEqual(second.map(([ex]) => ex))
           lifts(d, 'secondary').forEach(([, sets], n) => expect(sets, label).toBeGreaterThanOrEqual(second[n]![1] - (minutes < 50 ? 1 : 0)))

@@ -32,6 +32,14 @@ describe('interventions repository', () => {
     expect(audit.map((x) => x.action)).toEqual(['accept', 'update'])
   })
 
+  it('keeps the one plan day a change is for', async () => {
+    const db = testDb()
+    const ctx = testCtx(db)
+    expect(await acceptIntervention(ctx, D({ liftKey: 'squat', dayKey: 'C' }))).toMatchObject({ dayKey: 'C' })
+    expect(await acceptIntervention(ctx, D())).not.toHaveProperty('dayKey')
+    expect((await listInterventions(db)).map((i) => i.dayKey)).toEqual(expect.arrayContaining(['C', undefined]))
+  })
+
   it('undo takes back a yes or a no, but not a change that has ended', async () => {
     const db = testDb()
     const ctx = testCtx(db)

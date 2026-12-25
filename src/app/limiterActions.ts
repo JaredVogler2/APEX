@@ -24,6 +24,7 @@ const trialDraft = (item: Limiter, a: Trial): InterventionDraft => ({
   hypothesis: a.hypothesis,
   evidenceIds: item.sessionIds,
   exerciseId: a.exerciseId,
+  dayKey: a.dayKey,
   reviewDays: a.reviewDays,
   test: a.test,
   analysisStatus: a.status,

@@ -40,6 +40,15 @@ import { tendonReason, tendonWorkFor, tissuesFor, type TendonPlan } from './tend
 import { restOfWeek, type WeekContext } from './week'
 import { blockPhase, SCHEMES, type LiftKey, type Phase, type ProgramTemplate, type Role, type SchemeKey, type SlotSpec } from './templates'
 
+/** An accepted change for a lift. */
+export interface LiftChange {
+  liftKey: string
+  kind: string
+  exerciseId: string | null
+  /** The only plan day it is for; every day with the lift when left out. */
+  dayKey?: string
+}
+
 export interface PlannerInput {
   template: ProgramTemplate
   dayKey: string
@@ -60,7 +69,7 @@ export interface PlannerInput {
   exerciseE1rm: (exerciseId: string) => number | null
   incrementKg: (exerciseId: string) => number
   barKg: (exerciseId: string) => number | null
-  interventions: readonly { liftKey: string; kind: string; exerciseId: string | null }[]
+  interventions: readonly LiftChange[]
   readiness: 'low' | 'normal'
   /** Athlete-selected focus for the current block. */
   goalFocus?: {
@@ -296,6 +305,8 @@ function planDay(input: PlannerInput, others?: MuscleSets): SessionPlan {
   const used = new Set<string>()
   // The day's first work for a lift: its main slot, or its second slot in a plan where it has no other.
   const led = new Set<LiftKey>()
+  // In another plan, where that day has no such lift, a change for one day is for every day with it.
+  const forDay = (i: LiftChange) => !i.dayKey || i.dayKey === day.key || !template.days.some((d) => d.key === i.dayKey && d.slots.some((s) => s.lift === i.liftKey))
   const hasMain = (lift: LiftKey) => template.days.some((d) => d.slots.some((s) => s.role === 'main' && s.lift === lift))
   const wanted = pool.filter((e) => !input.avoid?.has(e.id) && !input.skip?.has(e.id))
   const inventory = input.inventory?.kinds.size ? input.inventory : TYPICAL_GYM
@@ -345,7 +356,7 @@ function planDay(input: PlannerInput, others?: MuscleSets): SessionPlan {
       hold: c2.mode === 'hold' || ivFor.some((i) => i.kind === 'hold-load' || i.kind === 'recovery-focus'),
       maxLoadKg: c2.maxLoadKg,
       moreSets:
-        (leads && ivFor.some((i) => i.kind === 'add-backoff') ? 1 : 0) -
+        (leads && ivFor.some((i) => i.kind === 'add-backoff' && forDay(i)) ? 1 : 0) -
         (leads && ivFor.some((i) => i.kind === 'redistribute-frequency') && extraLiftDay(template, spec.lift!) !== null ? 1 : 0),
       ...(ivFor.some((i) => i.kind === 'reduce-volume') ? { fewerSets: true } : {}),
       extra: leads ? [...(ivFor.some((i) => i.kind === 'heavy-single') ? (['heavy-single'] as const) : []), ...(ivFor.some((i) => i.kind === 'technique-practice') ? (['technique'] as const) : [])] : [],

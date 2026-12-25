@@ -1,7 +1,8 @@
 /**
  * Gives each lift's tendon work its place in the week: one exercise, on a day that trains the lift
- * and has the minutes for it. Decided from a normal week of the plan, so it stays put and progresses.
- * What happens in the gym only decides whether it is due (see tendon.ts). Pure.
+ * and has the minutes for it, where it costs the lifts the fewest sets. Decided from a normal week of
+ * the plan, so it stays put and progresses. What happens in the gym only decides whether it is due
+ * (see tendon.ts). Pure.
  */
 import { workSets } from './fit'
 import { planSession, type PlannerInput } from './generate'
@@ -83,25 +84,29 @@ export function planTendonWork(input: PlannerInput, usualMin: number, wishes: Te
     wanted.push({ ...o, ex })
   }
 
-  /** Sets of each exercise on a normal day with this tendon work. */
+  /** Sets of each exercise on a normal day with this tendon work, and of its lifts together. */
   const day = (dayKey: string, items: readonly TendonItem[]) => {
     const { slots } = planSession({ ...ordinary(input, dayKey, usualMin), tendon: { items, without: [] } })
-    return (id: string) => workSets(slots.find((s) => s.exerciseId === id)?.prescription ?? [])
+    return {
+      sets: (id: string) => workSets(slots.find((s) => s.exerciseId === id)?.prescription ?? []),
+      lifts: slots.reduce((n, s) => n + (s.role === 'main' || s.role === 'secondary' ? workSets(s.prescription) : 0), 0),
+    }
   }
-  /** The best of these days for one more item: where most of its sets survive without pushing another lift's out. */
+  /** The best of these days for one more item: where it costs the lifts least, and most of its sets survive. */
   const place = (w: Wanted, days: readonly string[], items: readonly TendonItem[]) =>
     days
       .filter((dayKey) => !items.some((i) => i.lift === w.lift && i.dayKey === dayKey))
       .map((dayKey, rank) => {
         const item: TendonItem = { lift: w.lift, exerciseId: w.ex.id, dayKey, tissues: tissuesFor(w.ex, w.lift) }
-        const sets = day(dayKey, [...items, item])
+        const { sets, lifts } = day(dayKey, [...items, item])
         // An exercise of the plan itself takes no extra place, but the day has its tendon work already.
         const there = items.filter((i) => i.dayKey === dayKey)
         const added = there.filter((i) => !i.inPlan)
         const room = added.length < MOST_A_DAY && added.every((o) => sets(o.exerciseId) > 0)
-        return { item, sets: room ? sets(w.ex.id) : 0, busy: there.length, rank }
+        const got = room ? sets(w.ex.id) : 0
+        return { item, sets: got, cost: got ? day(dayKey, items).lifts - lifts : 0, busy: there.length, rank }
       })
-      .sort((a, b) => b.sets - a.sets || a.busy - b.busy || a.rank - b.rank)[0]
+      .sort((a, b) => Number(b.sets > 0) - Number(a.sets > 0) || a.cost - b.cost || b.sets - a.sets || a.busy - b.busy || a.rank - b.rank)[0]
   const arrange = (steps: readonly { w: Wanted; again: boolean }[]) =>
     steps.reduce<TendonItem[]>((items, { w, again }) => {
       // A second day may be one that doesn't train the lift, but it has to fit.
@@ -113,7 +118,7 @@ export function planTendonWork(input: PlannerInput, usualMin: number, wishes: Te
   if (seconds.length) {
     // Every lift keeps its one day. Where a lift can move to make a goal's second day possible, it does.
     const days = (all: readonly TendonItem[]) => {
-      const held = all.filter((i) => day(i.dayKey, all)(i.exerciseId) > 0)
+      const held = all.filter((i) => day(i.dayKey, all).sets(i.exerciseId) > 0)
       return [new Set(held.map((i) => i.lift)).size, held.length] as const
     }
     const early = (s: (typeof firsts)[number]) => s.w.second || s.w.days.length < 2

@@ -17,6 +17,8 @@ export interface PlateauReport {
   recommended: InterventionOption | null
   reviewOn: LocalDate | null
   safety: 'ok' | 'hold' | 'blocked'
+  /** The first choice, when the athlete's workouts are too short for it (onPlan.ts). */
+  needsTime?: { kind: InterventionKind; title: string; minutes: number }
 }
 
 export interface ReportInput extends Omit<DiagnosisInput, 'analysis' | 'points' | 'weeks' | 'lighterWeeks'> {

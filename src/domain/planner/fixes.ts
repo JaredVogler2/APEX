@@ -16,9 +16,9 @@ import type { MeasureSources } from './changes'
 import { coverRules, coverScore, type RegionTargets } from './coverage'
 import { applyEdits, describeEdit, type PlanEdit } from './edits'
 import { workSets } from './fit'
-import { planSession, type PlannedSlot, type PlannerInput, type SessionPlan } from './generate'
+import { planSession, type LiftChange, type PlannedSlot, type PlannerInput, type SessionPlan } from './generate'
 import { lastFullWeeks, regionKey, REVIEW_DAYS, type SuggestedEdit } from './suggest'
-import { plannedWeek, type PlannedWeek } from './week'
+import { liftSets, plannedWeek, type PlannedWeek } from './week'
 
 export interface PlanContext {
   /** The athlete's own plan, with nothing chosen just for today. */
@@ -126,27 +126,44 @@ export function costOf(before: PlannedWeek, after: PlannedWeek, edit: PlanEdit):
   return `It adds about ${most} ${most === 1 ? 'minute' : 'minutes'} to ${minutes.length === 1 ? minutes[0]!.day : `${minutes.length} days`}, still within your ${Math.round(after.days[0]!.budgetSec / 60)} minutes.`
 }
 
+/** A lift with this many sets a week can spare one for a lift that stopped improving. */
+const PLENTY = 10
+
 /** Changes for one lift that must show in the week's sets to be worth offering. */
 const SHOWS: ReadonlySet<string> = new Set(['add-backoff', 'heavy-single', 'technique-practice', 'variation', 'accessory', 'redistribute-frequency', 'rep-range-lower'])
 
+export interface TrialRoom {
+  /** What it takes the place of, or the minutes it adds. Empty when it costs nothing. */
+  cost: string
+  /** The one plan day it has room on, when it doesn't fit every day with the lift. */
+  dayKey?: string
+}
+
 /**
- * What a change for one lift costs in a normal week, or null when the week has no room for it: saying
- * yes would change nothing, or push out too much.
+ * How a change for one lift fits a normal week, or null when the week has no room for it: saying yes
+ * would change nothing, or push out too much. `needy` are lifts that can't spare a set themselves.
  */
-export function trialCost(change: { liftKey: LiftComparison['lift']; kind: string; exerciseId: string | null }, c: PlanContext): string | null {
-  if (!SHOWS.has(change.kind)) return ''
-  const week = plannedWeek({ ...c.input, interventions: [...c.input.interventions, change] }, c.usualMin)
-  const work = (w: PlannedWeek) => w.days.flatMap((d) => d.slots.flatMap((s) => (s.lift === change.liftKey ? s.prescription.filter((p) => p.setType !== 'warmup') : [])))
-  const reps = (w: PlannedWeek) => work(w).map((p) => p.targetReps).join()
-  const shows = change.exerciseId
-    ? week.days.some((d) => d.slots.some((s) => s.exerciseId === change.exerciseId))
-    : change.kind === 'rep-range-lower' || change.kind === 'redistribute-frequency'
-      ? reps(week) !== reps(c.week)
-      : work(week).length > work(c.week).length
-  if (!shows) return null
+export function trialRoom(change: LiftChange & { liftKey: LiftComparison['lift'] }, c: PlanContext, needy: readonly string[] = []): TrialRoom | null {
+  if (!SHOWS.has(change.kind)) return { cost: '' }
+  const reps = (w: PlannedWeek) => w.days.flatMap((d) => d.slots.flatMap((s) => (s.lift === change.liftKey ? s.prescription.filter((p) => p.setType !== 'warmup').map((p) => p.targetReps) : []))).join()
   const edit: PlanEdit = { kind: 'add', exerciseId: change.exerciseId ?? '' }
-  // A variation takes over other work for the same lift: that is what it is for.
-  return tooMuch(c.week, week, edit, (l) => l.lift === change.liftKey) ? null : costOf(c.week, week, edit)
+  const tried = (dayKey: string | undefined) => {
+    const week = plannedWeek({ ...c.input, interventions: [...c.input.interventions, { ...change, ...(dayKey ? { dayKey } : {}) }] }, c.usualMin)
+    const shows = change.exerciseId
+      ? week.days.some((d) => d.slots.some((s) => s.exerciseId === change.exerciseId))
+      : change.kind === 'rep-range-lower' || change.kind === 'redistribute-frequency'
+        ? reps(week) !== reps(c.week)
+        : liftSets(week, change.liftKey) > liftSets(c.week, change.liftKey)
+    // A variation takes over other work for the same lift: that is what it is for.
+    const fine = (l: Loss) => l.lift === change.liftKey || (change.kind === 'add-backoff' && l.lift !== null && !l.off && !needy.includes(l.lift) && liftSets(week, l.lift) >= PLENTY)
+    return shows && !tooMuch(c.week, week, edit, fine) ? { cost: costOf(c.week, week, edit), lost: losses(c.week, week, edit).gone.length, ...(dayKey ? { dayKey } : {}) } : null
+  }
+  const everywhere = tried(change.dayKey)
+  if (everywhere || change.dayKey || change.kind !== 'add-backoff') return everywhere && { cost: everywhere.cost, ...(change.dayKey ? { dayKey: change.dayKey } : {}) }
+  // One more set on every day with the lift is too much. On the day where it costs least it may not be.
+  const days = c.input.template.days.filter((d) => d.slots.some((s) => s.lift === change.liftKey))
+  const best = days.length > 1 ? days.flatMap((d) => tried(d.key) ?? []).sort((a, b) => a.lost - b.lost)[0] : undefined
+  return best ? { cost: best.cost, dayKey: best.dayKey } : null
 }
 
 export interface CheckOffer extends LiftCheck {

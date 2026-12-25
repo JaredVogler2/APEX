@@ -18,10 +18,11 @@ import { inWords } from '../words'
 import { regionKey, type SuggestedEdit } from '../planner/suggest'
 import { recommendedTemplate, templateById, type Level, type LiftKey } from '../planner/templates'
 import { tendonWithoutRoom } from '../planner/tendon'
+import { liftSets } from '../planner/week'
 import { LIFT_REGIONS, type Hypothesis, type HypothesisId } from '../plateau/diagnose'
 import { inTenths, oddsText, type DateRange, type PlateauStatus } from '../plateau/engine'
 import { noneGainedOdds } from '../plateau/odds'
-import { fitReport, optionDetail } from '../plateau/onPlan'
+import { fitReport, needsTimeText, needyLifts, optionDetail } from '../plateau/onPlan'
 import type { InterventionKind } from '../plateau/interventions'
 import type { PlateauReport } from '../plateau/report'
 import type { TrialOutcome } from '../plateau/trialReview'
@@ -31,7 +32,7 @@ import { comparedName, comparisonText, COMPETITION_LIFT, weakLifts, type LiftCom
 import type { SideGap } from '../strength/sideBalance'
 import type { WeaknessInvestigation } from '../strength/weaknessInvestigation'
 import { addDays, dayNumber, formatLocalDate, weekStart, type LocalDate } from '../time/time'
-import { enoughMinutes, liftRoom, liftSets, planForDays } from './room'
+import { enoughMinutes, liftRoom, planForDays } from './room'
 
 export type LimiterKind = 'stop' | 'pain' | 'consistency' | 'time' | 'all-lifts' | 'lift' | 'weak-lift' | 'weak-link' | 'muscle' | 'room' | 'side' | 'effort'
 /** Where the details are. */
@@ -49,7 +50,7 @@ export type LimiterAction =
   /** A change to the weekly plan. */
   | { type: 'edit'; edit: SuggestedEdit }
   /** A change that one lift is judged by, or effort logging for every lift. */
-  | ({ type: 'trial'; lift: LiftKey | 'all'; kind: InterventionKind; exerciseId: string | null; hypothesis: HypothesisId | null; status: PlateauStatus | null } & Described)
+  | ({ type: 'trial'; lift: LiftKey | 'all'; kind: InterventionKind; exerciseId: string | null; dayKey?: string; hypothesis: HypothesisId | null; status: PlateauStatus | null } & Described)
   | ({ type: 'lighter-week' } & Described)
   /** Another plan, or longer workouts. */
   | ({ type: 'plan'; templateId: string; minutes: number } & Described)
@@ -537,12 +538,17 @@ function stalledLift(i: LimiterInput, f: Facts, r: PlateauReport): Candidate {
     step: !f.matters(lift) ? STEP.outside : unsure ? STEP.behind : STEP.stalled,
     weight: (down ? 1 : 0) + f.toGo(lift),
     make: () => {
-      const { options } = fitReport(r, i.context())
+      const { options, needsTime } = fitReport(r, i.context(), needyLifts(i.reports))
       const [cause, ...rest] = plausible(r)
       const turnedDown = new Set(i.interventions.filter((x) => x.liftKey === lift && x.status === 'rejected' && dayNumber(i.asOf) - dayNumber(x.startedOn) < TURNED_DOWN_DAYS).map((x) => x.kind))
       const [first, ...alternatives] = options
         .filter((o) => !turnedDown.has(o.kind))
-        .map((o): LimiterAction => ({ type: 'trial', lift, kind: o.kind, exerciseId: o.exerciseId ?? null, hypothesis: o.addresses[0] ?? null, status: a.status, title: o.title, detail: optionDetail(o), test: o.test.replace(/^Success: /, 'Worked if you see: '), reviewDays: o.reviewDays }))
+        .map((o): Extract<LimiterAction, { type: 'trial' }> => ({ type: 'trial', lift, kind: o.kind, exerciseId: o.exerciseId ?? null, ...(o.dayKey ? { dayKey: o.dayKey } : {}), hypothesis: o.addresses[0] ?? null, status: a.status, title: o.title, detail: optionDetail(o), test: o.test.replace(/^Success: /, 'Worked if you see: '), reviewDays: o.reviewDays }))
+      const usual = Math.round(i.context().usualMin)
+      const longer: LimiterAction | null =
+        needsTime && !turnedDown.has(needsTime.kind)
+          ? { type: 'plan', templateId: i.plan.templateId, minutes: needsTime.minutes, title: `Plan ${needsTime.minutes}-minute workouts`, detail: `Your ${usual} minutes are full. With ${needsTime.minutes}, there is room for “${needsTime.title}”.`, test: null, reviewDays: null }
+          : null
       const m = a.metrics
       const furthest = f.stalled.length > 1 && f.toGo(lift) > 0 && f.stalled.every((x) => f.toGo(x.lift) <= f.toGo(lift))
       // Behind the other lifts as well: one answer for the lift, not two.
@@ -565,8 +571,12 @@ function stalledLift(i: LimiterInput, f: Facts, r: PlateauReport): Candidate {
         tried: triedFor(i, [lift]),
         lifts: [lift],
         sessionIds: [...a.evidence.sessionIds],
-        action: first ?? open('plateau', 'Look at this lift', options.length ? 'You turned down the first changes for now. The others are here.' : 'What your workouts show about it, and what you could try.'),
-        alternatives,
+        action: first
+          ? longer
+            ? { ...first, detail: `${first.detail} ${needsTimeText(needsTime!, usual)}` }
+            : first
+          : (longer ?? open('plateau', 'Look at this lift', options.length ? 'You turned down the first changes for now. The others are here.' : 'What your workouts show about it, and what you could try.')),
+        alternatives: [...alternatives, ...(first && longer ? [longer] : [])],
         details: 'plateau',
       }
     },

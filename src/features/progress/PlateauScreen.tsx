@@ -13,7 +13,7 @@ import type { Intervention } from '../../data/records'
 import { oddsText, STATUS_LABEL, type PlateauStatus } from '../../domain/plateau/engine'
 import type { Hypothesis } from '../../domain/plateau/diagnose'
 import type { InterventionOption } from '../../domain/plateau/interventions'
-import { optionDetail } from '../../domain/plateau/onPlan'
+import { needsTimeText, optionDetail } from '../../domain/plateau/onPlan'
 import type { PlateauReport } from '../../domain/plateau/report'
 import { addDays, formatLocalDate, type LocalDate } from '../../domain/time/time'
 import { Button } from '../../ui/Button'
@@ -94,7 +94,7 @@ export function PlateauScreen() {
       <div className="mt-4 space-y-4">
         {changesFor('all')}
         {state.reports.map((r) => (
-          <LiftReport key={r.lift} report={r} changes={changesFor(r.lift)} trying={active.some((i) => i.liftKey === r.lift && isTrial(i))} asOf={state.asOf} />
+          <LiftReport key={r.lift} report={r} changes={changesFor(r.lift)} trying={active.some((i) => i.liftKey === r.lift && isTrial(i))} asOf={state.asOf} usualMin={planner?.planContext().usualMin ?? 0} />
         ))}
       </div>
       <p className="mt-6 text-[12px] text-text-3">
@@ -117,7 +117,7 @@ function useAttempt() {
   }
 }
 
-function LiftReport({ report: r, changes, trying, asOf }: { report: PlateauReport; changes: ReactNode[]; trying: boolean; asOf: LocalDate }) {
+function LiftReport({ report: r, changes, trying, asOf, usualMin }: { report: PlateauReport; changes: ReactNode[]; trying: boolean; asOf: LocalDate; usualMin: number }) {
   const { ctx } = useDb()
   const unit = useProfile()?.unitSystem ?? 'lb'
   const formatKg = (kg: number) => `${Math.round(fromKg(kg, unit))}`
@@ -129,6 +129,7 @@ function LiftReport({ report: r, changes, trying, asOf }: { report: PlateauRepor
     hypothesis: o.addresses[0] ?? null,
     evidenceIds: a.evidence.sessionIds,
     exerciseId: o.exerciseId ?? null,
+    dayKey: o.dayKey,
     reviewDays: o.reviewDays,
     test: o.test,
     analysisStatus: a.status,
@@ -223,10 +224,15 @@ function LiftReport({ report: r, changes, trying, asOf }: { report: PlateauRepor
             </details>
           ) : null}
         </>
-      ) : a.status === 'progressing' ? (
+      ) : r.needsTime ? null : a.status === 'progressing' ? (
         <p className="text-[14px] text-text-2">Keep going — no change needed.</p>
       ) : a.status === 'stable' ? (
         <p className="text-[14px] text-text-2">No change needed yet. A few more workouts will show which it is.</p>
+      ) : null}
+      {r.needsTime && !trying ? (
+        <p className="text-[14px] text-text-2" data-testid={`plateau-needs-time-${r.lift}`}>
+          {needsTimeText(r.needsTime, usualMin)} <Link to={{ name: 'plan' }} className="font-semibold text-accent-ink underline">Open your plan</Link>
+        </p>
       ) : null}
     </Card>
   )

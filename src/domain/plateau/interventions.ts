@@ -39,6 +39,8 @@ export interface InterventionOption {
   exerciseId?: string
   /** What it takes the place of in the athlete's week, once tried on their plan (onPlan.ts). */
   cost?: string
+  /** The one plan day it is for, when the week has no room for it on every day with the lift. */
+  dayKey?: string
 }
 
 interface Spec {
@@ -166,6 +168,14 @@ function describeOption(kind: InterventionKind, lift: LiftKey, sticking: string 
       return { title: 'Keep one standard and setup', detail: 'Same pause, depth, bar and setup for three weeks so sessions are comparable.', test: 'Success: enough comparable sessions to judge the lift.' }
   }
 }
+
+/** One more back-off set a week instead of one in every workout with the lift. */
+export const oneDayOption = (lift: LiftKey, day: { key: string; label: string }): Pick<InterventionOption, 'title' | 'detail' | 'minutesPerWeek' | 'dayKey'> => ({
+  title: `Add one ${NAME[lift]} back-off set a week`,
+  detail: `On ${day.label}, after the top set: one more lighter set that leaves about 3 reps.`,
+  minutesPerWeek: 4,
+  dayKey: day.key,
+})
 
 export interface RankInput {
   lift: LiftKey

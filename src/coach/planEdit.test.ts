@@ -107,7 +107,7 @@ describe('coach plan-change proposals', () => {
     await seedDemo(db2, NOW)
     const ctx = ctxFor(db2, 'coach-proposal', clock)
     const p = propose(await envOf(db2), {})
-    await startProgram(ctx, { templateId: 'apex-3', minutesPerSession: 50 })
+    await startProgram(ctx, { templateId: 'apex-4', minutesPerSession: 50 })
     expect((await applyProposal(ctx, p)).proposal.status).toBe('stale')
     expect(await listPlanEdits(db2)).toEqual([])
   }, 60_000)

@@ -21,7 +21,7 @@ import { extraLiftDay } from '../domain/planner/generate'
 import { defaultTemplate, levelOf, templateById } from '../domain/planner/templates'
 import { lighterWeeks } from '../domain/planner/weekly'
 import { FOR_LEVEL, type DateRange } from '../domain/plateau/engine'
-import { fitReport } from '../domain/plateau/onPlan'
+import { fitReport, needyLifts } from '../domain/plateau/onPlan'
 import { plateauReport, type PlateauReport } from '../domain/plateau/report'
 import { reviewTrial, type TrialReview } from '../domain/plateau/trialReview'
 import type { InterventionKind } from '../domain/plateau/interventions'
@@ -99,7 +99,7 @@ const labChanges = (experiments: readonly Pick<Experiment, 'status' | 'intervent
 /** Only the options that a normal week of the plan has room for. Pure. */
 export const plateauOnPlan = (state: PlateauState, planner: Pick<PlannerState, 'planContext'>): PlateauState => ({
   ...state,
-  reports: state.reports.map((r) => fitReport(r, planner.planContext())),
+  reports: state.reports.map((r) => fitReport(r, planner.planContext(), needyLifts(state.reports))),
 })
 
 /** For screens that offer a change. */

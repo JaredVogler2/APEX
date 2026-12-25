@@ -24,6 +24,7 @@ export interface InterventionDraft {
   hypothesis: string | null
   evidenceIds: readonly string[]
   exerciseId: string | null
+  dayKey?: string
   reviewDays: number | null
   test: string | null
   analysisStatus: Intervention['analysisStatus']
@@ -42,6 +43,7 @@ async function create(ctx: RepoCtx, d: InterventionDraft, status: 'active' | 're
       hypothesis: d.hypothesis,
       evidenceIds: d.evidenceIds.slice(-200),
       exerciseId: d.exerciseId,
+      ...(d.dayKey ? { dayKey: d.dayKey } : {}),
       status,
       startedOn: today,
       reviewOn: status === 'active' && d.reviewDays ? addDays(today, d.reviewDays) : null,

@@ -6,6 +6,7 @@ import { getActiveProgram, listPrograms } from '../data/repositories/programs'
 import { getSetting } from '../data/repositories/settings'
 import { SETTINGS } from '../data/settings'
 import type { Limiter, LimiterAction } from '../domain/insights/limiters'
+import { liftSets } from '../domain/planner/week'
 import { SimAthlete, type AthleteSpec } from '../test/athlete'
 import { followPlan, type FollowOptions } from '../test/followPlan'
 import { simulate, type SimOptions } from '../test/simState'
@@ -34,6 +35,16 @@ describe('yes to the top answer', () => {
     expect((await listInterventions(db)).filter((i) => i.status === 'active')).toMatchObject([{ liftKey: 'bench', kind: 'variation', exerciseId: 'close-grip-bench', reviewOn: '2027-01-25' }])
     await undo!()
     expect(await listInterventions(db)).toEqual([])
+  })
+
+  it('one more set on one day only is one more set in the week', async () => {
+    const { ctx, item, view, again } = await stalledBench()
+    const squatSets = (v: typeof view) => liftSets(v.planContext().week, 'squat')
+    const action = { type: 'trial' as const, lift: 'squat' as const, kind: 'add-backoff' as const, exerciseId: null, dayKey: 'C', hypothesis: null, status: 'plateau' as const, title: 'Add one squat back-off set a week', detail: '', test: null, reviewDays: 21 }
+    await acceptLimiter(ctx, { ...item, action }, view)
+    const { planner } = await again()
+    expect(planner!.input.interventions).toMatchObject([{ liftKey: 'squat', dayKey: 'C' }])
+    expect(squatSets(planner!)).toBe(squatSets(view) + 1)
   })
 
   it('puts a change in the weekly plan', async () => {

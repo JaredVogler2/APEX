@@ -155,6 +155,7 @@ export const ProposalSchema = z.discriminatedUnion('kind', [
       hypothesis: z.string().max(60).nullable(),
       evidenceIds: z.array(z.string().max(80)).max(200),
       exerciseId: z.string().max(80).nullable(),
+      dayKey: z.string().min(1).max(8).optional(),
       reviewDays: z.number().int().min(1).max(120),
       test: z.string().max(300),
       analysisStatus: z.enum([
@@ -437,6 +438,7 @@ export function buildIntervention(
       hypothesis: option.addresses[0] ?? null,
       evidenceIds: report.analysis.evidence.sessionIds.slice(-50),
       exerciseId: option.exerciseId ?? null,
+      ...(option.dayKey ? { dayKey: option.dayKey } : {}),
       reviewDays: option.reviewDays,
       test: option.test,
       analysisStatus: report.analysis.status,

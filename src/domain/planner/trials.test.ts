@@ -4,11 +4,11 @@ import { SimAthlete } from '../../test/athlete'
 import { followPlan } from '../../test/followPlan'
 import { epley } from '../strength/e1rm'
 import type { MeasureSources } from './changes'
-import { trialCost, type PlanContext } from './fixes'
+import { trialRoom, type PlanContext } from './fixes'
 import { extraLiftDay, planSession, type PlannerInput, type SessionPlan } from './generate'
 import type { LastSet } from './progression'
 import { TEMPLATES, templateById, type LiftKey } from './templates'
-import { plannedWeek } from './week'
+import { liftSets as weekSets, plannedWeek } from './week'
 
 /** An accepted change has to show in the workouts it was accepted for. Saying yes to nothing is the bug these guard against. */
 type Trial = PlannerInput['interventions'][number]
@@ -106,7 +106,7 @@ describe('every other option', () => {
           const change = trial(kind, lift, exerciseId)
           const changed = JSON.stringify(days(t.id, [change])) !== JSON.stringify(days(t.id))
           // Null: it would change nothing, or push out too much, and isn't offered.
-          if (trialCost(change as never, c) === null) continue
+          if (trialRoom(change as never, c) === null) continue
           expect(changed, `${t.id} ${lift} ${kind}`).toBe(true)
           shown[kind] = (shown[kind] ?? 0) + 1
         }
@@ -132,15 +132,59 @@ describe('every other option', () => {
 describe('what an option costs in a normal week', () => {
   it('is unknown (null) for one that would change nothing', () => {
     // Bench is trained on all three days of APEX 3, so it cannot be spread further.
-    expect(trialCost(trial('redistribute-frequency', 'bench') as never, context('apex-3', 50))).toBeNull()
+    expect(trialRoom(trial('redistribute-frequency', 'bench') as never, context('apex-3', 50))).toBeNull()
     // Advice that changes no exercise costs nothing.
-    expect(trialCost(trial('log-effort', 'bench') as never, context('apex-3', 50))).toBe('')
+    expect(trialRoom(trial('log-effort', 'bench') as never, context('apex-3', 50))).toEqual({ cost: '' })
   })
 
   it('names what a new variation takes the place of', () => {
-    expect(trialCost(trial('variation', 'bench', 'close-grip-bench') as never, context('apex-3', 60))).toMatch(/^It takes the place of Long-pause bench on Deadlift \+ bench volume\.$/)
+    expect(trialRoom(trial('variation', 'bench', 'close-grip-bench') as never, context('apex-3', 60))!.cost).toMatch(/^It takes the place of Long-pause bench on Deadlift \+ bench volume\.$/)
     // The lift itself makes way on one day and stays on the others.
-    expect(trialCost(trial('variation', 'bench', 'paused-bench') as never, context('novice-3', 50))).toBe('It takes the place of Bench press on Squat + bench 2.')
+    expect(trialRoom(trial('variation', 'bench', 'paused-bench') as never, context('novice-3', 50))!.cost).toBe('It takes the place of Bench press on Squat + bench 2.')
+  })
+})
+
+describe('one more set for a lift that stopped improving', () => {
+  const more = (lift: LiftKey, dayKey?: string) => ({ ...trial('add-backoff', lift), ...(dayKey ? { dayKey } : {}) }) as Parameters<typeof trialRoom>[0]
+  const sets = (c: PlanContext, change?: ReturnType<typeof more>) => {
+    const week = change ? plannedWeek({ ...c.input, interventions: [change] }, c.usualMin) : c.week
+    return LIFTS.map((l) => weekSets(week, l))
+  }
+
+  it('has room for every lift in the usual plan at 50 minutes', () => {
+    const c = context('apex-3', 50)
+    const [bench, squat, deadlift] = sets(c)
+    for (const lift of LIFTS) expect(trialRoom(more(lift), c), lift).not.toBeNull()
+    // The bench has sets to spare: the deadlift gets one of them, and the offer says so.
+    expect(sets(c, more('deadlift'))).toEqual([bench! - 1, squat, deadlift! + 1])
+    expect(trialRoom(more('deadlift'), c)).toEqual({ cost: 'It means fewer sets of Long-pause bench on Deadlift + bench volume.' })
+  })
+
+  it('takes nothing from a lift that needs its sets itself, or that has few', () => {
+    expect(trialRoom(more('deadlift'), context('apex-3', 50), ['deadlift', 'bench'])).toBeNull()
+    // Two days a week: eight bench sets, none to spare.
+    const two = context('apex-2', 50)
+    expect(sets(two)[0]).toBeLessThan(10)
+    expect(trialRoom(more('deadlift'), two)).toBeNull()
+  })
+
+  it('goes on one day when every day with the lift is too much', () => {
+    const c = context('apex-3', 50)
+    const room = trialRoom(more('squat'), c)!
+    expect(c.input.template.days.map((d) => d.key)).toContain(room.dayKey)
+    expect(sets(c, more('squat', room.dayKey))).toEqual([sets(c)[0], sets(c)[1]! + 1, sets(c)[2]])
+    // Longer workouts have room for it on both days.
+    const longer = context('apex-3', 60)
+    expect(trialRoom(more('squat'), longer)!.dayKey).toBeUndefined()
+    expect(sets(longer, more('squat'))[1]).toBe(sets(longer)[1]! + 2)
+  })
+
+  it('stays with the lift when another plan has it on other days', () => {
+    // Day B of APEX 3 has no squat.
+    const [a, b, c] = days('apex-3', [more('squat', 'B')])
+    const plain = days('apex-3')
+    expect(liftSets([a!, b!, c!], 'squat')).toBe(liftSets(plain, 'squat') + 2)
+    expect(liftSets(days('apex-3', [more('squat', 'C')]), 'squat')).toBe(liftSets(plain, 'squat') + 1)
   })
 })
 

@@ -3,10 +3,9 @@
  * that solves a problem, and the plan for the days an athlete really trains. Pure.
  */
 import type { PlanContext } from '../planner/fixes'
-import { workSets } from '../planner/fit'
 import { recommendedTemplate, SESSION_MINUTES, type Level, type LiftKey, type ProgramTemplate } from '../planner/templates'
 import { placeTendonWork } from '../planner/tendonWeek'
-import { plannedWeek, type PlannedWeek } from '../planner/week'
+import { liftSets, plannedWeek } from '../planner/week'
 
 /** Long enough for every written plan. */
 const AMPLE_MIN = 150
@@ -17,9 +16,6 @@ export interface LiftRoom {
   sets: number
   full: number
 }
-
-/** Work sets of a lift, its variations included, in a week. */
-export const liftSets = (w: PlannedWeek, lift: LiftKey) => w.days.flatMap((d) => d.slots).reduce((t, s) => t + (s.lift === lift ? workSets(s.prescription) : 0), 0)
 
 /** How many of its planned sets each lift gets in the time there is. */
 export function liftRoom(c: PlanContext): LiftRoom[] {

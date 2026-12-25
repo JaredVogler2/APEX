@@ -10,8 +10,9 @@
  *      and only then the tendon work itself
  *   7. more back-off sets of the main lift, then the second lift; of two main lifts, the second
  * Taking out something big can leave minutes over. They go back in the same order of importance: the
- * main lift's own sets up to three, tendon work that is due, the main lift's other sets, and changes
- * the athlete accepted, with fewer sets if need be. Rests and warm-ups are never shortened, one main
+ * main lift's own sets up to three, tendon work that is due, the main lift's other sets, the second
+ * lift's, another set of the tendon work, and changes the athlete accepted, with fewer sets if need
+ * be. Rests and warm-ups are never shortened, one main
  * lift always stays, and sets that are already done are never taken away. Pure.
  */
 import type { PlannedSetLike } from '../session/state'
@@ -178,9 +179,12 @@ export function fitToTime<T extends FitSlot, E extends { total: number }>(i: Fit
     }
     const main = i.slots.filter((s) => s.role === 'main' && slots.some((x) => keyOf(x) === keyOf(s)))
     const missing = i.slots.filter((s) => s.role !== 'main' && s.role !== 'secondary' && !slots.some((x) => keyOf(x) === keyOf(s)))
+    const kept = i.slots.filter((s) => slots.some((x) => keyOf(x) === keyOf(s)))
     for (const s of main) giveBack(s, MAIN_FIRST)
     for (const s of missing.filter((x) => x.due)) giveBack(s)
     for (const s of main) giveBack(s)
+    for (const s of kept.filter((x) => x.role === 'secondary')) giveBack(s)
+    for (const s of kept.filter(dueTendon)) giveBack(s)
     for (const s of missing.filter((x) => !x.due && chosen(x))) giveBack(s)
   }
 

@@ -64,7 +64,7 @@ export async function seedDemo(db: ApexDB, now = Date.now(), weeks = 10): Promis
         {
           liftGroup: 'squat',
           exerciseId: 'back-squat',
-          entered: { value: 315, unit: 'lb' },
+          entered: { value: 255, unit: 'lb' },
           reps: 5,
           rir: 2,
           performedOn: null,
@@ -72,7 +72,7 @@ export async function seedDemo(db: ApexDB, now = Date.now(), weeks = 10): Promis
         {
           liftGroup: 'bench',
           exerciseId: 'bench-press',
-          entered: { value: 235, unit: 'lb' },
+          entered: { value: 195, unit: 'lb' },
           reps: 5,
           rir: 2,
           performedOn: null,
@@ -80,7 +80,7 @@ export async function seedDemo(db: ApexDB, now = Date.now(), weeks = 10): Promis
         {
           liftGroup: 'deadlift',
           exerciseId: 'deadlift',
-          entered: { value: 385, unit: 'lb' },
+          entered: { value: 330, unit: 'lb' },
           reps: 3,
           rir: 2,
           performedOn: null,

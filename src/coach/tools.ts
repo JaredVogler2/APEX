@@ -564,6 +564,7 @@ export const TOOLS = {
             addsLoad: o.progressesLoad,
           })),
           recommended: r.recommended?.kind ?? null,
+          betterWithMoreTime: r.needsTime ? { title: r.needsTime.title, fitsFromMinutes: r.needsTime.minutes } : null,
           safety: r.safety,
           runningChange: (env.plateau?.interventions ?? [])
             .filter((i) => i.liftKey === r.lift && isTrial(i))

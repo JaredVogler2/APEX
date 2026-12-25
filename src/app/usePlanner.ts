@@ -390,7 +390,7 @@ export function plannerState(
       getExercise(id)?.equipment.includes('barbell') ? (unit === 'lb' ? 45 * LB : 20) : null,
     interventions: interventions
       .filter((i) => i.status === 'active' && inEffect(i, dash.asOf))
-      .map((i) => ({ liftKey: i.liftKey, kind: i.kind, exerciseId: i.exerciseId })),
+      .map((i) => ({ liftKey: i.liftKey, kind: i.kind, exerciseId: i.exerciseId, ...(i.dayKey ? { dayKey: i.dayKey } : {}) })),
     ...(activeGoalFocus ? {
       goalFocus: {
         region: activeGoalFocus.region,

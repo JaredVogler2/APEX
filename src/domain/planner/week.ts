@@ -38,6 +38,9 @@ export interface DoneWork {
   localDate: LocalDate
 }
 
+/** Work sets of a lift, its variations included, in a week. */
+export const liftSets = (w: { days: readonly Pick<SessionPlan, 'slots'>[] }, lift: string) => w.days.flatMap((d) => d.slots).reduce((t, s) => t + (s.lift === lift ? workSets(s.prescription) : 0), 0)
+
 const add = (into: MuscleSets, from: MuscleSets): MuscleSets => {
   for (const [m, n] of Object.entries(from) as [keyof MuscleSets, number][]) into[m] = (into[m] ?? 0) + n
   return into

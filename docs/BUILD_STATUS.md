@@ -183,6 +183,18 @@ before the next. Status here is updated as stages land.
 - Tests run on 2026-12-25: lint, type check, production build and secret scan clean; 1,176 unit tests passed;
   the full browser suite on phone and desktop sizes passed (309, 1 skipped by design).
 
+### 10. Going over all of it again
+- **A stalled lift gets what it needs.** "Too little work" was often followed by "use smaller jumps", because one
+  more set had no room: on the default plan at 50 minutes for both squat and deadlift. Now the set can go on one
+  day only, a lift with ten or more hard sets a week can give one up, and when only longer workouts would do,
+  APEX says how long. Leftover minutes in short workouts go back to the lifts and the tendon work first. See
+  ADR 0028.
+- **The example data follows a real plan** (APEX 1,000, 3 days, 50 minutes) and has a deadlift that stopped
+  improving, so a visitor sees the ranked answer, a change that fits, plan days, pace and goal dates at work.
+- Fixed: a correction typed right as a sheet opened ("Set details", check-in, body composition, custom exercise,
+  workout menu) could be lost or added to the old number, because the sheet filled its fields a moment after it
+  opened. This had also made four CI runs fail.
+
 ## Public fitness site and product review (2026-12-06)
 
 The [JaredVogler.com launch route](https://jaredvogler.com/apex-fitness) opens the production APEX project. [The product review](PRODUCT_REVIEW.md) tracks findings, changes, graphics, and storage behavior across the main journeys.
