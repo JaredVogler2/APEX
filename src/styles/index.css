@@ -241,6 +241,19 @@
   .hairline {
     border-color: var(--line);
   }
+  /* Small to look at, at least 44 px to touch: the area around it belongs to it. */
+  .reach {
+    position: relative;
+  }
+  .reach::before {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+    transform: translate(-50%, -50%);
+  }
   .no-scrollbar::-webkit-scrollbar {
     display: none;
   }

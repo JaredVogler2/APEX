@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useDb, useProfile, useSetting } from '../../app/db-context'
 import { finishGoal, newGoal, removeGoal, type GoalDraft } from '../../app/goalActions'
 import { back, href, Link } from '../../app/router'
+import { useAttempt } from '../../app/useAttempt'
 import { useDashboard } from '../../app/useDashboard'
 import { useGoals } from '../../app/useGoals'
 import { useTodayPlan } from '../../app/useToday'
@@ -12,7 +13,6 @@ import { formatMass } from '../../domain/units/mass'
 import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/Icon'
 import { Card, EmptyState, PageHeader, SectionTitle, Skeleton } from '../../ui/primitives'
-import { useToast } from '../../ui/Toast'
 import { screenIntents } from '../../coach/intents'
 import { AskApex } from '../coach/AskApex'
 import { BackButton } from '../settings/SettingsPage'
@@ -100,7 +100,7 @@ function BodyWeightGoal() {
 
 function Reached({ goals }: { goals: NonNullable<ReturnType<typeof useGoals>>['reached'] }) {
   const { ctx } = useDb()
-  const toast = useToast()
+  const attempt = useAttempt()
   return (
     <>
       <SectionTitle>Reached</SectionTitle>
@@ -116,10 +116,7 @@ function Reached({ goals }: { goals: NonNullable<ReturnType<typeof useGoals>>['r
               size="sm"
               variant="ghost"
               className="min-h-11"
-              onClick={async () => {
-                await setGoalStatus(ctx(), g.id, 'active')
-                toast({ message: 'Goal is active again.', action: { label: 'Undo', run: async () => void (await finishGoal(ctx(), g.id)) } })
-              }}
+              onClick={() => void attempt(() => setGoalStatus(ctx(), g.id, 'active').then(() => async () => void (await finishGoal(ctx(), g.id))), 'Goal is active again.')}
             >
               Reopen
             </Button>
@@ -127,10 +124,7 @@ function Reached({ goals }: { goals: NonNullable<ReturnType<typeof useGoals>>['r
               size="sm"
               variant="ghost"
               className="min-h-11"
-              onClick={async () => {
-                const undo = await removeGoal(ctx(), g.id)
-                toast({ message: 'Goal removed.', action: { label: 'Undo', run: undo } })
-              }}
+              onClick={() => void attempt(() => removeGoal(ctx(), g.id), 'Goal removed.')}
             >
               Remove
             </Button>

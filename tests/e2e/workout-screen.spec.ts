@@ -127,6 +127,81 @@ test.describe('the workout screen', () => {
     await expect(loggedSets(page)).toHaveCount(2)
   })
 
+  test('a number tapped is replaced by what is typed, and an emptied one is asked for', async ({ page }) => {
+    await onboardWithLifts(page)
+    await startBench(page)
+    await expect(weight(page)).toHaveValue('230')
+    await weight(page).click()
+    await page.keyboard.type('82,5')
+    await page.keyboard.press('Enter')
+    await expect(weight(page)).toHaveValue('82.5')
+    // No reps is a question, not a missed set.
+    const reps = page.getByTestId('reps-stepper').getByRole('textbox')
+    await reps.fill('')
+    await page.getByTestId('log-set').click()
+    await expect(page.getByText('Enter reps (0 for a missed attempt).')).toBeVisible()
+    await expect(reps).toBeFocused()
+    await expect(loggedSets(page)).toHaveCount(0)
+    await page.keyboard.type('4')
+    await page.keyboard.press('Enter')
+    await page.getByTestId('log-set').click()
+    await expect(loggedSets(page)).toHaveAccessibleName(/82\.5 lb × 4/)
+  })
+
+  test('a double tap on Undo takes back one set, and it can return from another screen', async ({ page }) => {
+    await onboardSkipping(page)
+    await startBench(page)
+    await setWeight(page, '135')
+    for (let i = 2; i <= 3; i++) {
+      await page.getByTestId('log-set').click()
+      await expect(page.getByText(`Set ${i} of 3`)).toBeVisible()
+    }
+    await page.getByRole('button', { name: 'Undo last set' }).dblclick()
+    await expect(page.getByText('Set removed.')).toBeVisible()
+    await expect(loggedSets(page)).toHaveCount(1)
+    // The message is above whatever is opened next, and still works there.
+    await page.getByRole('button', { name: 'Workout menu' }).click()
+    await expect(page.getByRole('dialog').getByRole('button', { name: 'Put it back' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: 'Minimize workout' }).click()
+    await expect(page.getByRole('heading', { level: 1, name: 'Train' })).toBeVisible()
+    await page.getByRole('button', { name: 'Put it back' }).click()
+    await expect(page.getByRole('button', { name: 'Put it back' })).toHaveCount(0)
+    await page.goBack()
+    await expect(loggedSets(page)).toHaveCount(2)
+  })
+
+  test('one more set of one-sided work is one for each side', async ({ page }) => {
+    await onboardSkipping(page)
+    await startBench(page)
+    await addExercise(page, 'one-arm dumbbell row', /^One-arm dumbbell row/)
+    await expect(page.getByText('Set 1 of 6')).toBeVisible()
+    await page.getByRole('button', { name: 'Add a set' }).click()
+    await expect(page.getByText('Set 1 of 8')).toBeVisible()
+    const sets = page.getByRole('list', { name: 'Sets of One-arm dumbbell row' })
+    await expect(sets.getByRole('button', { name: /^Set 7: .* left/ })).toBeVisible()
+    await expect(sets.getByRole('button', { name: /^Set 8: .* right/ })).toBeVisible()
+  })
+
+  test('more rest after the rest is over starts now', async ({ page }) => {
+    await onboardSkipping(page)
+    await page.clock.install()
+    await startBench(page)
+    await setWeight(page, '135')
+    await page.getByTestId('log-set').click()
+    const rest = page.getByRole('region', { name: 'Rest timer' })
+    const left = rest.getByRole('timer')
+    await expect(left).toContainText('of rest left')
+    await page.clock.runFor(5 * 60_000)
+    await expect(rest).toContainText('Rest complete')
+    await expect(left).toContainText('longer than planned')
+    // Less rest after the rest: nothing to take away, and the time that ran over stays.
+    await rest.getByRole('button', { name: 'Subtract 15 seconds' }).click()
+    await expect(left).toContainText('longer than planned')
+    await rest.getByRole('button', { name: 'Add 15 seconds' }).click()
+    await expect(left).toContainText(/^1[0-5] seconds of rest left$/)
+  })
+
   test('a weight changed once stays for the sets that follow', async ({ page }) => {
     await onboardWithLifts(page)
     await startBench(page)
@@ -192,6 +267,13 @@ test.describe('the workout screen', () => {
     await expect(seconds).toHaveValue(/^20/)
     await expect(page.getByText('Timed by APEX')).toBeVisible()
     await expect(page.getByTestId('log-set')).toContainText(/20(\.\d)? s/)
+    // Slipped after 20 seconds: the same set starts again.
+    await page.getByRole('button', { name: 'Start again' }).click()
+    await expect(page.getByText('Get set')).toBeVisible()
+    await page.getByRole('button', { name: /^Start now/ }).click()
+    await page.clock.runFor(31_000)
+    await page.getByRole('button', { name: 'Stop', exact: true }).click()
+    await expect(seconds).toHaveValue(/^31/)
   })
 
   test('something hurts, from the menu: the check-in carries the workout, and the plan reacts', async ({ page }) => {

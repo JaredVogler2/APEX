@@ -8,12 +8,16 @@ import { listCustomExercises } from '../data/repositories/exercises'
 import { listEquipment } from '../data/repositories/equipment'
 import type { Equipment } from '../data/records'
 
-/** Merged catalog (seed + live custom exercises). Also registers customs for non-React lookups. */
+/**
+ * The catalog with the athlete's own exercises. Also registers them for every lookup by ID, deleted
+ * ones included: their logged sets keep a name and muscles, but nothing offers them again.
+ */
 export function useCatalog(): { exercises: CatalogExercise[]; ready: boolean } {
   const { db } = useDb()
-  const custom = useLiveQuery(() => listCustomExercises(db), [db])
+  const custom = useLiveQuery(() => listCustomExercises(db, { includeDeleted: true }), [db])
   return useMemo(() => {
-    setCustomExercises((custom ?? []) as unknown as CatalogExercise[])
+    // While this list loads, what is registered stays: an exercise must not vanish from a running workout.
+    if (custom) setCustomExercises(custom as unknown as CatalogExercise[])
     return { exercises: allExercises(), ready: custom !== undefined }
   }, [custom])
 }

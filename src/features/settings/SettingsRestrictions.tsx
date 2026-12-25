@@ -1,14 +1,16 @@
 import { useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useDb, useProfile } from '../../app/db-context'
+import { useAttempt } from '../../app/useAttempt'
 import { useNow } from '../../app/useNow'
 import { RepoError } from '../../data/errors'
-import { listRestrictions, removeRestriction, saveRestriction } from '../../data/repositories/symptoms'
+import { listRestrictions, removeRestriction, restoreRestriction, saveRestriction } from '../../data/repositories/symptoms'
 import type { Restriction } from '../../data/records'
 import { REGION_IDS, REGION_LABEL, type RegionId } from '../../domain/body/regions'
 import { getExercise } from '../../domain/catalog/catalog'
 import { addDays, formatLocalDate, localDateOf, systemClock } from '../../domain/time/time'
 import { fromKg, toKg } from '../../domain/units/mass'
+import { parseNumber } from '../../domain/units/number'
 import { Button } from '../../ui/Button'
 import { cx } from '../../ui/cx'
 import { Banner, Card, EmptyState, Field, SectionTitle, Segmented, TextInput } from '../../ui/primitives'
@@ -23,6 +25,7 @@ export function SettingsRestrictions() {
   const { db, ctx } = useDb()
   const profile = useProfile()
   const toast = useToast()
+  const attempt = useAttempt()
   const list = useLiveQuery(() => listRestrictions(db), [db])
   const unit = profile?.unitSystem ?? 'lb'
   const now = useNow(60_000)
@@ -41,12 +44,15 @@ export function SettingsRestrictions() {
   async function save() {
     setError(null)
     if (!regions.length && !exerciseIds.length) return setError('Choose at least one area or exercise.')
-    if (rule === 'max-load' && !(Number(maxLoad) > 0)) return setError('Enter the maximum load.')
+    const limit = parseNumber(maxLoad)
+    if (rule === 'max-load' && !(limit !== null && limit > 0)) return setError('Enter the maximum load.')
+    const inWeeks = parseNumber(weeks)
+    if (weeks.trim() && !(inWeeks !== null && inWeeks > 0)) return setError('Enter the weeks until the review, or leave them empty.')
     try {
       await saveRestriction(ctx(), {
         origin, rule, regions, exerciseIds, patterns: [],
-        maxLoadKg: rule === 'max-load' ? toKg(Number(maxLoad), unit) : null,
-        startsOn: today, reviewOn: Number(weeks) > 0 ? addDays(today, Math.round(Number(weeks) * 7)) : null, active: true,
+        maxLoadKg: rule === 'max-load' ? toKg(limit!, unit) : null,
+        startsOn: today, reviewOn: inWeeks ? addDays(today, Math.round(inWeeks * 7)) : null, active: true,
         ...(note.trim() ? { note: note.trim() } : {}),
       })
       setOpen(false)
@@ -71,7 +77,7 @@ export function SettingsRestrictions() {
                 <p className="text-[12px] text-text-3">{r.origin === 'clinician' ? 'From a clinician' : 'Self-set'} · since {formatLocalDate(r.startsOn)}{r.reviewOn ? ` · review ${formatLocalDate(r.reviewOn)}` : ''}</p>
                 {r.note ? <p className="mt-1 text-[13px] text-text-2">{r.note}</p> : null}
               </div>
-              <Button size="sm" variant="ghost" onClick={() => void removeRestriction(ctx(), r.id)}>Remove</Button>
+              <Button size="sm" variant="ghost" onClick={() => void attempt(() => removeRestriction(ctx(), r.id).then(() => () => restoreRestriction(ctx(), r.id)), 'Restriction removed.')}>Remove</Button>
             </div>
           </Card>
         ))}
@@ -88,7 +94,7 @@ export function SettingsRestrictions() {
             <legend className="mb-2 text-[14px] font-semibold">Areas</legend>
             <div className="flex flex-wrap gap-1.5">
               {REGION_IDS.map((r) => (
-                <button key={r} type="button" aria-pressed={regions.includes(r)} onClick={() => setRegions(regions.includes(r) ? regions.filter((x) => x !== r) : [...regions, r])} className={cx('min-h-9 rounded-full border px-3 text-[13px] font-semibold', regions.includes(r) ? 'border-text bg-text text-bg' : 'border-line text-text-2')}>{REGION_LABEL[r]}</button>
+                <button key={r} type="button" aria-pressed={regions.includes(r)} onClick={() => setRegions(regions.includes(r) ? regions.filter((x) => x !== r) : [...regions, r])} className={cx('min-h-11 rounded-full border px-3 text-[13px] font-semibold', regions.includes(r) ? 'border-text bg-text text-bg' : 'border-line text-text-2')}>{REGION_LABEL[r]}</button>
               ))}
             </div>
           </fieldset>
@@ -96,7 +102,7 @@ export function SettingsRestrictions() {
             <p className="mb-2 text-[14px] font-semibold">Exercises</p>
             <div className="flex flex-wrap gap-1.5">
               {exerciseIds.map((id) => (
-                <button key={id} type="button" onClick={() => setExerciseIds(exerciseIds.filter((x) => x !== id))} className="min-h-9 rounded-full border border-text bg-text px-3 text-[13px] font-semibold text-bg" aria-label={`Remove ${getExercise(id)?.name}`}>{getExercise(id)?.name} ×</button>
+                <button key={id} type="button" onClick={() => setExerciseIds(exerciseIds.filter((x) => x !== id))} className="min-h-11 rounded-full border border-text bg-text px-3 text-[13px] font-semibold text-bg" aria-label={`Remove ${getExercise(id)?.name}`}>{getExercise(id)?.name} ×</button>
               ))}
               <Button size="sm" variant="secondary" icon="plus" onClick={() => setPicking(true)}>Exercise</Button>
             </div>

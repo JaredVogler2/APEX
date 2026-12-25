@@ -112,7 +112,7 @@ export function TendonWeek({ planner }: { planner: PlannerState }) {
               <div className="min-w-0 flex-1">
                 <p className="text-[13px] font-semibold text-text-2">{LIFT_NAMES[r.lift]}</p>
                 {r.item ? (
-                  <button type="button" className="text-left font-semibold underline-offset-2 hover:underline" onClick={() => navigate({ name: 'exercise', id: r.item!.exerciseId })}>{exerciseName(r.item.exerciseId)}</button>
+                  <button type="button" className="reach text-left font-semibold underline-offset-2 hover:underline" onClick={() => navigate({ name: 'exercise', id: r.item!.exerciseId })}>{exerciseName(r.item.exerciseId)}</button>
                 ) : null}
                 <p className="text-[13px] text-text-2">{detail(r)}</p>
               </div>

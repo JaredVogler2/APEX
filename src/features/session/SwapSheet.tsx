@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useDb } from '../../app/db-context'
+import { useAttempt } from '../../app/useAttempt'
 import { inventoryOf, useCatalog } from '../../app/useCatalog'
-import { RepoError } from '../../data/errors'
 import { listPrefs } from '../../data/repositories/exercises'
 import { skipSlot, substituteSlot } from '../../data/repositories/sessions'
 import { substitutes, TYPICAL_GYM } from '../../domain/catalog/graph'
@@ -13,7 +13,6 @@ import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/Icon'
 import { Banner } from '../../ui/primitives'
 import { Sheet } from '../../ui/Sheet'
-import { useToast } from '../../ui/Toast'
 import { ExerciseBrowser } from '../exercises/ExerciseBrowser'
 
 /** Another exercise for this one, closest matches first, with what is off the table today and why. */
@@ -33,7 +32,7 @@ export function SwapSheet({
   constraints: SafetyConstraints | null
 }) {
   const { db, ctx } = useDb()
-  const toast = useToast()
+  const attempt = useAttempt()
   const { exercises } = useCatalog()
   const [browse, setBrowse] = useState(false)
   const prefs = useLiveQuery(() => listPrefs(db), [db])
@@ -54,23 +53,13 @@ export function SwapSheet({
     }
   }, [ex, exercises, equipment, constraints, currentBlocked, prefs])
   const skip = async () => {
-    try {
-      await skipSlot(ctx(), slotId, 'pain')
-      toast({ message: 'Skipped for today.' })
-      onClose()
-    } catch (e) {
-      toast({ message: e instanceof RepoError ? e.userMessage : 'Could not skip.', tone: 'bad' })
-    }
+    if (await attempt(() => skipSlot(ctx(), slotId, 'pain'), 'Skipped for today.', { failed: 'Could not skip.' })) onClose()
   }
   const swap = async (id: string) => {
-    try {
-      await substituteSlot(ctx(), slotId, id, currentBlocked ? 'pain' : 'equipment-busy')
-      toast({ message: 'Swapped. The original stays in your log as skipped.' })
-      onClose()
-      setBrowse(false)
-    } catch (e) {
-      toast({ message: e instanceof RepoError ? e.userMessage : 'Could not swap.', tone: 'bad' })
-    }
+    const swapped = attempt(() => substituteSlot(ctx(), slotId, id, currentBlocked ? 'pain' : 'equipment-busy'), 'Swapped. The original stays in your log as skipped.', { failed: 'Could not swap.' })
+    if (!(await swapped)) return
+    onClose()
+    setBrowse(false)
   }
   return (
     <Sheet

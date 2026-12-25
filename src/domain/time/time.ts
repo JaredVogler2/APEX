@@ -104,6 +104,13 @@ export function formatDuration(totalSec: number): string {
   return `${m}:${String(r).padStart(2, '0')}`
 }
 
+/** "1 minute 5 seconds": for a screen reader, where "1:05" may be read as a time of day. */
+export function spokenDuration(totalSec: number): string {
+  const s = Math.max(0, Math.round(totalSec))
+  const part = (n: number, unit: string) => (n ? [`${n} ${unit}${n === 1 ? '' : 's'}`] : [])
+  return [...part(Math.floor(s / 60), 'minute'), ...part(s % 60, 'second')].join(' ') || '0 seconds'
+}
+
 export function formatMinutes(totalSec: number): string {
   const m = Math.round(totalSec / 60)
   if (m < 60) return `${m} min`

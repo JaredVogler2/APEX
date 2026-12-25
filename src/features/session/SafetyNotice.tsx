@@ -21,7 +21,7 @@ export function SafetyNotice({ ex, constraints, onSwap }: { ex: CatalogExercise;
           tone={check.cause === 'caution' ? 'warn' : 'bad'}
           role="alert"
           title={n.title}
-          action={check.cause === 'urgent' ? undefined : <Button size="sm" variant="secondary" icon="arrowLeftRight" onClick={onSwap}>Swap exercise</Button>}
+          action={check.cause === 'urgent' ? undefined : <Button size="sm" variant="secondary" className="min-h-11" icon="arrowLeftRight" onClick={onSwap}>Swap exercise</Button>}
         >
           {n.body}
         </Banner>

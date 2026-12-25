@@ -53,7 +53,7 @@ function AiLine({ onLeave }: { onLeave: () => void }) {
       {!status.ready ? (
         <button
           type="button"
-          className="min-h-8 font-semibold text-accent-ink underline-offset-2 hover:underline"
+          className="min-h-11 font-semibold text-accent-ink underline-offset-2 hover:underline"
           onClick={() => {
             onLeave()
             navigate({ name: 'settings-section', section: 'ai' })

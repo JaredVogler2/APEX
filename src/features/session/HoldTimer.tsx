@@ -95,11 +95,18 @@ export function HoldDial({ startAt, target, value }: { startAt: number | null; t
   )
 }
 
-/** Seconds typed by hand: for a hold timed elsewhere, or to correct the clock. */
-export function HoldSeconds({ value, onChange }: { value: HoldValue; onChange: (v: HoldValue) => void }) {
+/** Seconds typed by hand: for a hold timed elsewhere, or to correct the clock, which can also start again. */
+export function HoldSeconds({ value, onChange, onAgain }: { value: HoldValue; onChange: (v: HoldValue) => void; onAgain?: (() => void) | undefined }) {
   return (
     <div>
-      <p className="text-center text-[13px] text-text-2">{value.measured ? 'Timed by APEX' : 'Start the clock, or enter your seconds'}</p>
+      <p className="flex min-h-8 items-center justify-center gap-2 text-center text-[13px] text-text-2">
+        {value.measured ? 'Timed by APEX' : 'Start the clock, or enter your seconds'}
+        {value.sec && onAgain ? (
+          <Button variant="quiet" size="sm" icon="rotateCcw" onClick={onAgain}>
+            Start again
+          </Button>
+        ) : null}
+      </p>
       <Stepper value={value.sec} onChange={(v) => onChange({ sec: v, measured: false })} step={5} min={0} max={3600} label="Hold seconds" decimals={1} size="md" allowNull />
     </div>
   )

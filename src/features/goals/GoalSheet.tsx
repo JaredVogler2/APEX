@@ -16,6 +16,7 @@ import { dateAdvice, LIFT_WORD, shareNote, goalTitle } from '../../domain/goals/
 import type { LiftGroup } from '../../domain/strength/goals'
 import { addDays, dayNumber, formatLocalDate, formatMonth, isLocalDate } from '../../domain/time/time'
 import { formatEstimate, toKg, type MassUnit } from '../../domain/units/mass'
+import { parseNumber } from '../../domain/units/number'
 import { inWords } from '../../domain/words'
 import { Button } from '../../ui/Button'
 import { cx } from '../../ui/cx'
@@ -61,7 +62,7 @@ function GoalForm({ id, draft, onBusy, onClose, planner }: { id: string; draft: 
   const [targetDate, setTargetDate] = useState(draft.targetDate)
   const [rules, setRules] = useState(draft.rules)
   const [error, setError] = useState<string | null>(null)
-  const value = Number(text.replace(',', '.'))
+  const value = parseNumber(text) ?? 0
   const asked: GoalContent = isHabit(content) ? content : { ...content, entered: { value, unit: content.entered.unit } }
 
   function pickKind(kind: Kind) {
@@ -309,8 +310,8 @@ function Rules({ content, rules, onRules }: { content: Weight; rules: GoalRules;
   const [days, setDays] = useState(rules.window.kind === 'rolling-days' ? String(rules.window.days) : '365')
   const setWindow = (text: string) => {
     setDays(text)
-    const n = Number(text)
-    if (Number.isInteger(n) && n > 0 && n <= 3650) onRules({ ...rules, window: { kind: 'rolling-days', days: n } })
+    const n = parseNumber(text)
+    if (n !== null && Number.isInteger(n) && n > 0 && n <= 3650) onRules({ ...rules, window: { kind: 'rolling-days', days: n } })
   }
   return (
     <div className="space-y-4 pb-2">

@@ -31,6 +31,7 @@ import {
   localDateOf,
 } from '../../domain/time/time'
 import { formatMass, fromKg, toKg, type MassUnit } from '../../domain/units/mass'
+import { parseNumber } from '../../domain/units/number'
 import { Button } from '../../ui/Button'
 import { ConfirmSheet, Sheet } from '../../ui/Sheet'
 import { Badge, Card, Field, Segmented, Select, Skeleton, TextInput } from '../../ui/primitives'
@@ -63,9 +64,8 @@ const REVIEW_TEXT: Record<FuelingReview['status'], string> = {
     'Your weight is moving outside the goal pace. Review the starting maintenance and goal pace before adjusting.',
 }
 
-function asNumber(value: string): number {
-  return value.trim() ? Number(value.replace(',', '.')) : Number.NaN
-}
+/** NaN when the field is empty or doesn't hold one number. */
+const asNumber = (value: string): number => parseNumber(value) ?? Number.NaN
 
 function asOptionalNumber(value: string): number | null {
   return value.trim() ? asNumber(value) : null
@@ -607,7 +607,8 @@ function IntakePanel({ today, intake }: { today: string; intake: FuelingState['i
   const { db } = useDb()
   const id = useId()
   const [date, setDate] = useState(today)
-  const value = useLiveQuery(() => readIntakeDay(db, date), [db, date])
+  // With its date: a moment after the date changes, the query still holds the day before it.
+  const read = useLiveQuery(async () => ({ date, totals: await readIntakeDay(db, date) }), [db, date])
   return (
     <Card className="space-y-3" aria-labelledby={`${id}-title`}>
       <h2 id={`${id}-title`} className="text-base font-bold">
@@ -626,8 +627,8 @@ function IntakePanel({ today, intake }: { today: string; intake: FuelingState['i
           className="min-w-0"
         />
       </Field>
-      {value !== undefined && isLocalDate(date) && date <= today ? (
-        <IntakeForm key={date} date={date} value={value} />
+      {read?.date === date && isLocalDate(date) && date <= today ? (
+        <IntakeForm key={date} date={date} value={read.totals} />
       ) : null}
       {intake.length ? (
         <details className="space-y-2 border-t border-line pt-2">

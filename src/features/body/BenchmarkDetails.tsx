@@ -3,7 +3,9 @@ import { getExercise } from '../../domain/catalog/catalog'
 import type { BenchmarkComparison } from '../../domain/strength/benchmarks'
 import { LOAD_CONVENTION_LABEL, parseComparableKey } from '../../domain/lifts/comparable'
 import { fromKg, toKg, type MassUnit } from '../../domain/units/mass'
+import { numberChars, parseNumber } from '../../domain/units/number'
 import { Button } from '../../ui/Button'
+import { selectAll } from '../../ui/selectAll'
 
 export function benchmarkLabel(row: BenchmarkComparison): string {
   const ex = getExercise(row.exerciseId)
@@ -42,8 +44,8 @@ export function BenchmarkDetails({
   const [value, setValue] = useState('')
   const [error, setError] = useState(false)
   const row = rows.find((item) => item.id === selected)
-  const kg = toKg(Number(value), unit)
-  const valid = Number.isFinite(kg) && kg > 0 && kg <= 5000
+  const kg = toKg(parseNumber(value) ?? 0, unit)
+  const valid = kg > 0 && kg <= 5000
 
   async function save(target: number | null) {
     if (!row) return
@@ -94,13 +96,12 @@ export function BenchmarkDetails({
             <div className="flex flex-wrap gap-2">
               <input
                 id={`${id}-target`}
-                type="number"
                 inputMode="decimal"
-                step="any"
-                min="0"
+                autoComplete="off"
+                onFocus={selectAll}
                 className="min-h-11 w-24 rounded-xl border border-line bg-surface-2 px-2"
                 value={value}
-                onChange={(event) => setValue(event.target.value)}
+                onChange={(event) => setValue(numberChars(event.target.value, 8))}
               />
               <Button type="submit" disabled={!valid}>
                 Save target

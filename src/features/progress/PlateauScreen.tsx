@@ -3,11 +3,11 @@ import { useChangeReviews, type DueReview } from '../../app/changeReviews'
 import { useDb, useProfile } from '../../app/db-context'
 import { fromKg } from '../../domain/units/mass'
 import { back, Link, navigate } from '../../app/router'
-import { declineTrial, startLighterWeek, startTrial, stopTrial, type Undo } from '../../app/planActions'
+import { declineTrial, startLighterWeek, startTrial, stopTrial } from '../../app/planActions'
+import { useAttempt } from '../../app/useAttempt'
 import { usePlateauOnPlan } from '../../app/usePlateau'
 import { useTodayPlan } from '../../app/useToday'
 import { useActiveTrainingFocus } from '../../app/useTrainingFocus'
-import { RepoError } from '../../data/errors'
 import { isKept, isTrial, type InterventionDraft } from '../../data/repositories/interventions'
 import type { Intervention } from '../../data/records'
 import { oddsText, STATUS_LABEL, type PlateauStatus } from '../../domain/plateau/engine'
@@ -20,7 +20,6 @@ import { Button } from '../../ui/Button'
 import { cx } from '../../ui/cx'
 import { Icon } from '../../ui/Icon'
 import { Badge, Banner, Card, Skeleton } from '../../ui/primitives'
-import { useToast } from '../../ui/Toast'
 import { BackButton } from '../settings/SettingsPage'
 import { DecisionCard } from '../train/DecisionCard'
 import { ReviewCard } from '../train/ReviewCard'
@@ -104,19 +103,6 @@ export function PlateauScreen() {
   )
 }
 
-/** Runs a change and offers to take it back. */
-function useAttempt() {
-  const toast = useToast()
-  return async (run: () => Promise<Undo>, message: string) => {
-    try {
-      const undo = await run()
-      toast({ message, tone: 'good', action: { label: 'Undo', run: undo } })
-    } catch (e) {
-      toast({ message: e instanceof RepoError ? e.userMessage : 'Could not save that. Try again.', tone: 'bad' })
-    }
-  }
-}
-
 function LiftReport({ report: r, changes, trying, asOf, usualMin }: { report: PlateauReport; changes: ReactNode[]; trying: boolean; asOf: LocalDate; usualMin: number }) {
   const { ctx } = useDb()
   const unit = useProfile()?.unitSystem ?? 'lb'
@@ -158,7 +144,7 @@ function LiftReport({ report: r, changes, trying, asOf, usualMin }: { report: Pl
 
       {a.reasons.length || a.missing.length ? (
         <details className="group rounded-xl bg-surface-2/60 px-3 py-2">
-          <summary className="flex min-h-9 cursor-pointer items-center justify-between text-[14px] font-semibold">{a.status === 'progressing' || a.status === 'stable' ? 'How this was judged' : 'Why this was flagged'}<Icon name="chevronDown" size={16} className="text-text-3 transition-transform group-open:rotate-180" /></summary>
+          <summary className="flex min-h-11 cursor-pointer items-center justify-between text-[14px] font-semibold">{a.status === 'progressing' || a.status === 'stable' ? 'How this was judged' : 'Why this was flagged'}<Icon name="chevronDown" size={16} className="text-text-3 transition-transform group-open:rotate-180" /></summary>
           <ul className="mt-1 list-disc space-y-1 pl-5 text-[13px] text-text-2">
             {a.reasons.map((x) => <li key={x}>{x}</li>)}
             {a.missing.map((x) => <li key={x}><span className="font-semibold">Missing:</span> {x}</li>)}
@@ -168,7 +154,7 @@ function LiftReport({ report: r, changes, trying, asOf, usualMin }: { report: Pl
               <p className="text-[12px] font-semibold text-text-2">Sessions used (estimated max)</p>
               <div className="mt-1 flex flex-wrap gap-1.5">
                 {a.evidence.points.slice(-8).map((p) => (
-                  <button key={p.sessionId} type="button" onClick={() => navigate({ name: 'session-review', id: p.sessionId })} className={cx('num min-h-9 rounded-full border px-3 text-[12px] font-semibold hover:bg-surface', a.outlier?.sessionId === p.sessionId ? 'border-warn text-warn' : 'border-line text-text-2')} aria-label={`Open session from ${formatLocalDate(p.localDate)}`}>
+                  <button key={p.sessionId} type="button" onClick={() => navigate({ name: 'session-review', id: p.sessionId })} className={cx('num min-h-11 rounded-full border px-3 text-[12px] font-semibold hover:bg-surface', a.outlier?.sessionId === p.sessionId ? 'border-warn text-warn' : 'border-line text-text-2')} aria-label={`Open session from ${formatLocalDate(p.localDate)}`}>
                     {formatLocalDate(p.localDate)} · {formatKg(p.estimate)}
                   </button>
                 ))}
@@ -180,7 +166,7 @@ function LiftReport({ report: r, changes, trying, asOf, usualMin }: { report: Pl
 
       {r.hypotheses.length ? (
         <details className="group rounded-xl bg-surface-2/60 px-3 py-2">
-          <summary className="flex min-h-9 cursor-pointer items-center justify-between text-[14px] font-semibold">Possible causes<Icon name="chevronDown" size={16} className="text-text-3 transition-transform group-open:rotate-180" /></summary>
+          <summary className="flex min-h-11 cursor-pointer items-center justify-between text-[14px] font-semibold">Possible causes<Icon name="chevronDown" size={16} className="text-text-3 transition-transform group-open:rotate-180" /></summary>
           <ul className="mt-1 space-y-2">
             {r.hypotheses.map((h) => (
               <li key={h.id} className="rounded-xl bg-surface p-3">

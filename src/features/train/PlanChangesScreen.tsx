@@ -1,11 +1,11 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useDb } from '../../app/db-context'
 import { useChangeReviews } from '../../app/changeReviews'
-import { putBack, stopTrial, type Undo } from '../../app/planActions'
+import { putBack, stopTrial } from '../../app/planActions'
 import { back, navigate, type Route } from '../../app/router'
+import { useAttempt } from '../../app/useAttempt'
 import { usePlanChanges } from '../../app/usePlanChanges'
 import { useTodayPlan } from '../../app/useToday'
-import { RepoError } from '../../data/errors'
 import { listPrefs, setHidden } from '../../data/repositories/exercises'
 import { undoPlanEdit } from '../../data/repositories/planEdits'
 import { exerciseName } from '../../domain/catalog/catalog'
@@ -13,7 +13,6 @@ import { SOURCE_LABEL, type ChangeKind, type PlanChange } from '../../domain/pla
 import { formatLocalDate } from '../../domain/time/time'
 import { Button } from '../../ui/Button'
 import { Card, EmptyState, List, PageHeader, SectionTitle, Skeleton } from '../../ui/primitives'
-import { useToast } from '../../ui/Toast'
 import { ExerciseThumbnail } from '../exercises/ExerciseTechnique'
 import { BackButton } from '../settings/SettingsPage'
 import { ReviewCard } from './ReviewCard'
@@ -28,7 +27,7 @@ const HOME_OF: Record<Exclude<ChangeKind, 'plan'>, Route> = {
 
 export function PlanChangesScreen() {
   const { db, ctx } = useDb()
-  const toast = useToast()
+  const attempt = useAttempt()
   const { state } = useTodayPlan()
   const changes = usePlanChanges(state?.editEffects)
   const reviews = useChangeReviews(state)
@@ -41,14 +40,6 @@ export function PlanChangesScreen() {
   const running = changes.filter((c) => !reviewed.has(c.id))
   const earlier = state.planEdits.filter((e) => e.status === 'ended' && e.endReason === 'stopped').toReversed().slice(0, 8)
 
-  async function attempt(run: () => Promise<Undo | void>, message: string) {
-    try {
-      const undo = await run()
-      toast({ message, ...(undo ? { action: { label: 'Undo', run: undo } } : {}) })
-    } catch (e) {
-      toast({ message: e instanceof RepoError ? e.userMessage : 'That didn’t work. Try again.', tone: 'bad' })
-    }
-  }
   const restore = (id: string) => undoPlanEdit(ctx(), { createdId: null, endedIds: [id] })
 
   return (

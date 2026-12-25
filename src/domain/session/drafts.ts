@@ -56,6 +56,20 @@ export function defaultPrescription(
   return ex.laterality === 'unilateral' ? expandUnilateral(sets) : sets
 }
 
+/**
+ * The plan with one more set like the last one: for one-sided work a set for each side, in the order they
+ * are done. Sets logged beyond the plan are taken into it first, so the new one is the one that comes next.
+ */
+export function withOneMore(ex: CatalogExercise, planned: readonly PlannedSetLike[], logged: readonly Pick<PlannedSetLike, 'side'>[]): PlannedSetLike[] {
+  const own = planned.filter((p) => p.setType !== 'warmup')
+  const work = own.length ? own : defaultPrescription(ex, { sets: 1 })
+  const last = work.at(-1)!
+  const before = work.at(-2)
+  const pair = last.side !== 'both' && before && before.side !== 'both' && before.side !== last.side
+  const beyond = logged.slice(planned.length).map(({ side }) => ({ ...last, side }))
+  return [...planned, ...beyond, ...(pair ? [before, last] : [last])]
+}
+
 const within = (x: number, [lo, hi]: readonly [number, number]) => Math.min(Math.max(lo, hi), Math.max(lo, x))
 
 /**

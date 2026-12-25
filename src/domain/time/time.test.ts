@@ -4,6 +4,7 @@ import {
   dayNumber,
   daysBetween,
   formatDuration,
+  spokenDuration,
   formatLocalDate,
   isLocalDate,
   isoWeekKey,
@@ -51,6 +52,10 @@ describe('local dates', () => {
   it('formats durations and dates', () => {
     expect(formatDuration(0)).toBe('0:00')
     expect(formatDuration(185)).toBe('3:05')
+    expect(spokenDuration(185)).toBe('3 minutes 5 seconds')
+    expect(spokenDuration(60)).toBe('1 minute')
+    expect(spokenDuration(1)).toBe('1 second')
+    expect(spokenDuration(-3)).toBe('0 seconds')
     expect(formatDuration(3725)).toBe('1:02:05')
     expect(formatDuration(-1)).toBe('—')
     expect(formatLocalDate('2026-11-28')).toBe('Nov 28')

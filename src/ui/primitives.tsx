@@ -8,6 +8,7 @@ import {
 } from 'react'
 import { cx } from './cx'
 import { Icon, type IconName } from './Icon'
+import { selectAll } from './selectAll'
 
 export function Card({
   children,
@@ -275,15 +276,18 @@ export function Field({
   error,
   children,
   htmlFor,
+  name,
 }: {
   label: ReactNode
   hint?: ReactNode
   error?: ReactNode
   children: ReactNode
   htmlFor?: string
+  /** What `useAsk` finds the field by. */
+  name?: string
 }) {
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="flex flex-col gap-1.5" data-field={name}>
       <label htmlFor={htmlFor} className="text-[14px] font-semibold text-text">
         {label}
       </label>
@@ -303,7 +307,8 @@ const inputBase =
   'min-h-12 w-full rounded-2xl border border-line bg-surface px-3.5 text-[16px] text-text placeholder:text-text-3 focus:border-info focus:outline-none focus:ring-2 focus:ring-info/30'
 
 export function TextInput({ className, ...rest }: InputHTMLAttributes<HTMLInputElement>) {
-  return <input className={cx(inputBase, className)} {...rest} />
+  const isNumber = rest.inputMode === 'decimal' || rest.inputMode === 'numeric'
+  return <input className={cx(inputBase, className)} onFocus={isNumber ? selectAll : undefined} {...rest} />
 }
 
 export function TextArea({ className, ...rest }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
@@ -353,7 +358,7 @@ export function Toggle({
         disabled={disabled}
         onClick={() => onChange(!checked)}
         className={cx(
-          'relative h-8 w-[52px] shrink-0 rounded-full transition-colors disabled:opacity-40',
+          'reach h-8 w-[52px] shrink-0 rounded-full transition-colors disabled:opacity-40',
           checked ? 'bg-good' : 'bg-surface-3',
         )}
       >
@@ -420,7 +425,7 @@ export function Segmented<T extends string>({
             onClick={() => onChange(o.value)}
             className={cx(
               'min-w-0 flex-1 rounded-xl px-1.5 py-1 font-semibold leading-tight break-words transition-colors [overflow-wrap:anywhere]',
-              size === 'sm' ? 'min-h-9 text-[13px]' : 'min-h-11 text-[15px]',
+              size === 'sm' ? 'reach min-h-9 text-[13px]' : 'min-h-11 text-[15px]',
               active ? 'bg-surface text-text shadow-sm' : 'text-text-2 hover:text-text',
             )}
           >

@@ -19,6 +19,7 @@ export function SetInputs({
   planned,
   progress,
   holdStart,
+  onHoldAgain,
   onSetType,
 }: {
   ex: CatalogExercise
@@ -29,6 +30,7 @@ export function SetInputs({
   progress: SlotProgress
   /** When the running hold starts or started; null while the clock is stopped. */
   holdStart: number | null
+  onHoldAgain?: (() => void) | undefined
   onSetType: () => void
 }) {
   const target = planned ? targetLabel(planned, loading.unit) : null
@@ -69,11 +71,11 @@ export function SetInputs({
       {draft.setType === 'timed' ? (
         <>
           <HoldDial startAt={holdStart} target={planned?.targetDurationSec ?? ex.resilience?.holdSec ?? null} value={draft.hold} />
-          {holdStart === null ? <HoldSeconds value={draft.hold} onChange={(hold) => setDraft({ ...draft, hold })} /> : null}
+          {holdStart === null ? <HoldSeconds value={draft.hold} onChange={(hold) => setDraft({ ...draft, hold })} onAgain={onHoldAgain} /> : null}
         </>
       ) : (
         <>
-          <Stepper value={draft.reps} onChange={(v) => setDraft({ ...draft, reps: v })} step={1} min={0} max={100} label="Reps" unit="reps" decimals={0} testId="reps-stepper" />
+          <Stepper value={draft.reps} onChange={(v) => setDraft({ ...draft, reps: v })} step={1} min={0} max={100} label="Reps" unit="reps" decimals={0} testId="reps-stepper" allowNull />
           {draft.setType === 'warmup' ? (
             <p className="flex min-h-11 items-center justify-center text-[13px] text-text-2">Keep warm-ups easy. No need to rate them.</p>
           ) : (

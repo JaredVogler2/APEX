@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useDb, useProfile } from '../../app/db-context'
 import { back } from '../../app/router'
+import { useAttempt } from '../../app/useAttempt'
 import { RepoError } from '../../data/errors'
 import {
   addBodyMass,
@@ -87,6 +88,7 @@ function WeightPanel() {
   const { db, ctx } = useDb()
   const profile = useProfile()
   const toast = useToast()
+  const attempt = useAttempt()
   const unit: MassUnit = profile?.unitSystem ?? 'lb'
   const entries = useLiveQuery(() => listBodyMass(db), [db])
   const last = entries?.[entries.length - 1]
@@ -230,13 +232,7 @@ function WeightPanel() {
                     icon="trash"
                     size="sm"
                     label={`Delete weigh-in from ${formatLocalDate(e.localDate)}`}
-                    onClick={async () => {
-                      await deleteBodyMass(ctx(), e.id)
-                      toast({
-                        message: 'Weigh-in deleted.',
-                        action: { label: 'Undo', run: () => restoreBodyMass(ctx(), e.id) },
-                      })
-                    }}
+                    onClick={() => void attempt(() => deleteBodyMass(ctx(), e.id).then(() => () => restoreBodyMass(ctx(), e.id)), 'Weigh-in deleted.')}
                   />
                 </li>
               ))}

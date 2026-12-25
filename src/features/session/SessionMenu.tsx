@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useDb } from '../../app/db-context'
+import { useAttempt } from '../../app/useAttempt'
 import { navigate } from '../../app/router'
 import { RepoError } from '../../data/errors'
 import {
@@ -7,6 +8,7 @@ import {
   endSession,
   reorderSlots,
   restoreSession,
+  setActiveSlot,
   skipSlot,
   type EndReason,
   type SkipReason,
@@ -70,6 +72,7 @@ export function SessionMenu({
 }) {
   const { ctx } = useDb()
   const toast = useToast()
+  const attempt = useAttempt()
   const [view, setView] = useState<MenuView>(startView)
   useOnOpen(open, () => setView(startView))
   const [reason, setReason] = useState<EndReason>('completed')
@@ -83,6 +86,13 @@ export function SessionMenu({
   const paused = isPaused(session.pauses)
   const unfinished = slots.filter((s) => s.status === 'pending' || s.status === 'active').length
   const hasSets = sets.length > 0
+
+  /** Changes places with the exercise `by` further down. */
+  function move(i: number, by: 1 | -1) {
+    const ids = slots.map((x) => x.id)
+    ;[ids[i + by], ids[i]] = [ids[i]!, ids[i + by]!]
+    void attempt(() => reorderSlots(ctx(), session.id, ids))
+  }
 
   async function discardWorkout() {
     setBusy(true)
@@ -241,24 +251,14 @@ export function SessionMenu({
               <IconButton
                 icon="chevronUp"
                 label={`Move ${getExercise(s.exerciseId)?.name} up`}
-                size="sm"
                 disabled={i === 0}
-                onClick={() => {
-                  const ids = slots.map((x) => x.id)
-                  ;[ids[i - 1], ids[i]] = [ids[i]!, ids[i - 1]!]
-                  void reorderSlots(ctx(), session.id, ids)
-                }}
+                onClick={() => move(i, -1)}
               />
               <IconButton
                 icon="chevronDown"
                 label={`Move ${getExercise(s.exerciseId)?.name} down`}
-                size="sm"
                 disabled={i === slots.length - 1}
-                onClick={() => {
-                  const ids = slots.map((x) => x.id)
-                  ;[ids[i + 1], ids[i]] = [ids[i]!, ids[i + 1]!]
-                  void reorderSlots(ctx(), session.id, ids)
-                }}
+                onClick={() => move(i, 1)}
               />
             </li>
           ))}
@@ -272,9 +272,11 @@ export function SessionMenu({
               key={r.value}
               variant="secondary"
               onClick={async () => {
-                await skipSlot(ctx(), activeSlot.id, r.value)
-                toast({ message: 'Skipped. It stays in the log with your reason.' })
-                close()
+                const skip = async () => {
+                  await skipSlot(ctx(), activeSlot.id, r.value)
+                  return () => setActiveSlot(ctx(), session.id, activeSlot.id)
+                }
+                if (await attempt(skip, 'Skipped. It stays in the log with your reason.')) close()
               }}
             >
               {r.label}

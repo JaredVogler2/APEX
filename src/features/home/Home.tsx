@@ -107,7 +107,7 @@ export function Home() {
                 </h2>
                 <Link
                   to={{ name: 'progress' }}
-                  className="text-[13px] font-semibold text-accent-ink"
+                  className="reach text-[13px] font-semibold text-accent-ink"
                 >
                   Details
                 </Link>

@@ -45,13 +45,23 @@ export function applyEntry(d: Draft, v: EntryValues): Draft {
 
 const NEEDS_LOAD: readonly CatalogExercise['loadConvention'][] = ['total', 'per-hand', 'stack', 'plate-loaded']
 
+/** Whether a set needs a weight, and has none: an empty field, or 0 where there is always some weight. */
+export const noWeight = (convention: CatalogExercise['loadConvention'], load: number | null): boolean => NEEDS_LOAD.includes(convention) && (load === null || load <= 0)
+
+export const ASK = {
+  reps: 'Enter reps (0 for a missed attempt).',
+  seconds: 'Enter the time in seconds.',
+  assistance: 'Enter the assistance weight (0 if unassisted).',
+  weight: 'Enter the weight.',
+} as const
+
 /** What is still missing before the set can be logged, as a request. Null when it is complete. */
 export function missing(d: Draft, ex: CatalogExercise): string | null {
   const timed = d.setType === 'timed'
-  if (!timed && (d.reps === null || d.reps < 0)) return 'Enter reps (0 for a missed attempt).'
+  if (!timed && (d.reps === null || d.reps < 0)) return ASK.reps
   if (timed && !(d.hold.sec && d.hold.sec > 0)) return 'Time the hold or enter seconds.'
-  if (ex.loadConvention === 'assistance' && d.assistance === null) return 'Enter the assistance weight (0 if unassisted).'
-  if (NEEDS_LOAD.includes(ex.loadConvention) && (d.load === null || d.load <= 0)) return 'Enter the weight.'
+  if (ex.loadConvention === 'assistance' && d.assistance === null) return ASK.assistance
+  if (noWeight(ex.loadConvention, d.load)) return ASK.weight
   return null
 }
 

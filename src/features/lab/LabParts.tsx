@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useDb } from '../../app/db-context'
+import { useAttempt } from '../../app/useAttempt'
 import { decideExperiment, updateReported } from '../../data/repositories/experiments'
 import { RepoError } from '../../data/errors'
 import type { Experiment } from '../../data/records'
@@ -118,8 +119,8 @@ export function AnalysisSummary({
 
 export function Cautions({ a }: { a: Analysis }) {
   return (
-    <details className="rounded-2xl bg-surface-2 p-3 text-[14px]">
-      <summary className="min-h-8 cursor-pointer font-semibold">Why APEX is careful here</summary>
+    <details className="rounded-2xl bg-surface-2 px-3 text-[14px] open:pb-3">
+      <summary className="min-h-11 cursor-pointer py-3 font-semibold">Why APEX is careful here</summary>
       <ul className="mt-2 list-disc space-y-1 pl-5 text-text-2">
         {a.cautions.map((c) => (
           <li key={c}>{c}</li>
@@ -145,10 +146,11 @@ export function ReviewSheet({
 }) {
   const { ctx } = useDb()
   const toast = useToast()
+  const attempt = useAttempt()
   const [busy, setBusy] = useState(false)
   const r = exp.reported
   const set = (patch: Partial<Experiment['reported']>) =>
-    void updateReported(ctx(), exp.id, { ...r, ...patch })
+    void attempt(() => updateReported(ctx(), exp.id, { ...r, ...patch }))
   const decide = async (decision: 'keep' | 'modify' | 'revert') => {
     setBusy(true)
     try {

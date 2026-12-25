@@ -40,13 +40,22 @@ export async function addSymptom(ctx: RepoCtx, input: SymptomInput): Promise<Sym
   })
 }
 
-/** Permanently deletes a check-in (privacy control) — not a soft delete. */
-export async function deleteSymptomPermanently(ctx: RepoCtx, id: string): Promise<void> {
-  await tx(ctx, [ctx.db.symptoms], async () => {
+/** Permanently deletes a check-in (privacy control) — not a soft delete. Returns it, so that Undo can put it back. */
+export async function deleteSymptomPermanently(ctx: RepoCtx, id: string): Promise<Symptom> {
+  return tx(ctx, [ctx.db.symptoms], async () => {
     const s = await ctx.db.symptoms.get(id)
     if (!s) throw new RepoError('not-found', 'Check-in not found.')
     await ctx.db.symptoms.delete(id)
     await writeAudit(ctx, { entity: 'symptom', entityId: id, action: 'purge', summary: 'Permanently deleted a check-in' })
+    return s
+  })
+}
+
+/** Puts back a check-in that was deleted a moment ago. Nothing of it is stored in between. */
+export async function putBackSymptom(ctx: RepoCtx, symptom: Symptom): Promise<void> {
+  await tx(ctx, [ctx.db.symptoms], async () => {
+    await ctx.db.symptoms.put(validate(SymptomSchema, { ...symptom, rev: symptom.rev + 1, updatedAt: ctx.clock.now() }, 'check-in'))
+    await writeAudit(ctx, { entity: 'symptom', entityId: symptom.id, action: 'restore', summary: 'Restored a check-in (undo)' })
   })
 }
 
@@ -80,4 +89,8 @@ export async function saveRestriction(ctx: RepoCtx, input: RestrictionInput & { 
 
 export async function removeRestriction(ctx: RepoCtx, id: string): Promise<void> {
   await updateRecord(ctx, ctx.db.restrictions, RestrictionSchema, id, () => ({ deletedAt: ctx.clock.now(), active: false }), { entity: 'restriction', summary: 'Removed restriction' })
+}
+
+export async function restoreRestriction(ctx: RepoCtx, id: string): Promise<void> {
+  await updateRecord(ctx, ctx.db.restrictions, RestrictionSchema, id, () => ({ deletedAt: null, active: true }), { entity: 'restriction', summary: 'Restored restriction (undo)' })
 }

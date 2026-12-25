@@ -60,3 +60,7 @@ export async function removeEquipment(ctx: RepoCtx, id: string): Promise<void> {
     },
   )
 }
+
+export async function restoreEquipment(ctx: RepoCtx, id: string): Promise<void> {
+  await updateRecord(ctx, ctx.db.equipment, EquipmentSchema, id, () => ({ deletedAt: null }), { entity: 'equipment', summary: 'Restored equipment (undo)' })
+}

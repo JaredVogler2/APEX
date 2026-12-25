@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { getExercise } from '../catalog/catalog'
-import { defaultPrescription, expandUnilateral, roleFor, swappedSets } from './drafts'
+import { defaultPrescription, expandUnilateral, roleFor, swappedSets, withOneMore } from './drafts'
 import type { PlannedSetLike } from './state'
 
 describe('default prescriptions', () => {
@@ -83,5 +83,39 @@ describe('sets an exercise takes over from another one', () => {
     const slow = swappedSets(ex('leg-press'), defaultPrescription(ex('leg-press-slow')))
     expect(slow[0]).toMatchObject({ tempo: { ecc: 3, con: 3 }, setType: 'working' })
     expect(swappedSets(ex('leg-press'), defaultPrescription(ex('plank')))[0]).toMatchObject({ targetDurationSec: null, setType: 'working', targetReps: ex('leg-press').typical.repRange[0] })
+  })
+})
+
+describe('one more set', () => {
+  const ex = (id: string) => getExercise(id)!
+  const sides = (sets: readonly PlannedSetLike[]) => sets.map((s) => s.side)
+  const logged = (...list: PlannedSetLike['side'][]) => list.map((side) => ({ side }))
+
+  it('repeats the last set of an exercise for both sides', () => {
+    const plan = defaultPrescription(ex('bench-press'), { sets: 3, reps: 5 })
+    const more = withOneMore(ex('bench-press'), plan, logged('both', 'both'))
+    expect(more).toEqual([...plan, plan[2]])
+  })
+  it('adds a set for each side of one-sided work, in the order they are done', () => {
+    const plan = defaultPrescription(ex('db-row'), { sets: 2 })
+    const more = withOneMore(ex('db-row'), plan, logged('left', 'right', 'left', 'right'))
+    expect(sides(more)).toEqual(['left', 'right', 'left', 'right', 'left', 'right'])
+    // The short rest is between the sides, not between the sets.
+    expect(more.slice(-2).map((s) => s.restSec)).toEqual([15, plan[1]!.restSec])
+  })
+  it('adds one set for the side that got an extra one', () => {
+    const plan = defaultPrescription(ex('db-row'), { sets: 1 })
+    expect(sides(withOneMore(ex('db-row'), [...plan, plan[0]!, plan[0]!], logged()))).toEqual(['left', 'right', 'left', 'left', 'left'])
+  })
+  it('comes right after what is logged, also when that is more than was planned', () => {
+    const plan = defaultPrescription(ex('bench-press'), { sets: 2, reps: 5 })
+    expect(withOneMore(ex('bench-press'), plan, logged('both', 'both', 'both', 'both'))).toHaveLength(5)
+    const row = defaultPrescription(ex('db-row'), { sets: 1 })
+    expect(sides(withOneMore(ex('db-row'), row, logged('left', 'right', 'right')))).toEqual(['left', 'right', 'right', 'left', 'right'])
+  })
+  it('has a work set to add when only warm-ups are planned, or nothing', () => {
+    const warmup = { ...defaultPrescription(ex('db-row'), { sets: 1 })[0]!, setType: 'warmup' as const, side: 'both' as const }
+    expect(withOneMore(ex('db-row'), [warmup], logged('both')).map((s) => [s.setType, s.side])).toEqual([['warmup', 'both'], ['working', 'left'], ['working', 'right']])
+    expect(withOneMore(ex('bench-press'), [], logged())).toHaveLength(1)
   })
 })

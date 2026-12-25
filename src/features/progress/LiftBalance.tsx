@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import { useDb, useProfile } from '../../app/db-context'
 import type { PlannerState } from '../../app/usePlanner'
+import { useAttempt } from '../../app/useAttempt'
 import { useTodayPlan } from '../../app/useToday'
 import { suggestionSettled } from '../../data/repositories/planEdits'
 import { updateProfile } from '../../data/repositories/profile'
@@ -28,6 +29,7 @@ const pct = (v: number) => `${Math.round(v)}%`
 /** How the lifts compare with each other, and one change for a lift that is clearly behind. */
 export function LiftBalance() {
   const { ctx } = useDb()
+  const attempt = useAttempt()
   const profile = useProfile()
   const { state } = useTodayPlan()
   const rows = useMemo(
@@ -65,7 +67,7 @@ export function LiftBalance() {
                   <Segmented
                     label="Compare with"
                     value={profile.dotsCategory ?? 'all'}
-                    onChange={(v) => void updateProfile(ctx(), { dotsCategory: v === 'all' ? null : v })}
+                    onChange={(v) => void attempt(() => updateProfile(ctx(), { dotsCategory: v === 'all' ? null : v }))}
                     options={[{ value: 'all', label: 'All lifters' }, { value: 'male', label: 'Men' }, { value: 'female', label: 'Women' }]}
                   />
                 </div>

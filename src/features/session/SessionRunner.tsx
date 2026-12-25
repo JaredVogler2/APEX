@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useDb, useProfile, useSetting } from '../../app/db-context'
+import { useAttempt } from '../../app/useAttempt'
 import { useWakeLock } from '../../app/useWakeLock'
 import { SETTINGS } from '../../data/settings'
 import { navigate } from '../../app/router'
@@ -26,11 +27,12 @@ import {
   type LogSetInput,
 } from '../../data/repositories/sessions'
 import type { PlannedSet, SetLog, Slot } from '../../data/records'
+import { withWorkout } from '../../data/tabs'
 import { getExercise } from '../../domain/catalog/catalog'
 import type { CatalogExercise } from '../../domain/catalog/types'
 import { comparableKey } from '../../domain/lifts/comparable'
 import { newId } from '../../domain/ids/ids'
-import { defaultPrescription, roleFor } from '../../domain/session/drafts'
+import { defaultPrescription, roleFor, withOneMore } from '../../domain/session/drafts'
 import {
   activeElapsedSec,
   initialDraft,
@@ -87,6 +89,7 @@ const LOGGED_MS = 700
 export function SessionRunner({ id }: { id: string }) {
   const { db, ctx, mode } = useDb()
   const toast = useToast()
+  const attempt = useAttempt()
   useToastPlacement('top')
   const profile = useProfile()
   const { exercises } = useCatalog()
@@ -114,6 +117,8 @@ export function SessionRunner({ id }: { id: string }) {
   const [plannedIndex, setPlannedIndex] = useState<number | null>(null)
   /** A finished exercise the athlete went back to. */
   const [viewing, setViewing] = useState<string | null>(null)
+  /** A double tap on Undo takes back one set, not two. */
+  const removing = useRef(false)
   /** The set just taken back: its numbers are the start for logging it again. */
   const [undone, setUndone] = useState<{ set: SetLog; logged: number } | null>(null)
   const changeSets = useChangeSets()
@@ -360,6 +365,8 @@ export function SessionRunner({ id }: { id: string }) {
   const own = activeSlot ? sets.filter((s) => s.slotId === activeSlot.id) : []
   const safety = resilience && ex ? checkExercise(ex, resilience.constraints) : null
   const say = (e: unknown, fallback: string) => toast({ message: e instanceof RepoError ? e.userMessage : fallback, tone: 'bad' })
+  /** For the small changes that show themselves: only a failure needs words. */
+  const store = (write: Promise<unknown>) => void write.catch((e) => say(e, 'That didn’t work. Try again.'))
 
   /** Shows an exercise: the next one to do, or a finished one to correct or add to. */
   async function openExercise(slot: Slot) {
@@ -374,7 +381,8 @@ export function SessionRunner({ id }: { id: string }) {
   }
 
   async function removeSet(set: SetLog) {
-    if (!lock.isOwner()) return
+    if (!lock.isOwner() || removing.current) return
+    removing.current = true
     const slot = slots.find((s) => s.id === set.slotId)
     const before = slot ? slotProgress(slot, sets) : null
     try {
@@ -390,31 +398,35 @@ export function SessionRunner({ id }: { id: string }) {
         message: 'Set removed.',
         action: {
           label: 'Put it back',
-          run: async () => {
-            if (!lock.isOwner()) return
-            if ((await sessionBundle(db, id))?.sets.length !== sets.length - 1) throw new RepoError('state', 'You logged a set since then. Log this one again if you need it.')
-            await restoreSet(ctx(), set.id)
-            setUndone(null)
-          },
+          // Also after leaving the workout: the toast outlives the screen.
+          run: () =>
+            withWorkout(id, async () => {
+              if ((await sessionBundle(db, id))?.sets.length !== sets.length - 1) throw new RepoError('state', 'You logged a set since then. Log this one again if you need it.')
+              await restoreSet(ctx(), set.id)
+              setUndone(null)
+            }),
         },
       })
     } catch (e) {
       say(e, 'Could not remove the set.')
+    } finally {
+      setTimeout(() => (removing.current = false), LOGGED_MS)
     }
   }
 
   /** One more set like the last one. A finished exercise opens again for it. */
   async function addSet(slot: Slot) {
-    const { logged, planned: count } = slotProgress(slot, sets)
-    const last = slot.prescription.filter((p) => p.setType !== 'warmup').at(-1)
-    const extra = last ?? (defaultPrescription(getExercise(slot.exerciseId)!, { sets: 1 })[0] as PlannedSet)
-    try {
-      await updateSlotPrescription(ctx(), slot.id, [...slot.prescription, ...Array.from({ length: Math.max(0, logged - count) + 1 }, () => extra)])
-      setViewing(null)
-      await setActiveSlot(ctx(), session!.id, slot.id)
-    } catch (e) {
-      say(e, 'Could not add a set.')
-    }
+    const of = getExercise(slot.exerciseId)
+    if (!of) return
+    await attempt(
+      async () => {
+        await updateSlotPrescription(ctx(), slot.id, withOneMore(of, slot.prescription, sets.filter((s) => s.slotId === slot.id)))
+        setViewing(null)
+        await setActiveSlot(ctx(), session!.id, slot.id)
+      },
+      undefined,
+      { failed: 'Could not add a set.' },
+    )
   }
 
   async function applyAdjustment(a: Adjustment<PlannedSet>) {
@@ -526,14 +538,20 @@ export function SessionRunner({ id }: { id: string }) {
     )
 
   const timed = draft?.setType === 'timed'
+  const startHold = () => {
+    if (session.restTimer) store(clearRestTimer(ctx(), session.id))
+    hold.start()
+  }
   const thing = ex?.pattern === 'carry' ? 'carry' : 'hold'
   const holdTarget = planned?.targetDurationSec ?? ex?.resilience?.holdSec ?? null
   const main: MainAction | null = !activeSlot
     ? slots.length
       ? { label: 'Finish workout', onClick: () => setSheet('finish') }
       : null
+    : !ex
+      ? null
     : paused
-      ? { label: 'Resume', onClick: () => void resumeSession(ctx(), session.id) }
+      ? { label: 'Resume', onClick: () => store(resumeSession(ctx(), session.id)) }
       : timed && hold.phase === 'ready'
         ? { label: 'Start now', detail: 'Get into position', onClick: hold.startNow }
         : timed && hold.phase === 'running'
@@ -542,10 +560,7 @@ export function SessionRunner({ id }: { id: string }) {
             ? {
                 label: `Start ${thing}`,
                 detail: holdTarget ? `${holdTarget} s` : undefined,
-                onClick: () => {
-                  if (session.restTimer) void clearRestTimer(ctx(), session.id)
-                  hold.start()
-                },
+                onClick: startHold,
               }
             : {
                 label: justLogged ? 'Logged' : timed ? `Log ${thing}` : progress?.nextIndex !== null && progress ? `Log set ${progress.logged + 1}` : 'Log extra set',
@@ -580,7 +595,7 @@ export function SessionRunner({ id }: { id: string }) {
         onMinimize={() => navigate({ name: 'train' })}
         onTime={() => setSheet('time')}
         onMenu={() => setSheet('menu')}
-        onPause={() => void (paused ? resumeSession : pauseSession)(ctx(), session.id)}
+        onPause={() => store((paused ? resumeSession : pauseSession)(ctx(), session.id))}
         onCancel={() => setSheet('cancel')}
         onOpen={(s) => void openExercise(s)}
         onAdd={() => setSheet('add')}
@@ -597,7 +612,7 @@ export function SessionRunner({ id }: { id: string }) {
                 : 'This workout is open in another tab'
             }
             action={
-              <Button size="sm" variant="secondary" onClick={lock.takeOver}>
+              <Button size="sm" variant="secondary" className="min-h-11" onClick={lock.takeOver}>
                 Use this tab
               </Button>
             }
@@ -617,7 +632,11 @@ export function SessionRunner({ id }: { id: string }) {
             </div>
           ) : null}
 
-          {!activeSlot || !ex ? (
+          {activeSlot && !ex ? (
+            <EmptyState icon="search" title="This exercise isn’t in the library" action={<Button variant="secondary" size="lg" icon="skipForward" onClick={() => setSheet('skip')}>Skip it</Button>}>
+              It may have come with a backup from another version of APEX. The rest of the workout is unchanged.
+            </EmptyState>
+          ) : !activeSlot || !ex ? (
             <AllDone slots={slots} sets={sets} unit={unitPref} onEdit={editSet} onAdd={() => setSheet('add')} onMore={(s) => void addSet(s)} />
           ) : (
             <>
@@ -680,7 +699,7 @@ export function SessionRunner({ id }: { id: string }) {
               ) : null}
               {draft && loading && progress ? (
                 <section id="set-inputs" aria-label="Log a set" className={cx('scroll-mb-36 space-y-2 pb-2 pt-2.5 [&_:is(button,input)]:scroll-mb-36', oneHand && 'mt-auto')}>
-                  <SetInputs ex={ex} loading={loading} draft={draft} setDraft={setDraft} planned={planned as PlannedSet | null} progress={progress} holdStart={hold.startAt} onSetType={() => setSheet('set-type')} />
+                  <SetInputs ex={ex} loading={loading} draft={draft} setDraft={setDraft} planned={planned as PlannedSet | null} progress={progress} holdStart={hold.startAt} onHoldAgain={paused ? undefined : startHold} onSetType={() => setSheet('set-type')} />
                 </section>
               ) : null}
             </>
@@ -692,7 +711,7 @@ export function SessionRunner({ id }: { id: string }) {
             main={main}
             rest={
               session.restTimer && !paused && activeSlot ? (
-                <RestPanel timer={session.restTimer} now={now} onAdjust={(d) => void adjustRestTimer(ctx(), session.id, d)} onSkip={() => void clearRestTimer(ctx(), session.id)} />
+                <RestPanel timer={session.restTimer} now={now} onAdjust={(d) => store(adjustRestTimer(ctx(), session.id, d))} onSkip={() => store(clearRestTimer(ctx(), session.id))} />
               ) : null
             }
             onUndo={sets.length ? () => void removeSet(sets.at(-1)!) : null}
@@ -733,8 +752,8 @@ export function SessionRunner({ id }: { id: string }) {
         sets={sets}
         activeSlot={activeSlot}
         canCancel={!readOnly}
-        onPause={() => void pauseSession(ctx(), session.id)}
-        onResume={() => void resumeSession(ctx(), session.id)}
+        onPause={() => store(pauseSession(ctx(), session.id))}
+        onResume={() => store(resumeSession(ctx(), session.id))}
         onPain={() => setSheet('pain')}
       />
       <CheckinSheet open={sheet === 'pain'} onClose={() => setSheet(null)} region={painArea ? regionForTissue(painArea) : null} phase="during" sessionId={session.id} exerciseId={activeSlot?.exerciseId ?? null} />
@@ -758,24 +777,10 @@ export function SessionRunner({ id }: { id: string }) {
         <ExerciseBrowser
           actionLabel="Add"
           onSelect={async (e) => {
-            try {
-              await addSlot(
-                ctx(),
-                session.id,
-                {
-                  exerciseId: e.id,
-                  equipmentId: null,
-                  role: roleFor(e),
-                  prescription: defaultPrescription(e, { role: roleFor(e) }),
-                  supersetGroup: null,
-                },
-                { makeActive: true },
-              )
-              setViewing(null)
-              setSheet(null)
-            } catch (err) {
-              say(err, 'Could not add.')
-            }
+            const slot = { exerciseId: e.id, equipmentId: null, role: roleFor(e), prescription: defaultPrescription(e, { role: roleFor(e) }), supersetGroup: null }
+            if (!(await attempt(() => addSlot(ctx(), session.id, slot, { makeActive: true }), undefined, { failed: 'Could not add the exercise.' }))) return
+            setViewing(null)
+            setSheet(null)
           }}
         />
       </Sheet>
@@ -834,8 +839,7 @@ export function SessionRunner({ id }: { id: string }) {
                     : 'secondary'
                 }
                 onClick={async () => {
-                  await setSlotEquipment(ctx(), activeSlot.id, m.id)
-                  setSheet(null)
+                  if (await attempt(() => setSlotEquipment(ctx(), activeSlot.id, m.id))) setSheet(null)
                 }}
               >
                 {m.name}

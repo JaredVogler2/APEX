@@ -18,6 +18,15 @@ describe('rest timer', () => {
     const later = t0 + 50_000
     expect(remainingSec(adjustRest(t, -30, later), later)).toBe(0)
   })
+  it('counts more time from now once the rest is over, and has nothing left to take away', () => {
+    const t = startRest(t0, 60, 'set-1')
+    const later = t0 + 150_000
+    const more = adjustRest(t, 15, later)
+    expect(remainingSec(more, later)).toBe(15)
+    expect(restProgress(more, later)).toBe(0)
+    expect(more.afterSetId).toBe('set-1')
+    expect(adjustRest(t, -15, later)).toBe(t)
+  })
   it('caps duration', () => {
     expect(startRest(t0, 99999, null).durationSec).toBe(1800)
   })

@@ -1,15 +1,19 @@
 import { useState } from 'react'
 import { useDb, useProfile } from '../../app/db-context'
+import { useAttempt } from '../../app/useAttempt'
 import { useEquipment } from '../../app/useCatalog'
 import {
   addEquipment,
   removeEquipment,
+  restoreEquipment,
   updateEquipment,
   type EquipmentInput,
 } from '../../data/repositories/equipment'
 import type { Equipment, EquipmentKind } from '../../data/records'
 import { RepoError } from '../../data/errors'
 import { EQUIPMENT_LABEL } from '../../domain/catalog/labels'
+import { parsePlates, parseSizes } from '../../domain/equipment/entry'
+import { parseNumber } from '../../domain/units/number'
 import { Button } from '../../ui/Button'
 import {
   Banner,
@@ -23,6 +27,7 @@ import {
 } from '../../ui/primitives'
 import { Sheet } from '../../ui/Sheet'
 import { useToast } from '../../ui/Toast'
+import { useAsk } from '../../ui/useAsk'
 import { SettingsPage } from './SettingsPage'
 
 const KINDS = Object.keys(EQUIPMENT_LABEL) as EquipmentKind[]
@@ -59,44 +64,47 @@ export function describeEquipment(e: Equipment): string {
   }
 }
 
-type Draft = EquipmentInput & {
+/** Numbers stay as they are typed ("22." on the way to "22.5") and are read when saving. */
+type Draft = Omit<EquipmentInput, 'barWeight' | 'collarsWeight' | 'stack' | 'plates' | 'dumbbells' | 'settings'> & {
   id?: string
+  barText: string
+  collarsText: string
+  stackText: Record<'min' | 'max' | 'step', string>
   dumbbellText: string
   platesText: string
   settingsText: string
 }
+type NumberField = 'bar' | 'collars' | 'stack' | 'plates' | 'dumbbells'
+
+const STACK_FIELDS = [
+  { key: 'min', label: 'Lightest' },
+  { key: 'max', label: 'Heaviest' },
+  { key: 'step', label: 'Step' },
+] as const
 
 function toDraft(e: Equipment | null, unit: 'lb' | 'kg', kind: EquipmentKind = 'other'): Draft {
   const src = e ?? ({ kind, name: EQUIPMENT_LABEL[kind], unit, available: true } as EquipmentInput)
+  const { barWeight, collarsWeight, stack, plates, dumbbells, settings, ...rest } = src
+  const text = (n: number | undefined) => (n === undefined ? '' : String(n))
   return {
-    ...src,
+    ...rest,
     ...(e ? { id: e.id } : {}),
-    dumbbellText: src.dumbbells?.join(', ') ?? '',
-    platesText: src.plates?.map((p) => `${p.weight}x${p.pairs}`).join(', ') ?? '',
-    settingsText: Object.entries(src.settings ?? {})
+    barText: text(barWeight),
+    collarsText: text(collarsWeight),
+    stackText: { min: text(stack?.min), max: text(stack?.max), step: text(stack?.step) },
+    dumbbellText: dumbbells?.join(', ') ?? '',
+    platesText: plates?.map((p) => `${p.weight}x${p.pairs}`).join(', ') ?? '',
+    settingsText: Object.entries(settings ?? {})
       .map(([k, v]) => `${k}=${v}`)
       .join('; '),
   }
 }
 
-function parseNumbers(s: string): number[] {
-  return s
-    .split(/[,\s]+/)
-    .map(Number)
-    .filter((n) => Number.isFinite(n) && n > 0)
-}
-
-function parsePlates(s: string): { weight: number; pairs: number }[] | null {
-  const out: { weight: number; pairs: number }[] = []
-  for (const part of s
-    .split(',')
-    .map((x) => x.trim())
-    .filter(Boolean)) {
-    const m = /^(\d+(?:\.\d+)?)\s*[x×]\s*(\d+)$/i.exec(part)
-    if (!m) return null
-    out.push({ weight: Number(m[1]), pairs: Number(m[2]) })
-  }
-  return out
+/** Null when the field holds something that isn't a number from `min` to `max`; undefined when it is empty. */
+function amount(text: string, min: number, max: number): number | undefined | null {
+  if (!text.trim()) return undefined
+  const n = parseNumber(text)
+  return n !== null && n >= min && n <= max ? n : null
 }
 
 function parseSettings(s: string): Record<string, string> {
@@ -116,6 +124,8 @@ export function SettingsEquipment() {
   const profile = useProfile()
   const { equipment } = useEquipment()
   const toast = useToast()
+  const attempt = useAttempt()
+  const { area, ask } = useAsk<NumberField>()
   const unit = profile?.unitSystem ?? 'lb'
   const [draft, setDraft] = useState<Draft | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -123,17 +133,32 @@ export function SettingsEquipment() {
 
   async function save(d: Draft) {
     setError(null)
-    const plates = d.kind === 'plates' ? parsePlates(d.platesText) : undefined
-    if (plates === null) return setError('Plates: use "weight x pairs", e.g. "45x4, 25x2".')
-    const { id, dumbbellText, platesText: _pt, settingsText, ...rest } = d
-    void _pt
+    const wrong = (field: NumberField, message: string) => {
+      setError(message)
+      ask(field)
+    }
+    const { id, barText, collarsText, stackText, dumbbellText, platesText, settingsText, ...rest } = d
+    const barWeight = amount(barText, 0, 100)
+    if (barWeight === null) return wrong('bar', `Bar weight: enter a number from 0 to 100 ${d.unit}.`)
+    const collarsWeight = amount(collarsText, 0, 10)
+    if (collarsWeight === null) return wrong('collars', `Collars: enter a number from 0 to 10 ${d.unit}.`)
+    const [min, max, step] = [amount(stackText.min, 0, 1000), amount(stackText.max, 0.1, 1000), amount(stackText.step, 0.1, 100)]
+    const noStack = min === undefined && max === undefined && step === undefined
+    if (!noStack && (min == null || max == null || step == null || max < min))
+      return wrong('stack', 'Stack: enter the lightest weight, the heaviest and the step, or leave all three empty.')
+    const plates = parsePlates(platesText)
+    if (plates === null) return wrong('plates', 'Plates: use "weight x pairs", e.g. "45x4, 25x2".')
+    const dumbbells = parseSizes(dumbbellText)
+    if (dumbbells === null) return wrong('dumbbells', 'Weights: enter numbers only, e.g. "10, 12.5, 15".')
     const input: EquipmentInput = {
       ...rest,
-      ...(d.kind === 'plates' ? { plates: plates ?? [] } : {}),
-      ...(d.kind === 'dumbbells' || d.kind === 'kettlebells'
-        ? { dumbbells: [...new Set(parseNumbers(dumbbellText))].sort((a, b) => a - b) }
-        : {}),
-      ...(settingsText.trim() ? { settings: parseSettings(settingsText) } : {}),
+      // An emptied field takes the stored value away: "not set" is not the same as 0.
+      barWeight,
+      collarsWeight,
+      stack: min != null && max != null && step != null ? { min, max, step } : undefined,
+      ...(d.kind === 'plates' ? { plates } : {}),
+      ...(d.kind === 'dumbbells' || d.kind === 'kettlebells' ? { dumbbells } : {}),
+      settings: settingsText.trim() ? parseSettings(settingsText) : undefined,
     }
     try {
       if (id) await updateEquipment(ctx(), id, input)
@@ -186,7 +211,7 @@ export function SettingsEquipment() {
                   <Toggle
                     label={<span className="sr-only">{e.name} available</span>}
                     checked={e.available}
-                    onChange={(v) => void updateEquipment(ctx(), e.id, { available: v })}
+                    onChange={(v) => void attempt(async () => void (await updateEquipment(ctx(), e.id, { available: v })))}
                   />
                 </div>
               </li>
@@ -235,7 +260,7 @@ export function SettingsEquipment() {
         size="tall"
       >
         {draft ? (
-          <div className="space-y-4">
+          <div className="space-y-4" ref={area}>
             <Field label="Name" htmlFor="eq-name">
               <TextInput
                 id="eq-name"
@@ -254,33 +279,33 @@ export function SettingsEquipment() {
               ]}
             />
             {draft.kind === 'barbell' || draft.kind === 'trap-bar' || draft.kind === 'ez-bar' ? (
-              <Field label={`Bar weight (${draft.unit})`} htmlFor="eq-bar">
+              <Field name="bar" label={`Bar weight (${draft.unit})`} htmlFor="eq-bar">
                 <TextInput
                   id="eq-bar"
                   inputMode="decimal"
-                  value={draft.barWeight ?? ''}
-                  onChange={(e) => setDraft({ ...draft, barWeight: Number(e.target.value) || 0 })}
+                  value={draft.barText}
+                  onChange={(e) => setDraft({ ...draft, barText: e.target.value })}
                 />
               </Field>
             ) : null}
             {draft.kind === 'barbell' ? (
               <Field
+                name="collars"
                 label={`Collars (${draft.unit}, total)`}
                 htmlFor="eq-col"
-                hint="Leave 0 if you don't count collars."
+                hint="Leave it empty if you don't count collars."
               >
                 <TextInput
                   id="eq-col"
                   inputMode="decimal"
-                  value={draft.collarsWeight ?? 0}
-                  onChange={(e) =>
-                    setDraft({ ...draft, collarsWeight: Number(e.target.value) || 0 })
-                  }
+                  value={draft.collarsText}
+                  onChange={(e) => setDraft({ ...draft, collarsText: e.target.value })}
                 />
               </Field>
             ) : null}
             {draft.kind === 'plates' ? (
               <Field
+                name="plates"
                 label="Plates (weight x pairs)"
                 htmlFor="eq-plates"
                 hint='Pairs, because plates load both sides. Example: "45x4, 25x2, 10x2, 5x2, 2.5x2".'
@@ -294,6 +319,7 @@ export function SettingsEquipment() {
             ) : null}
             {draft.kind === 'dumbbells' || draft.kind === 'kettlebells' ? (
               <Field
+                name="dumbbells"
                 label={`Available weights (${draft.unit})`}
                 htmlFor="eq-db"
                 hint="Comma-separated, per hand."
@@ -306,58 +332,19 @@ export function SettingsEquipment() {
               </Field>
             ) : null}
             {draft.kind === 'machine-selectorized' || draft.kind === 'cable' ? (
-              <div className="grid grid-cols-3 gap-2">
-                <Field label="Min" htmlFor="eq-min">
-                  <TextInput
-                    id="eq-min"
-                    inputMode="decimal"
-                    value={draft.stack?.min ?? ''}
-                    onChange={(e) =>
-                      setDraft({
-                        ...draft,
-                        stack: {
-                          min: Number(e.target.value) || 0,
-                          max: draft.stack?.max ?? 200,
-                          step: draft.stack?.step ?? 10,
-                        },
-                      })
-                    }
-                  />
-                </Field>
-                <Field label="Max" htmlFor="eq-max">
-                  <TextInput
-                    id="eq-max"
-                    inputMode="decimal"
-                    value={draft.stack?.max ?? ''}
-                    onChange={(e) =>
-                      setDraft({
-                        ...draft,
-                        stack: {
-                          min: draft.stack?.min ?? 0,
-                          max: Number(e.target.value) || 1,
-                          step: draft.stack?.step ?? 10,
-                        },
-                      })
-                    }
-                  />
-                </Field>
-                <Field label="Step" htmlFor="eq-step">
-                  <TextInput
-                    id="eq-step"
-                    inputMode="decimal"
-                    value={draft.stack?.step ?? ''}
-                    onChange={(e) =>
-                      setDraft({
-                        ...draft,
-                        stack: {
-                          min: draft.stack?.min ?? 0,
-                          max: draft.stack?.max ?? 200,
-                          step: Number(e.target.value) || 1,
-                        },
-                      })
-                    }
-                  />
-                </Field>
+              <div className="grid grid-cols-3 gap-2" data-field="stack">
+                {STACK_FIELDS.map((f) => (
+                  <Field key={f.key} label={`${f.label} (${draft.unit})`} htmlFor={`eq-${f.key}`}>
+                    <TextInput
+                      id={`eq-${f.key}`}
+                      inputMode="decimal"
+                      value={draft.stackText[f.key]}
+                      onChange={(e) =>
+                        setDraft({ ...draft, stackText: { ...draft.stackText, [f.key]: e.target.value } })
+                      }
+                    />
+                  </Field>
+                ))}
               </div>
             ) : null}
             {draft.kind === 'cable' ? (
@@ -434,10 +421,14 @@ export function SettingsEquipment() {
                 variant="ghost"
                 block
                 icon="trash"
-                onClick={async () => {
-                  await removeEquipment(ctx(), draft.id!)
-                  setDraft(null)
-                }}
+                onClick={() =>
+                  void attempt(async () => {
+                    const id = draft.id!
+                    await removeEquipment(ctx(), id)
+                    setDraft(null)
+                    return () => restoreEquipment(ctx(), id)
+                  }, 'Equipment removed.')
+                }
               >
                 Remove
               </Button>

@@ -90,6 +90,31 @@ test.describe('resilience', () => {
     await page.getByRole('button', { name: 'Delete check-in permanently' }).first().click()
     await expect(page.getByText('Check-in deleted permanently.')).toBeVisible()
     expect(await symptomsInDb(page)).toHaveLength(2)
+    // The calm one is gone, so the pause is back, until the check-in is.
+    await expect(page.getByRole('alert').getByText('Stop loading the knee')).toBeVisible()
+    await page.getByRole('button', { name: 'Undo', exact: true }).click()
+    await expect(page.getByText('Stop loading the knee')).toHaveCount(0)
+    expect(await symptomsInDb(page)).toHaveLength(3)
+  })
+
+  test('a check-in asks for what is missing where it is missing', async ({ page }) => {
+    await onboardSkipping(page)
+    await page.goto('/resilience')
+    await page.getByRole('button', { name: 'Check in' }).first().click()
+    const sheet = page.getByRole('dialog', { name: 'How does it feel?' })
+    await sheet.getByRole('button', { name: 'Save check-in' }).click()
+    await expect(sheet.getByText('Choose the area.')).toBeVisible()
+    await expect(sheet.getByLabel('Area', { exact: true })).toBeFocused()
+    await sheet.getByLabel('Area', { exact: true }).selectOption('elbow')
+    const pain = sheet.getByTestId('pain-stepper').getByRole('textbox')
+    await pain.fill('')
+    await sheet.getByRole('button', { name: 'Save check-in' }).click()
+    await expect(sheet.getByText('Enter 0 to 10.')).toBeVisible()
+    expect(await symptomsInDb(page)).toHaveLength(0)
+    await pain.fill('1')
+    await sheet.getByRole('button', { name: 'Save check-in' }).click()
+    await expect(page.getByText('Check-in saved.')).toBeVisible()
+    expect(await symptomsInDb(page)).toHaveLength(1)
   })
 
   test('conditioning session: tempo guide and one-tap symptom check feed the safety gate', async ({ page }) => {
@@ -143,6 +168,10 @@ test.describe('resilience', () => {
     await expect(page.getByRole('button', { name: 'Remove Back squat' })).toBeVisible()
     await page.getByRole('button', { name: 'Save restriction' }).click()
     await expect(page.getByText('Restriction saved. Plans will respect it.')).toBeVisible()
+    await expect(page.getByText(/Self-set · since/)).toBeVisible()
+    await page.getByRole('button', { name: 'Remove', exact: true }).click()
+    await expect(page.getByText('No restrictions')).toBeVisible()
+    await page.getByRole('button', { name: 'Undo', exact: true }).click()
     await expect(page.getByText(/Self-set · since/)).toBeVisible()
 
     await startLift(page, 'Squat', 'Back squat')

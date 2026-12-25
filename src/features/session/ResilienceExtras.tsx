@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useDb } from '../../app/db-context'
+import { useAttempt } from '../../app/useAttempt'
 import { addSymptom, deleteSymptomPermanently, NO_RED_FLAGS } from '../../data/repositories/symptoms'
 import { REGION_LABEL, REGION_TISSUES, REGION_IDS, type RegionId, type TissueId } from '../../domain/body/regions'
 import type { CatalogExercise } from '../../domain/catalog/types'
@@ -26,6 +27,7 @@ const CHIPS = [
 export function ResilienceExtras({ ex, tempo, reps, sessionId }: { ex: CatalogExercise; tempo: { ecc: number; pauseBottom: number; con: number; pauseTop: number } | null; reps: number | null; sessionId: string }) {
   const { ctx } = useDb()
   const toast = useToast()
+  const attempt = useAttempt()
   const [picked, setPicked] = useState<{ pain: number; id: string } | null>(null)
   const [details, setDetails] = useState(false)
   const focus = ex.resilience?.focus[0] ?? null
@@ -42,17 +44,19 @@ export function ResilienceExtras({ ex, tempo, reps, sessionId }: { ex: CatalogEx
                 key={c.pain}
                 type="button"
                 aria-pressed={picked?.pain === c.pain}
-                onClick={async () => {
-                  // A re-tap corrects the quick check instead of stacking a second record.
-                  if (picked) await deleteSymptomPermanently(ctx(), picked.id)
-                  const rec = await addSymptom(ctx(), { phase: 'during', region, side: null, pain: c.pain, quality: null, morningStiffnessMin: null, redFlags: NO_RED_FLAGS, sessionId, exerciseId: ex.id })
-                  setPicked({ pain: c.pain, id: rec.id })
-                  const lvl = classifySymptom(rec)
-                  if (lvl === 'caution' || lvl === 'stop') {
-                    toast({ message: lvl === 'stop' ? 'Stop this exercise. Loading this area is paused.' : 'Noted — keep it easy and don’t add load to this area today.', tone: 'warn' })
-                    if (lvl === 'stop') setDetails(true)
-                  } else toast({ message: 'Noted.', tone: 'good' })
-                }}
+                onClick={() =>
+                  void attempt(async () => {
+                    const rec = await addSymptom(ctx(), { phase: 'during', region, side: null, pain: c.pain, quality: null, morningStiffnessMin: null, redFlags: NO_RED_FLAGS, sessionId, exerciseId: ex.id })
+                    setPicked({ pain: c.pain, id: rec.id })
+                    // A re-tap corrects the quick check instead of stacking a second record.
+                    if (picked) await deleteSymptomPermanently(ctx(), picked.id)
+                    const lvl = classifySymptom(rec)
+                    if (lvl === 'caution' || lvl === 'stop') {
+                      toast({ message: lvl === 'stop' ? 'Stop this exercise. Loading this area is paused.' : 'Noted — keep it easy and don’t add load to this area today.', tone: 'warn' })
+                      if (lvl === 'stop') setDetails(true)
+                    } else toast({ message: 'Noted.', tone: 'good' })
+                  })
+                }
                 className={cx('min-h-11 rounded-xl border py-1 leading-tight', picked?.pain === c.pain ? 'border-accent-bright bg-accent-soft text-accent-ink' : 'border-line text-text-2')}
               >
                 <span className="num block text-[14px] font-bold">{c.range}</span>
@@ -60,7 +64,7 @@ export function ResilienceExtras({ ex, tempo, reps, sessionId }: { ex: CatalogEx
               </button>
             ))}
           </div>
-          <button type="button" className="mt-2 text-[13px] font-semibold text-accent-ink underline-offset-2 hover:underline" onClick={() => setDetails(true)}>More detail / warning signs</button>
+          <button type="button" className="mt-1 flex min-h-11 items-center text-[13px] font-semibold text-accent-ink underline-offset-2 hover:underline" onClick={() => setDetails(true)}>More detail / warning signs</button>
         </section>
       ) : null}
       <CheckinSheet open={details} onClose={() => setDetails(false)} region={region} phase="during" sessionId={sessionId} exerciseId={ex.id} />

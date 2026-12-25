@@ -3,7 +3,7 @@
  * replaces the one it overrides, ending a change restores the plan, and each of these can be undone.
  * Every write is audited in the same transaction.
  */
-import { getExercise } from '../../domain/catalog/catalog'
+import { offeredExercise } from '../../domain/catalog/catalog'
 import type { PlanVerdict } from '../../domain/planner/editReview'
 import { changesNothing, mergeEdit, type PlanEdit } from '../../domain/planner/edits'
 import { templateById } from '../../domain/planner/templates'
@@ -60,7 +60,7 @@ export const declinedKeys = (all: readonly PlanEditRecord[], asOf: LocalDate): R
 
 function record(ctx: RepoCtx, d: PlanEditDraft, status: 'active' | 'rejected', carry?: PlanEditRecord): PlanEditRecord {
   for (const id of [d.exerciseId, ...(d.withExerciseId ? [d.withExerciseId] : [])])
-    if (!getExercise(id)) throw new RepoError('reference', 'That exercise is not in your library.')
+    if (!offeredExercise(id)) throw new RepoError('reference', 'That exercise is not in your library.')
   const day = today(ctx)
   return validate(
     PlanEditSchema,

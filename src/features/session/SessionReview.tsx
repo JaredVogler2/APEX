@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useDb, useProfile } from '../../app/db-context'
+import { useAttempt } from '../../app/useAttempt'
 import { useEnergyBodyMass } from '../../app/useEnergyBodyMass'
 import { back, navigate } from '../../app/router'
-import { RepoError } from '../../data/errors'
 import {
   deleteSession,
   deleteSet,
@@ -82,6 +82,7 @@ export function SessionReview({ id }: { id: string }) {
   const { db, ctx } = useDb()
   const profile = useProfile()
   const toast = useToast()
+  const attempt = useAttempt()
   const unit = profile?.unitSystem ?? 'lb'
   const bundle = useLiveQuery(() => sessionBundle(db, id), [db, id])
   const bodyMass = useEnergyBodyMass(bundle?.session.localDate ?? null, bundle?.session.startedAt)
@@ -383,13 +384,7 @@ export function SessionReview({ id }: { id: string }) {
                         icon="trash"
                         label={`Delete set ${i + 1}`}
                         size="sm"
-                        onClick={async () => {
-                          await deleteSet(ctx(), s.id)
-                          toast({
-                            message: 'Set deleted.',
-                            action: { label: 'Undo', run: () => restoreSet(ctx(), s.id) },
-                          })
-                        }}
+                        onClick={() => void attempt(() => deleteSet(ctx(), s.id).then(() => () => restoreSet(ctx(), s.id)), 'Set deleted.')}
                       />
                     </li>
                   ))}
@@ -416,8 +411,7 @@ export function SessionReview({ id }: { id: string }) {
             value={nextNote ?? session.nextSessionNote ?? ''}
             onChange={(e) => setNextNote(e.target.value)}
             onBlur={() => {
-              if (nextNote !== null)
-                void updateSessionInfo(ctx(), session.id, { nextSessionNote: nextNote })
+              if (nextNote !== null) void attempt(() => updateSessionInfo(ctx(), session.id, { nextSessionNote: nextNote }).then(() => {}), undefined, { failed: 'Could not save the note.' })
             }}
             maxLength={2000}
           />
@@ -433,20 +427,14 @@ export function SessionReview({ id }: { id: string }) {
           onClick={async () => {
             const drafts = draftsFromSession(bundle)
             if (!drafts.length) return toast({ message: 'Nothing to repeat.', tone: 'warn' })
-            try {
-              const s = await startSession(ctx(), {
-                kind: 'repeat',
-                title: session.title,
-                timeBudgetMin: session.timeBudgetMin,
-                slots: drafts,
-              })
-              navigate({ name: 'session', id: s.id })
-            } catch (e) {
-              toast({
-                message: e instanceof RepoError ? e.userMessage : 'Could not start.',
-                tone: 'bad',
-              })
-            }
+            await attempt(
+              async () => {
+                const s = await startSession(ctx(), { kind: 'repeat', title: session.title, timeBudgetMin: session.timeBudgetMin, slots: drafts })
+                navigate({ name: 'session', id: s.id })
+              },
+              undefined,
+              { failed: 'Could not start.' },
+            )
           }}
         >
           Repeat this workout
@@ -495,12 +483,8 @@ export function SessionReview({ id }: { id: string }) {
         tone="danger"
         onCancel={() => setConfirmDelete(false)}
         onConfirm={async () => {
-          await deleteSession(ctx(), session.id)
+          if (!(await attempt(() => deleteSession(ctx(), session.id).then(() => () => restoreSession(ctx(), session.id)), 'Workout deleted.'))) return
           setConfirmDelete(false)
-          toast({
-            message: 'Workout deleted.',
-            action: { label: 'Undo', run: () => restoreSession(ctx(), session.id) },
-          })
           navigate({ name: 'history' }, { replace: true })
         }}
       />
@@ -523,20 +507,8 @@ export function SessionReview({ id }: { id: string }) {
             variant="primary"
             block
             onClick={async () => {
-              try {
-                await saveTemplate(ctx(), {
-                  name: templateName || session.title,
-                  slots: draftsFromSession(bundle),
-                  timeBudgetMin: session.timeBudgetMin,
-                })
-                setTemplateOpen(false)
-                toast({ message: 'Template saved. Find it in Train.', tone: 'good' })
-              } catch (e) {
-                toast({
-                  message: e instanceof RepoError ? e.userMessage : 'Could not save.',
-                  tone: 'bad',
-                })
-              }
+              const save = () => saveTemplate(ctx(), { name: templateName || session.title, slots: draftsFromSession(bundle), timeBudgetMin: session.timeBudgetMin }).then(() => {})
+              if (await attempt(save, 'Template saved. Find it in Train.', { tone: 'good' })) setTemplateOpen(false)
             }}
           >
             Save template

@@ -93,6 +93,24 @@ describe('natural-language set entry', () => {
     expect(odd.assumptions.join(' ')).toMatch(/Ignored/)
   })
 
+  it('reads a comma as the athlete meant it', () => {
+    const kg = (t: string) => {
+      const p = parseSetText(t, ctx('bench-press', 'kg'))
+      return [p.load?.kind === 'mass' ? p.load.value : null, p.reps, p.rir, p.leftover]
+    }
+    expect(kg('82,5 x 5')).toEqual([82.5, 5, null, []])
+    expect(kg('82,5x5')).toEqual([82.5, 5, null, []])
+    expect(kg('bench 82,5 kg for 5, one left')).toEqual([82.5, 5, 1, []])
+    expect(kg('102,25kg 3')).toEqual([102.25, 3, null, []])
+    expect(kg('82,5 5')).toEqual([82.5, 5, null, []])
+    expect(kg('1,000 x 1')[0]).toBe(1000)
+    // Here it only separates.
+    expect(kg('245,5')).toEqual([245, 5, null, []])
+    expect(kg('245,5,2 left')).toEqual([245, 5, 2, []])
+    expect(kg('245, 5 reps')).toEqual([245, 5, null, []])
+    expect(kg('100,5 reps')).toEqual([100, 5, null, []])
+  })
+
   it('a bare second number is read as reps, and says so', () => {
     const p = parseSetText('245 5', ctx())
     expect(p).toMatchObject({ load: { value: 245 }, reps: 5 })

@@ -5,6 +5,7 @@ import { BottomNav, tabForRoute } from './BottomNav'
 import { Sidebar } from './Sidebar'
 import { Link, navigate, useRoute, type Route } from './router'
 import { useLiveQuery } from 'dexie-react-hooks'
+import { useCatalog } from './useCatalog'
 import { useNow } from './useNow'
 import { getActiveSession } from '../data/repositories/sessions'
 import type { SessionRecord } from '../data/records'
@@ -269,6 +270,8 @@ function Shell() {
   const route = useRoute()
   const profile = useProfile()
   const { db, mode, connectionProblem, switchMode } = useDb()
+  // Before any screen looks an exercise up by its ID.
+  const { ready } = useCatalog()
   const online = useOnline()
   const active = useLiveQuery(async () => (await getActiveSession(db)) ?? null, [db])
   const [theme] = useSetting(SETTINGS.theme)
@@ -313,7 +316,7 @@ function Shell() {
           role="status"
         >
           <Icon name="layers" size={15} /> Demo data — not your records
-          <button type="button" className="ml-2 underline" onClick={() => switchMode('real')}>
+          <button type="button" className="reach ml-2 underline" onClick={() => switchMode('real')}>
             Exit
           </button>
         </div>
@@ -346,7 +349,7 @@ function Shell() {
       <main id="main" tabIndex={-1} className={showNav ? 'lg:pl-64' : ''}>
         <ErrorBoundary key={route.name}>
           <Suspense fallback={<Loading />}>
-            {profile === undefined ? <Loading /> : <Screen route={route} />}
+            {profile === undefined || !ready ? <Loading /> : <Screen route={route} />}
           </Suspense>
         </ErrorBoundary>
       </main>

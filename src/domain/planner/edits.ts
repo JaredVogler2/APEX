@@ -4,7 +4,7 @@
  * athlete's own version of it, so the planner, the week view, the muscle map and the coach all read
  * the same plan. Pure and deterministic; changes apply in the order they were made.
  */
-import { getExercise, liftFamily } from '../catalog/catalog'
+import { liftFamily, offeredExercise } from '../catalog/catalog'
 import type { CatalogExercise, MuscleId } from '../catalog/types'
 import { SCHEMES, slotSets, type DaySpec, type ProgramTemplate, type SlotSpec } from './templates'
 
@@ -198,7 +198,7 @@ export interface MergedEdit {
 
 /** The week as far as a change is concerned: by day, the exercises, and the sets where it is about sets. */
 function weekFor(base: ProgramTemplate, edits: readonly PlanEdit[], { kind, exerciseId }: PlanEdit) {
-  const { days } = applyEdits(base, edits, getExercise).template
+  const { days } = applyEdits(base, edits, offeredExercise).template
   const own = kind === 'add' || kind === 'sets'
   return {
     others: days.map((d) => d.slots.map((s) => s.exerciseId).filter((id) => !own || id !== exerciseId).sort().join()),

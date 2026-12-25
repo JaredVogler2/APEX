@@ -3,6 +3,8 @@
  * exclusive: only one tab drives an in-progress workout (Web Locks, with a best-effort
  * BroadcastChannel fallback), plus broadcast notices (mode changes, full reset).
  */
+import { RepoError } from './errors'
+
 export type TabMessage =
   | { type: 'mode-changed'; mode: 'real' | 'demo' }
   | { type: 'data-reset' }
@@ -51,6 +53,25 @@ export interface WorkoutLock {
 }
 
 const LOCK_NAME = 'apex-active-workout'
+
+/** The workout this tab may change right now. */
+let holding: WorkoutLock | null = null
+export const holdsWorkout = (sessionId: string): boolean => holding?.sessionId === sessionId
+
+/**
+ * Runs a change to a workout whose screen may have been left since: it is taken for that moment, unless
+ * another tab has it.
+ */
+export async function withWorkout(sessionId: string, run: () => Promise<void>): Promise<void> {
+  if (holdsWorkout(sessionId)) return run()
+  const lock = await acquireWorkoutLock(sessionId)
+  if (!lock) throw new RepoError('state', 'This workout is open in another tab. Make the change there.')
+  try {
+    await run()
+  } finally {
+    lock.release()
+  }
+}
 
 interface LockRequest {
   steal?: boolean
@@ -103,6 +124,32 @@ export async function acquireWorkoutLock(
   opts: LockRequest = {},
 ): Promise<WorkoutLock | null> {
   if (opts.signal?.aborted) return null
+  let own: WorkoutLock | null = null
+  const gone = () => {
+    if (holding === own) holding = null
+  }
+  const lock = await requestLock(sessionId, {
+    ...opts,
+    onLost: () => {
+      gone()
+      opts.onLost?.()
+    },
+  })
+  // Aborted while it was being granted: already given back.
+  if (!lock || opts.signal?.aborted) return null
+  opts.signal?.addEventListener('abort', gone, { once: true })
+  own = {
+    sessionId,
+    release: () => {
+      gone()
+      lock.release()
+    },
+  }
+  holding = own
+  return own
+}
+
+async function requestLock(sessionId: string, opts: LockRequest): Promise<WorkoutLock | null> {
   const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined
   if (!locks) return acquireBroadcastLock(sessionId, opts)
   return new Promise<WorkoutLock | null>((resolve) => {

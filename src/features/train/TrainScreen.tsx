@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useDb, useProfile } from '../../app/db-context'
 import { Link, navigate } from '../../app/router'
+import { useAttempt } from '../../app/useAttempt'
 import { useNow } from '../../app/useNow'
 import { useTodayPlan } from '../../app/useToday'
 import { RepoError } from '../../data/errors'
@@ -13,7 +14,7 @@ import {
   startSession,
   type StartSessionInput,
 } from '../../data/repositories/sessions'
-import { deleteTemplate, listTemplates } from '../../data/repositories/templates'
+import { deleteTemplate, listTemplates, restoreTemplate } from '../../data/repositories/templates'
 import type { SlotDraft } from '../../data/records'
 import { getExercise } from '../../domain/catalog/catalog'
 import { defaultPrescription } from '../../domain/session/drafts'
@@ -33,6 +34,7 @@ export function TrainScreen() {
   const { db, ctx } = useDb()
   const profile = useProfile()
   const toast = useToast()
+  const attempt = useAttempt()
   const now = useNow(1000)
   const active = useLiveQuery(() => getActiveSession(db), [db])
   const recent = useLiveQuery(() => listSessions(db, { limit: 5 }), [db])
@@ -70,7 +72,15 @@ export function TrainScreen() {
     ]
   }
 
-  const last = recent?.[0]
+  // The last workout with something in it: one that was opened by mistake isn't worth repeating.
+  const last = useLiveQuery(async () => {
+    for (const session of await listSessions(db, { limit: 10 })) {
+      const bundle = await sessionBundle(db, session.id)
+      const slots = bundle ? draftsFromSession(bundle) : []
+      if (slots.length) return { session, slots }
+    }
+    return null
+  }, [db])
 
   return (
     <div className="mx-auto max-w-xl px-4 pb-10 pt-3">
@@ -161,17 +171,8 @@ export function TrainScreen() {
               <ListRow
                 icon="repeat"
                 title="Repeat last workout"
-                subtitle={`${last.title} · ${formatLocalDate(last.localDate)}`}
-                onClick={async () => {
-                  const b = await sessionBundle(db, last.id)
-                  const drafts = b ? draftsFromSession(b) : []
-                  if (!drafts.length)
-                    return toast({
-                      message: 'That workout has no completed sets to repeat.',
-                      tone: 'warn',
-                    })
-                  await start('repeat', { kind: 'repeat', title: last.title, slots: drafts })
-                }}
+                subtitle={`${last.session.title} · ${formatLocalDate(last.session.localDate)}`}
+                onClick={() => void start('repeat', { kind: 'repeat', title: last.session.title, slots: last.slots })}
                 trailing={busy === 'repeat' ? <Spinner /> : undefined}
               />
             ) : null}
@@ -246,7 +247,7 @@ export function TrainScreen() {
                     <IconButton
                       icon="trash"
                       label={`Delete template ${t.name}`}
-                      onClick={() => void deleteTemplate(ctx(), t.id)}
+                      onClick={() => void attempt(() => deleteTemplate(ctx(), t.id).then(() => () => restoreTemplate(ctx(), t.id)), 'Template deleted.')}
                     />
                   </div>
                 ))}

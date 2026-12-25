@@ -74,7 +74,7 @@ export async function buildCoachEnv(
   opts: { now: number; tz: string; consent: Consent; demo: boolean },
 ): Promise<CoachEnv> {
   const input = await loadDashboardInput(db, opts.now, opts.tz)
-  const custom = await listCustomExercises(db)
+  const custom = await listCustomExercises(db, { includeDeleted: true })
   setCustomExercises(custom as unknown as CatalogExercise[])
   const dashboard: Dashboard = await computeDashboardAsync(input)
   const asOf = dashboard.asOf

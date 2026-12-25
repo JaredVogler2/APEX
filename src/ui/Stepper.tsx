@@ -1,7 +1,9 @@
 import { useId, useState } from 'react'
 import { cleanFloat } from '../domain/units/mass'
+import { parseNumber } from '../domain/units/number'
 import { cx } from './cx'
 import { Icon } from './Icon'
+import { selectAll } from './selectAll'
 
 const written = (value: number | null) => (value === null ? '' : String(cleanFloat(value)))
 
@@ -62,10 +64,9 @@ export function Stepper({
     onChange(next)
   }
   const commit = (t: string) => {
-    const trimmed = t.replace(',', '.').trim()
-    if (trimmed === '') return take(allowNull ? null : min)
-    const n = Number(trimmed)
-    if (!Number.isFinite(n)) return setText(written(value))
+    if (t.trim() === '') return take(allowNull ? null : min)
+    const n = parseNumber(t)
+    if (n === null) return setText(written(value))
     const f = 10 ** decimals
     take(clamp(Math.round(n * f) / f))
   }
@@ -96,6 +97,7 @@ export function Stepper({
             enterKeyHint="done"
             autoComplete="off"
             value={text}
+            onFocus={selectAll}
             onChange={(e) => setText(e.target.value)}
             onBlur={(e) => commit(e.target.value)}
             onKeyDown={(e) => {

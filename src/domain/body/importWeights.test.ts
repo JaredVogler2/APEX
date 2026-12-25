@@ -27,6 +27,13 @@ describe('body-weight import', () => {
     })
   })
 
+  it('reads a decimal comma in any kind of file, and never as ten times the weight', () => {
+    const values = (text: string) => parseWeightCsv(text, { defaultUnit: 'kg', today }).rows.map((x) => x.value)
+    expect(values('date,weight\n2026-10-01,"82,5"\n2026-10-02,"83,1 kg"\n')).toEqual([82.5, 83.1])
+    expect(values('date\tweight\n2026-10-01\t82,5\n')).toEqual([82.5])
+    expect(parseWeightCsv('date,weight\n2026-10-01,"18,54"\n', { defaultUnit: 'lb', today }).rows).toEqual([])
+  })
+
   it('refuses ambiguous, impossible, future and implausible rows instead of guessing', () => {
     const r = parseWeightCsv(
       'date,weight\n03/04/2026,200\n13/04/2026,200\n2026-02-30,200\n2027-01-01,200\n2026-05-01,9\n2026-05-02,abc\n2026-05-03,200\n2026-05-03,200',

@@ -3,7 +3,7 @@ import { useSetting } from '../../app/db-context'
 import { SETTINGS } from '../../data/settings'
 import type { RestTimer } from '../../data/records'
 import { remainingSec, restProgress } from '../../domain/timing/restTimer'
-import { formatDuration } from '../../domain/time/time'
+import { formatDuration, spokenDuration } from '../../domain/time/time'
 import { buzz, chime } from '../../ui/feedback'
 import { cx } from '../../ui/cx'
 
@@ -35,6 +35,10 @@ export function RestPanel({ timer, now, onAdjust, onSkip }: { timer: RestTimer; 
         <div className="min-w-0 flex-1">
           <p className={cx('num text-[26px] font-bold leading-none tracking-tight', done && 'text-good')} aria-hidden>
             {done ? `+${formatDuration(-left)}` : formatDuration(Math.ceil(left))}
+          </p>
+          {/* To look up when wanted; only the end is announced. */}
+          <p className="sr-only" role="timer">
+            {done ? `Resting ${spokenDuration(-left)} longer than planned` : `${spokenDuration(Math.ceil(left))} of rest left`}
           </p>
           <p className="mt-0.5 text-[12px] font-medium leading-tight text-text-2">{done ? 'Rest complete' : 'Rest · a guide, not a rule'}</p>
           <p className="sr-only" aria-live="polite">

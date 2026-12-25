@@ -14,6 +14,7 @@ import { PRESET_LABEL, type PresetId } from '../../domain/equipment/presets'
 import { levelOf, recommendedTemplate, templateById, TEMPLATES } from '../../domain/planner/templates'
 import { currentTimeZone, isLocalDate, localDateOf } from '../../domain/time/time'
 import { formatMass, toKg, type EnteredMass, type MassUnit } from '../../domain/units/mass'
+import { parseNumber } from '../../domain/units/number'
 import { Button } from '../../ui/Button'
 import { cx } from '../../ui/cx'
 import { Icon, type IconName } from '../../ui/Icon'
@@ -45,8 +46,8 @@ const LIFT_LABEL: Record<LiftGroup, string> = {
 }
 
 function parsePositive(s: string): number | null {
-  const n = Number(s.replace(',', '.'))
-  return Number.isFinite(n) && n > 0 ? n : null
+  const n = parseNumber(s)
+  return n !== null && n > 0 ? n : null
 }
 
 export function Onboarding() {
@@ -109,9 +110,7 @@ export function Onboarding() {
   const invalidTargets =
     goalPreset === 'custom' &&
     [customTotal, customBench].some(
-      (t) =>
-        t.trim() !== '' &&
-        (parsePositive(t) === null || toKg(Number(t.replace(',', '.')), unit) > 2000),
+      (t) => t.trim() !== '' && (parsePositive(t) === null || toKg(parsePositive(t)!, unit) > 2000),
     )
   const liftErrors = (Object.keys(lifts) as LiftGroup[]).filter((k) => {
     const e = lifts[k]

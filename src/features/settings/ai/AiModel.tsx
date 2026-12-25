@@ -7,6 +7,7 @@ import { ANTHROPIC_MODELS, type Readiness } from '../../../ai/readiness'
 import { DEFAULT_ANTHROPIC_MODEL, DEPTH_INFO, RECOMMENDED_TIER_MODELS, TIER_INFO, modelForTier } from '../../../ai/routing'
 import { saveAiConfig, type AiConfig } from '../../../ai/store'
 import type { Depth, ModelOption } from '../../../ai/types'
+import { parseNumber } from '../../../domain/units/number'
 import { Button } from '../../../ui/Button'
 import {
   Banner,
@@ -263,8 +264,11 @@ function PriceFields({ config }: { config: AiConfig }) {
   const [output, setOutput] = useState(String(config.customPrice?.output ?? ''))
   const a = useId()
   const b = useId()
-  const valid = (s: string) =>
-    s.trim() !== '' && Number.isFinite(Number(s)) && Number(s) >= 0 && Number(s) <= 1000
+  const price = (s: string) => {
+    const n = parseNumber(s)
+    return n !== null && n >= 0 && n <= 1000 ? n : null
+  }
+  const [perInput, perOutput] = [price(input), price(output)]
   return (
     <div className="space-y-2 rounded-2xl bg-surface-2 p-3">
       <p className="text-[14px] font-semibold">Model prices (USD per million tokens)</p>
@@ -291,10 +295,11 @@ function PriceFields({ config }: { config: AiConfig }) {
       </div>
       <Button
         size="sm"
-        disabled={!valid(input) || !valid(output)}
-        onClick={() =>
-          void saveAiConfig({ customPrice: { input: Number(input), output: Number(output) } })
-        }
+        disabled={perInput === null || perOutput === null}
+        onClick={() => {
+          if (perInput !== null && perOutput !== null)
+            void saveAiConfig({ customPrice: { input: perInput, output: perOutput } })
+        }}
       >
         Save prices
       </Button>

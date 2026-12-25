@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useDb } from '../../app/db-context'
+import { useDb, useProfile } from '../../app/db-context'
 import { navigate } from '../../app/router'
 import { saveCustomExercise, type CustomExerciseInput } from '../../data/repositories/exercises'
 import { RepoError } from '../../data/errors'
@@ -19,11 +19,14 @@ import {
   type MuscleId,
 } from '../../domain/catalog/types'
 import { LOAD_CONVENTION_LABEL } from '../../domain/lifts/comparable'
+import { fromKg, toKg, type MassUnit } from '../../domain/units/mass'
+import { parseNumber } from '../../domain/units/number'
 import { Button } from '../../ui/Button'
 import { cx } from '../../ui/cx'
 import { Banner, Field, Segmented, Select, TextInput } from '../../ui/primitives'
 import { Sheet } from '../../ui/Sheet'
 import { useToast } from '../../ui/Toast'
+import { useAsk } from '../../ui/useAsk'
 import { useOnOpen } from '../../ui/useOnOpen'
 
 const EQUIPMENT_KINDS = Object.keys(EQUIPMENT_LABEL) as CatalogEquipmentKind[]
@@ -71,6 +74,14 @@ function fromExercise(e: CatalogExercise, mode: 'edit' | 'duplicate'): CustomExe
   return base
 }
 
+const STEP_MAX: Record<MassUnit, number> = { lb: 100, kg: 50 }
+/** The same step in the other unit, to what a gym has there. */
+const inOther = (step: number, unit: MassUnit): number => {
+  const [other, unitStep] = unit === 'lb' ? (['kg', 0.25] as const) : (['lb', 0.5] as const)
+  const n = Math.round(fromKg(toKg(step, unit), other) / unitStep) * unitStep
+  return Math.min(STEP_MAX[other], Math.max(unitStep, n))
+}
+
 export function CustomExerciseEditor({
   open,
   onClose,
@@ -85,10 +96,19 @@ export function CustomExerciseEditor({
   const { ctx } = useDb()
   const toast = useToast()
   const [d, setD] = useState<CustomExerciseInput>(blank)
+  const unit = useProfile()?.unitSystem ?? 'lb'
+  // Stay as they are typed ("2." on the way to "2.5") and are read when saving.
+  const [rest, setRest] = useState('')
+  const [step, setStep] = useState('')
+  const { area, asked, ask } = useAsk<'name' | 'rest' | 'step'>()
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   useOnOpen(open, () => {
-    setD(base && mode !== 'create' ? fromExercise(base, mode) : blank())
+    const start = base && mode !== 'create' ? fromExercise(base, mode) : blank()
+    setD(start)
+    setRest(String(start.typical.restSec[0]))
+    setStep(String(start.increments[unit]))
+    ask(null)
     setError(null)
   })
 
@@ -100,8 +120,15 @@ export function CustomExerciseEditor({
   }
 
   async function save() {
-    if (!d.name.trim()) return setError('Give the exercise a name.')
+    ask(null)
+    setError(null)
+    if (!d.name.trim()) return ask('name')
     if (!d.primary.length) return setError('Pick at least one primary muscle.')
+    const restSec = parseNumber(rest)
+    if (restSec === null || restSec < 0 || restSec > 900) return ask('rest')
+    const increment = parseNumber(step)
+    if (increment === null || increment <= 0 || increment > STEP_MAX[unit]) return ask('step')
+    const typical = { ...d.typical, restSec: [Math.round(restSec), Math.max(Math.round(restSec), d.typical.restSec[1])] as [number, number] }
     setBusy(true)
     try {
       const machine =
@@ -111,6 +138,13 @@ export function CustomExerciseEditor({
       const rec = await saveCustomExercise(ctx(), {
         ...d,
         name: d.name.trim(),
+        // The other unit keeps its own step while this one isn't changed.
+        increments:
+          increment === d.increments[unit]
+            ? d.increments
+            : unit === 'lb'
+              ? { lb: increment, kg: inOther(increment, 'lb') }
+              : { kg: increment, lb: inOther(increment, 'kg') },
         action: d.action.trim() || d.name.trim(),
         rom: d.rom.trim() || 'As comfortable.',
         comparability: machine ? 'equipment-instance' : 'exercise',
@@ -121,7 +155,7 @@ export function CustomExerciseEditor({
               ? d.setTypes.filter((t) => t !== 'timed')
               : ['working'],
         typical:
-          d.tracking === 'time' ? { ...d.typical, secPerRep: 1, repRange: [20, 45] } : d.typical,
+          d.tracking === 'time' ? { ...typical, secPerRep: 1, repRange: [20, 45] } : typical,
         resilience:
           d.category === 'resilience'
             ? (d.resilience ?? {
@@ -158,8 +192,8 @@ export function CustomExerciseEditor({
         </Button>
       }
     >
-      <div className="space-y-5 pb-4">
-        <Field label="Name" htmlFor="cx-name">
+      <div className="space-y-5 pb-4" ref={area}>
+        <Field name="name" label="Name" htmlFor="cx-name" error={asked === 'name' && !d.name.trim() ? 'Give the exercise a name.' : undefined}>
           <TextInput
             id="cx-name"
             value={d.name}
@@ -303,31 +337,11 @@ export function CustomExerciseEditor({
           </div>
         </fieldset>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Rest (min s)" htmlFor="cx-rest">
-            <TextInput
-              id="cx-rest"
-              inputMode="numeric"
-              value={String(d.typical.restSec[0])}
-              onChange={(e) => {
-                const n = Math.max(0, Math.min(900, Number(e.target.value) || 0))
-                setD({
-                  ...d,
-                  typical: { ...d.typical, restSec: [n, Math.max(n, d.typical.restSec[1])] },
-                })
-              }}
-            />
+          <Field name="rest" label="Rest, at least (s)" htmlFor="cx-rest" error={asked === 'rest' ? 'Enter 0 to 900 seconds.' : undefined}>
+            <TextInput id="cx-rest" inputMode="numeric" value={rest} onChange={(e) => setRest(e.target.value)} />
           </Field>
-          <Field label="Increment (lb)" htmlFor="cx-inc">
-            <TextInput
-              id="cx-inc"
-              inputMode="decimal"
-              value={String(d.increments.lb)}
-              onChange={(e) => {
-                const n = Number(e.target.value)
-                if (n > 0)
-                  setD({ ...d, increments: { lb: n, kg: Math.round(n * 0.45359237 * 4) / 4 || 1 } })
-              }}
-            />
+          <Field name="step" label={`Smallest step (${unit})`} htmlFor="cx-inc" error={asked === 'step' ? `Enter a number up to ${STEP_MAX[unit]}.` : undefined}>
+            <TextInput id="cx-inc" inputMode="decimal" value={step} onChange={(e) => setStep(e.target.value)} />
           </Field>
         </div>
         <Field label="Notes on technique (optional)" htmlFor="cx-action">
@@ -374,7 +388,7 @@ function ChipGroup<T extends string>({
               aria-pressed={on}
               onClick={() => onToggle(v)}
               className={cx(
-                'min-h-9 rounded-full border px-3 text-[13px] font-semibold',
+                'min-h-11 rounded-full border px-3 text-[13px] font-semibold',
                 on ? 'border-text bg-text text-bg' : 'border-line bg-surface text-text-2',
               )}
             >

@@ -241,7 +241,7 @@ export function LineChart({
           </span>
         ) : null}
         {table ? (
-          <button type="button" className="ml-auto min-h-8 font-semibold text-accent-ink underline-offset-2 hover:underline" aria-expanded={showTable} onClick={() => setShowTable(!showTable)}>
+          <button type="button" className="ml-auto min-h-11 font-semibold text-accent-ink underline-offset-2 hover:underline" aria-expanded={showTable} onClick={() => setShowTable(!showTable)}>
             {showTable ? 'Hide table' : 'Show as table'}
           </button>
         ) : null}

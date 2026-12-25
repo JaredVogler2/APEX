@@ -17,6 +17,12 @@ export function getExercise(id: string): CatalogExercise | undefined {
   return byId.get(id) ?? custom.get(id)
 }
 
+/** An exercise that can still be chosen: one the athlete deleted keeps its history, but isn't offered or planned. */
+export function offeredExercise(id: string): CatalogExercise | undefined {
+  const ex = getExercise(id)
+  return ex?.deprecated ? undefined : ex
+}
+
 /** The competition lift an exercise is a version of (paused bench → bench), or null. */
 export function liftFamily(id: string): 'squat' | 'bench' | 'deadlift' | null {
   let ex = getExercise(id)

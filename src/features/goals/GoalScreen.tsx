@@ -357,7 +357,7 @@ function InPlan({ work, what }: { work: readonly PlanWork[]; what: string }) {
               <ul>
                 {mine.map((w) => (
                   <li key={w.exerciseId} className="flex items-baseline justify-between gap-3 text-[15px]">
-                    <Link to={{ name: 'exercise', id: w.exerciseId }} className="flex min-h-9 items-center font-semibold">{exerciseName(w.exerciseId)}</Link>
+                    <Link to={{ name: 'exercise', id: w.exerciseId }} className="flex min-h-11 items-center font-semibold">{exerciseName(w.exerciseId)}</Link>
                     <span className="num shrink-0 text-text-2">{w.sets} {w.sets === 1 ? 'set' : 'sets'}</span>
                   </li>
                 ))}

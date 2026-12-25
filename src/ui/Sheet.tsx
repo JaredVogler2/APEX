@@ -1,6 +1,7 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { cx } from './cx'
 import { IconButton } from './Button'
+import { sheetClosed, sheetOpened } from './openSheets'
 
 /**
  * Bottom sheet built on the native <dialog> element (focus trapping, Escape, inert background and
@@ -30,14 +31,17 @@ export function Sheet({
   side?: boolean
 }) {
   const ref = useRef<HTMLDialogElement>(null)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const d = ref.current
-    if (!d) return
-    if (open && !d.open) {
-      if (typeof d.showModal === 'function') d.showModal()
-      else d.setAttribute('open', '')
-    } else if (!open && d.open) {
-      d.close()
+    if (!d || !open) return
+    if (typeof d.showModal === 'function') d.showModal()
+    else d.setAttribute('open', '')
+    sheetOpened(d)
+    // Also when the sheet goes away while it is open: closing gives the focus back to what opened it.
+    return () => {
+      sheetClosed(d)
+      if (typeof d.close === 'function') d.close()
+      else d.removeAttribute('open')
     }
   }, [open])
 

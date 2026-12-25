@@ -6,8 +6,11 @@ import { tx, validate, writeAudit, type RepoCtx } from '../repo'
 import { CustomExerciseSchema, ExercisePrefSchema } from '../schema'
 import { getExercise } from '../../domain/catalog/catalog'
 
-export async function listCustomExercises(db: ApexDB): Promise<CustomExercise[]> {
-  return (await db.exercises.toArray()).filter((e) => e.deletedAt === null)
+export async function listCustomExercises(
+  db: ApexDB,
+  opts: { includeDeleted?: boolean } = {},
+): Promise<CustomExercise[]> {
+  return (await db.exercises.toArray()).filter((e) => opts.includeDeleted || e.deletedAt === null)
 }
 
 export type CustomExerciseInput = Omit<
@@ -72,6 +75,23 @@ export async function deleteCustomExercise(ctx: RepoCtx, id: string): Promise<vo
       entityId: id,
       action: 'delete',
       summary: `Deleted custom exercise ${e.name}`,
+    })
+  })
+}
+
+export async function restoreCustomExercise(ctx: RepoCtx, id: string): Promise<void> {
+  await tx(ctx, [ctx.db.exercises], async () => {
+    const e = await ctx.db.exercises.get(id)
+    if (!e) throw new RepoError('not-found', 'Custom exercise not found.')
+    if (e.deletedAt === null) return
+    const { deprecated: _deprecated, ...rest } = e
+    void _deprecated
+    await ctx.db.exercises.put({ ...rest, deletedAt: null, updatedAt: ctx.clock.now(), rev: e.rev + 1 })
+    await writeAudit(ctx, {
+      entity: 'exercise',
+      entityId: id,
+      action: 'restore',
+      summary: `Restored custom exercise ${e.name}`,
     })
   })
 }

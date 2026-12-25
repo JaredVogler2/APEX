@@ -21,11 +21,9 @@ export type SessionKind = SessionRecord['kind']
 export type SkipReason = NonNullable<Slot['skipReason']>
 export type EndReason = NonNullable<SessionRecord['endReason']>
 
+/** Also one the athlete has deleted since: a running workout, or one being repeated, may still hold it. */
 async function resolveExercise(db: ApexDB, id: string): Promise<CatalogExercise | undefined> {
-  const seed = getExercise(id)
-  if (seed) return seed
-  const custom = await db.exercises.get(id)
-  return custom && custom.deletedAt === null ? (custom as unknown as CatalogExercise) : undefined
+  return getExercise(id) ?? ((await db.exercises.get(id)) as unknown as CatalogExercise | undefined)
 }
 
 export async function getActiveSession(db: ApexDB): Promise<SessionRecord | undefined> {
