@@ -20,6 +20,7 @@ import { formatMass, fromKg, type MassUnit } from '../../domain/units/mass'
 import { Button } from '../../ui/Button'
 import { cx } from '../../ui/cx'
 import { Badge, Banner, Card, SectionTitle, Skeleton } from '../../ui/primitives'
+import { SavedCheckbox } from '../../ui/SavedCheckbox'
 import { Sheet } from '../../ui/Sheet'
 import { Stepper } from '../../ui/Stepper'
 import { useToast } from '../../ui/Toast'
@@ -68,8 +69,8 @@ export function PlanScreen() {
   const [adding, setAdding] = useState(false)
   const [guide, setGuide] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const [savingGoalWork, setSavingGoalWork] = useState(false)
   const [, setAutoGoalWork] = useSetting(SETTINGS.autoGoalWork)
+  const [, setAutoBalance] = useSetting(SETTINGS.autoBalance)
   const bodyMass = useEnergyBodyMass()
   const { today, state, change } = useTodayPlan()
   const changes = usePlanChanges(state?.editEffects)
@@ -100,17 +101,6 @@ export function PlanScreen() {
   else if (isScheduled) goalWorkStatus = activeFocus ? 'Scheduled as goal focus' : 'Scheduled for today'
   else if (investigationCheck && !deferral) goalWorkStatus = 'Log during regular training'
   else if (goalSlot) goalWorkStatus = 'Scheduled as regular work'
-
-  async function changeAutomaticGoalWork(enabled: boolean) {
-    setSavingGoalWork(true)
-    try {
-      await setAutoGoalWork(enabled)
-    } catch {
-      toast({ message: 'Could not save suggested goal work. Try again.', tone: 'bad' })
-    } finally {
-      setSavingGoalWork(false)
-    }
-  }
 
   async function savePlan(templateId: string, minutes: number) {
     setBusy(true)
@@ -181,16 +171,7 @@ export function PlanScreen() {
             </Link>
           </div>
           {!activeFocus && suggestion ? (
-            <label className="flex min-h-11 items-center gap-3 border-t border-line text-sm">
-              <input
-                type="checkbox"
-                className="size-5"
-                checked={state.autoGoalWork}
-                disabled={savingGoalWork}
-                onChange={(event) => void changeAutomaticGoalWork(event.target.checked)}
-              />
-              Include suggested goal work
-            </label>
+            <SavedCheckbox className="border-t border-line" checked={state.autoGoalWork} onSave={setAutoGoalWork}>Include suggested goal work</SavedCheckbox>
           ) : null}
         </Card>
       ) : null}
@@ -306,6 +287,7 @@ export function PlanScreen() {
                         {s.today ? <Badge tone="accent">Changed for today</Badge> : s.editId ? <Badge tone="accent">Your change</Badge> : null}
                         {s.optional ? <Badge>Optional</Badge> : null}
                         {s.focusId ? <Badge tone="accent">Training focus</Badge> : null}
+                        {s.from === 'balance' ? <Badge tone="info">Evens out your week</Badge> : null}
                         <Badge tone={s.role === 'main' ? 'accent' : s.role === 'resilience' ? 'info' : 'neutral'}>{ROLE[s.role]}</Badge>
                       </div>
                     </div>
@@ -337,6 +319,7 @@ export function PlanScreen() {
           {today.edits.length ? (
             <Button block variant="ghost" onClick={() => void undoToday()}>Undo today’s changes</Button>
           ) : null}
+          <SavedCheckbox checked={state.autoBalance} onSave={setAutoBalance} hint="Spare minutes go to muscles your week leaves short.">Even out my week</SavedCheckbox>
           {plan.trimmed.length ? (
             <div className="rounded-xl bg-surface-2/60 p-3">
               <p className="text-[13px] font-semibold">Left out to fit {Math.round(budgetMin)} min</p>

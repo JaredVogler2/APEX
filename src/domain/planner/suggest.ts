@@ -18,8 +18,8 @@ export interface SuggestedEdit extends PlanEdit {
   title: string
   reason: string
   suggestionKey: string
-  /** Ids of the sessions, tests and notes behind it. */
-  evidence: string[]
+  /** The numbers behind it, for display and for the record. */
+  evidence: { label: string; value: string }[]
   prediction: PlanPrediction | null
   reviewDays: number
 }

@@ -34,6 +34,7 @@ import {
 import { BenchmarkDetails, benchmarkLabel, benchmarkResult } from './BenchmarkDetails'
 import { BodyHeatMap, type BodyHeatMode } from './BodyHeatMap'
 import { GoalTrainingPriorities } from '../progress/GoalTrainingPriorities'
+import { RegionPlan } from '../progress/RegionPlan'
 
 const SWATCH: Record<BalanceTone, string> = {
   green: 'bg-[var(--heat-green)]',
@@ -767,6 +768,7 @@ export function BodyMapPanel({
                 <li key={reason}>{reason}</li>
               ))}
             </ul>
+            <RegionPlan region={sel.region} />
           </>
         ) : null}
         {affectedLifts.length ? (

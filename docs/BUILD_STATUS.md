@@ -36,6 +36,21 @@ before the next. Status here is updated as stages land.
   skipped by design and desktop 111 passed, with one regression (a checkbox that lagged behind the
   database) fixed and re-run green on both.
 
+### 3. The plan corrects imbalances ✅
+- Spare minutes and third accessory sets now go to muscles the week leaves short. The extra exercise is
+  chosen once from a normal week, so it stays the same and its weight can go up. "Even out my week"
+  turns it off. See ADR 0019.
+- A muscle's sheet on the muscle map says what the plan gives it and offers one change, with what it
+  adds and what it takes the place of, or says that there is no room.
+- **Left and right** on the muscle map compares both sides of one-sided exercises and offers one extra
+  set for a side that is clearly behind.
+- Minutes left over after trimming go back to due tendon work and accepted changes first.
+- Fixed: checkboxes on the plan lagged behind a tap; "Add an exercise" hid exercises that were already
+  in today's workout and said "No matches".
+- Tests run on 2026-12-25: 740 unit tests, lint, types, secret scan, build; Playwright `balance`, `plan`,
+  `plan-changes`, `goal-priorities`, `heatmap` and `lab` on phone and `balance`, `plan` and
+  `plan-changes` on desktop.
+
 ## Public fitness site and product review (2026-12-06)
 
 The [JaredVogler.com launch route](https://jaredvogler.com/apex-fitness) opens the production APEX project. [The product review](PRODUCT_REVIEW.md) tracks findings, changes, graphics, and storage behavior across the main journeys.

@@ -46,8 +46,9 @@ test.describe('changing the plan', () => {
 
     await page.getByRole('button', { name: 'Add an exercise' }).click()
     await page.getByLabel('Search exercises').fill('lateral raise')
+    // The plan already gives lateral raises today to even out the week, so only "every week" makes sense.
     await page.getByRole('dialog').getByRole('button', { name: /Dumbbell lateral raise/ }).first().click()
-    await page.getByRole('radio', { name: 'Every week' }).click()
+    await expect(page.getByRole('dialog')).toContainText('Already in today’s workout.')
     await expect(page.getByRole('dialog')).toContainText(/Goes on .+ and .+\./)
     await page.getByRole('button', { name: 'Add every week' }).click()
 

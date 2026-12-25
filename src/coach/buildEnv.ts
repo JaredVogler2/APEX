@@ -82,6 +82,7 @@ export async function buildCoachEnv(
     focuses,
     strengthBenchmarks,
     autoGoalWork,
+    autoBalance,
     planEdits,
     prefs,
   ] = await Promise.all([
@@ -97,6 +98,7 @@ export async function buildCoachEnv(
     listTrainingFocuses(db),
     getSetting(db, SETTINGS.strengthBenchmarks),
     getSetting(db, SETTINGS.autoGoalWork),
+    getSetting(db, SETTINGS.autoBalance),
     listPlanEdits(db),
     listPrefs(db),
   ])
@@ -141,6 +143,7 @@ export async function buildCoachEnv(
           closedGoalFocuses: focuses.filter((focus) => focus.status === 'closed'),
           strengthBenchmarks,
           autoGoalWork,
+          autoBalance,
           recent: {
             sets: live(sets84),
             sessions: live(sessions84) as SessionRecord[],

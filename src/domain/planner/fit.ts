@@ -9,7 +9,9 @@
  *   6. changes the athlete accepted
  *   7. tendon work still due this week
  *   8. sets of the second lift, then back-off sets of the main lift, then the second lift
- * Rests and warm-ups are never shortened, and the main lift always stays. Pure.
+ * Taking out something big can leave minutes over. Tendon work that is due and changes the athlete
+ * accepted come back if they fit, with fewer sets if need be. Rests and warm-ups are never shortened,
+ * and the main lift always stays. Pure.
  */
 import type { PlannedSetLike } from '../session/state'
 import type { TimeBreakdown } from '../timing/timeModel'
@@ -26,8 +28,8 @@ export interface FitInput {
   budgetSec: number
   estimate: (slots: readonly PlannedSlot[]) => TimeBreakdown
   nameOf: (exerciseId: string) => string
-  /** How much the week needs this exercise (0 = plenty already). Decides which optional one goes first. */
-  need?: (slot: PlannedSlot) => number
+  /** How much the week would miss this exercise (0 = plenty without it). The least missed goes first. */
+  need?: (slot: PlannedSlot, all: readonly PlannedSlot[]) => number
 }
 
 export interface FitResult {
@@ -59,62 +61,102 @@ export function dropLastSet(p: readonly PlannedSetLike[]): PlannedSetLike[] | nu
   return [...p.slice(0, pair ? at - 1 : at), ...p.slice(at + 1)]
 }
 
+/** The same work with at most `n` work sets (pairs count as one). */
+function withSets(p: readonly PlannedSetLike[], n: number): PlannedSetLike[] {
+  let out = [...p]
+  while (workSets(out) > n) {
+    const shorter = dropLastSet(out)
+    if (!shorter) break
+    out = shorter
+  }
+  return out
+}
+
+/** One step of the order above: which work, how few sets it may shrink to (0 = it may go), and what to say. */
+interface Step {
+  pick: (s: PlannedSlot) => boolean
+  min: number
+  reason: string
+}
+
+function steps(slots: readonly PlannedSlot[]): Step[] {
+  const support = (s: PlannedSlot) => s.role === 'accessory' && !chosen(s)
+  const change = (s: PlannedSlot) => chosen(s) && (s.role === 'accessory' || isTendon(s))
+  // Suggested tendon work is ordered best first; the second one is the easiest to spare.
+  const firstTendon = slots.find((s) => isTendon(s) && s.priority === 4)?.exerciseId
+  return [
+    { pick: (s) => s.priority === 4 && s.exerciseId !== firstTendon && !s.due, min: 0, reason: 'Time: second tendon item left out' },
+    { pick: support, min: 2, reason: 'Time: fewer accessory sets' },
+    { pick: (s) => support(s) && s.priority === 3, min: 0, reason: 'Time: optional accessory left out' },
+    { pick: (s) => isTendon(s) && !chosen(s) && !s.due, min: 0, reason: 'Time: optional tendon work left out' },
+    { pick: support, min: 0, reason: 'Time: accessory left out to protect the main work' },
+    { pick: change, min: 1, reason: 'Time: fewer sets of a change you made' },
+    { pick: change, min: 0, reason: 'Time: a change you made didn’t fit today' },
+    { pick: isTendon, min: 0, reason: 'Time: tendon work moved to your next session' },
+    { pick: (s) => s.role === 'secondary', min: 2, reason: 'Time: fewer sets of the second lift' },
+    { pick: (s) => s.role === 'main', min: 2, reason: 'Time: fewer back-off sets' },
+    { pick: (s) => s.role === 'secondary', min: 0, reason: 'Time: secondary lift left out to protect the main lift' },
+  ]
+}
+
 export function fitToTime(i: FitInput): FitResult {
+  const order = steps(i.slots)
+  const reasons = new Map<string, string>()
   let slots = [...i.slots]
   let estimate = i.estimate(slots)
-  const trimmed: Trim[] = []
   const over = () => estimate.total > i.budgetSec
   const update = (next: PlannedSlot[]) => {
     slots = next
     estimate = i.estimate(slots)
   }
+  const needOf = (s: PlannedSlot, all: readonly PlannedSlot[]) => i.need?.(s, all) ?? 0
 
-  const drop = (pred: (s: PlannedSlot) => boolean, reason: string) => {
+  for (const step of order) {
     while (over()) {
-      const candidates = slots.filter(pred)
-      if (!candidates.length) return
-      // Least needed first; among equals, the last one planned.
-      const least = Math.min(...candidates.map((s) => i.need?.(s) ?? 0))
-      const gone = candidates.findLast((s) => (i.need?.(s) ?? 0) === least)!
-      trimmed.push({ exerciseId: gone.exerciseId, what: i.nameOf(gone.exerciseId), reason })
-      update(slots.filter((s) => s !== gone))
-    }
-  }
-  const shrink = (pred: (s: PlannedSlot) => boolean, min: number, reason: string) => {
-    const before = new Map(slots.map((s) => [s.exerciseId, workSets(s.prescription)]))
-    let changed = true
-    while (over() && changed) {
-      changed = false
-      for (const s of slots.filter(pred).reverse()) {
-        if (!over()) break
-        const current = slots.find((x) => x.exerciseId === s.exerciseId)!
-        if (workSets(current.prescription) <= min) continue
-        const shorter = dropLastSet(current.prescription)
-        if (!shorter) continue
-        update(slots.map((x) => (x === current ? { ...x, prescription: shorter } : x)))
-        changed = true
+      if (step.min) {
+        // Sets go one at a time, from the bottom of the list up.
+        const longest = slots.filter((s) => step.pick(s) && workSets(s.prescription) > step.min)
+        if (!longest.length) break
+        for (const s of longest.reverse()) {
+          if (!over()) break
+          reasons.set(s.exerciseId, step.reason)
+          const shorter = dropLastSet(s.prescription)
+          if (shorter) update(slots.map((x) => (x.exerciseId === s.exerciseId ? { ...x, prescription: shorter } : x)))
+        }
+      } else {
+        const candidates = slots.filter(step.pick)
+        if (!candidates.length) break
+        // Least needed first; among equals, the last one planned.
+        const need = new Map(candidates.map((s) => [s, needOf(s, slots)]))
+        const least = Math.min(...need.values())
+        const gone = candidates.findLast((s) => need.get(s) === least)!
+        reasons.set(gone.exerciseId, step.reason)
+        update(slots.filter((s) => s !== gone))
       }
     }
-    for (const s of slots) {
-      const was = before.get(s.exerciseId)!
-      const now = workSets(s.prescription)
-      if (now < was) trimmed.push({ exerciseId: s.exerciseId, what: `${i.nameOf(s.exerciseId)}: ${now} of ${was} sets`, reason })
+  }
+
+  if (!over()) {
+    const at = (s: PlannedSlot) => i.slots.findIndex((x) => x.exerciseId === s.exerciseId)
+    const missing = i.slots.filter((s) => !slots.some((x) => x.exerciseId === s.exerciseId) && s.role !== 'secondary' && (s.due || chosen(s)))
+    for (const s of missing.sort((a, b) => Number(!!b.due) - Number(!!a.due))) {
+      for (let n = workSets(s.prescription); n >= 1; n--) {
+        const next = [...slots, { ...s, prescription: withSets(s.prescription, n) }].sort((x, y) => at(x) - at(y))
+        if (i.estimate(next).total > i.budgetSec) continue
+        update(next)
+        break
+      }
     }
   }
 
-  const tendonSpare = (s: PlannedSlot) => isTendon(s) && !chosen(s) && !s.due
-  // Suggested tendon work is ordered best first; the second one is the easiest to spare.
-  const firstTendon = slots.find((s) => isTendon(s) && s.priority === 4)
-  drop((s) => s.priority === 4 && s !== firstTendon && !s.due, 'Time: second tendon item left out')
-  shrink((s) => s.role === 'accessory' && !chosen(s), 2, 'Time: fewer accessory sets')
-  drop((s) => s.role === 'accessory' && s.priority === 3 && !chosen(s), 'Time: optional accessory left out')
-  drop(tendonSpare, 'Time: optional tendon work left out')
-  drop((s) => s.role === 'accessory' && !chosen(s), 'Time: accessory left out to protect the main work')
-  shrink((s) => chosen(s) && (s.role === 'accessory' || isTendon(s)), 1, 'Time: fewer sets of a change you made')
-  drop((s) => chosen(s) && (s.role === 'accessory' || isTendon(s)), 'Time: a change you made didn’t fit today')
-  drop(isTendon, 'Time: tendon work moved to your next session')
-  shrink((s) => s.role === 'secondary', 2, 'Time: fewer sets of the second lift')
-  shrink((s) => s.role === 'main', 2, 'Time: fewer back-off sets')
-  drop((s) => s.role === 'secondary', 'Time: secondary lift left out to protect the main lift')
+  // One line per exercise, the first to go first.
+  const trimmed = [...reasons].flatMap(([id, reason]): Trim[] => {
+    const was = i.slots.find((s) => s.exerciseId === id)!
+    const is = slots.find((s) => s.exerciseId === id)
+    if (!is) return [{ exerciseId: id, what: i.nameOf(id), reason }]
+    const [n, of] = [workSets(is.prescription), workSets(was.prescription)]
+    if (n === of) return []
+    return [{ exerciseId: id, what: `${i.nameOf(id)}: ${n} of ${of} sets`, reason: isTendon(was) ? 'Time: fewer tendon sets' : chosen(was) ? 'Time: fewer sets of a change you made' : reason }]
+  })
   return { slots, trimmed, estimate, fits: !over() }
 }

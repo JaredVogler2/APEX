@@ -8,6 +8,7 @@ import { allExercises, getExercise } from '../domain/catalog/catalog'
 import { planSession, type PlannerInput, type SessionPlan } from '../domain/planner/generate'
 import { trainingHistory, type LoggedWork } from '../domain/planner/history'
 import { templateById, type LiftKey } from '../domain/planner/templates'
+import { doneLately, weekContext } from '../domain/planner/week'
 import { weekReview, type ProgramSessionLike } from '../domain/planner/weekly'
 import { evaluateSafety } from '../domain/resilience/safety'
 import { tissueExposure } from '../domain/resilience/exposure'
@@ -26,6 +27,10 @@ export interface FollowOptions {
   /** Skip a planned training day (0-based session number). */
   skip?: (session: number) => boolean
   readiness?: (session: number) => 'low' | 'normal'
+  /** Minutes for one session, when different from `minutes`. */
+  minutesFor?: (session: number) => number | undefined
+  /** Even out the week, as the app does by default. */
+  balance?: boolean
   overrides?: Partial<PlannerInput>
 }
 
@@ -61,7 +66,7 @@ export function followPlan(o: FollowOptions): Followed {
         template,
         dayKey: review.nextDay.key,
         weekIndex: review.weekIndex,
-        budgetMin: o.minutes ?? 50,
+        budgetMin: o.minutesFor?.(n) ?? o.minutes ?? 50,
         pool: allExercises(),
         inventory: null,
         constraints: evaluateSafety([], [], date),
@@ -75,6 +80,10 @@ export function followPlan(o: FollowOptions): Followed {
         interventions: [],
         readiness: o.readiness?.(n) ?? 'normal',
         ...o.overrides,
+      }
+      if (o.balance) {
+        const dayOf = (sessionId: string) => done.find((s) => s.id === sessionId)?.dayKey ?? null
+        input.week = weekContext(input, o.minutes ?? 50, doneLately(log, { asOf: date, dayOf, exerciseOf: getExercise }))
       }
       const plan = planSession(input)
       const sets: LoggedWork[] = []

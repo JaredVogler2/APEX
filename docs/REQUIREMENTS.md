@@ -111,6 +111,7 @@ Status legend: ✅ implemented + tested · 🟡 partial (see note) · ⏳ planne
 | --- | --- | --- | --- |
 | O1 | Following the plan makes it progress; every athlete starts with a plan (ADR 0017) | `followPlan` 8-week simulations of every template, `progression.test.ts`, `plan.integration.test.ts`, `plan.spec.ts` | ✅ |
 | O2 | One editable plan: change an exercise, its sets or its days for today or every week; every suggestion is the same kind of change with a reason, an aim and a review; accept, decline, stop and undo (ADR 0018) | `edits.test.ts`, `changes.test.ts`, `fit.test.ts`, `swapOptions.test.ts`, `planEdits.test.ts`, `planActions.test.ts`, `planEdit.test.ts` (coach proposal), v8 → v9 migration test, `plan-changes.spec.ts` | ✅ |
+| O3 | The plan corrects imbalances: optional minutes go to muscles the week leaves short, a short muscle or a clear left/right gap offers one plan change with its cost, and it says when there is no room (ADR 0019) | `balance.test.ts`, `fixes.test.ts`, `sideBalance.test.ts`, `fit.test.ts`, `planActions.test.ts`, `balance.spec.ts` | ✅ |
 
 ## User-requested additions
 | ID | Source | Requirement | Verification | Status |

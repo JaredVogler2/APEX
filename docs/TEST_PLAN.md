@@ -63,3 +63,6 @@ encrypted backup round-trip and wrong-passphrase failure; cross-tab live-query p
 13. Changing the plan (`plan-changes.spec.ts`): swap for today (survives reload, leaves the week
     alone, undo), swap and add for every week, the list of changes and Stop, exact sets for today
     used by the workout and then spent, ruling an exercise out and allowing it again; axe; 320 px.
+14. An even week (`balance.spec.ts`): extra work shows its reason and can be turned off, kept or turned
+    down; a muscle's sheet offers one change; a clear left/right gap offers one extra set; small gaps
+    are left alone; axe; 320–430 px. `seedWorkouts` in `helpers.ts` adds finished workouts.

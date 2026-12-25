@@ -28,16 +28,35 @@ describe('fitting a session to the time available', () => {
   })
 
   it('what goes at a budget has already gone at every shorter one', () => {
-    const order = ['external-rotation', 'db-curl', 'wrist-extension-slow', 'db-row', 'lateral-raise', 'close-grip-bench']
+    const order = ['external-rotation', 'db-curl', 'wrist-extension-slow', 'db-row', 'close-grip-bench']
     let before = new Set<string>()
     for (let m = 120; m >= 10; m--) {
-      const gone = new Set(session.map((s) => s.exerciseId).filter((id) => !ids(fit(m)).includes(id)))
+      const left = ids(fit(m))
+      const gone = new Set(order.filter((id) => !left.includes(id)))
       for (const id of before) expect(gone.has(id)).toBe(true)
       // Always the first few of one fixed order.
-      expect([...gone].sort()).toEqual(order.slice(0, gone.size).sort())
+      expect([...gone]).toEqual(order.slice(0, gone.size))
+      // An accepted change outlasts all of the plan's own support work, and may come back later.
+      if (!left.includes('lateral-raise')) expect(gone.size).toBeGreaterThanOrEqual(4)
       before = gone
     }
     expect(before.size).toBe(order.length)
+  })
+
+  it('minutes left over go back to due tendon work and accepted changes, never past the time', () => {
+    const due = session.map((s) => (s.exerciseId === 'wrist-extension-slow' ? { ...s, due: true } : s))
+    const at = (m: number) => fit(m, due)
+    const back = [...Array(60).keys()].map((k) => at(k + 12)).filter((r) => r.fits && !ids(r).includes('close-grip-bench'))
+    // The second lift is out, and what it left behind is used.
+    expect(back.some((r) => ids(r).includes('wrist-extension-slow'))).toBe(true)
+    expect(back.some((r) => ids(r).includes('lateral-raise'))).toBe(true)
+    for (const r of back) {
+      expect(new Set(ids(r)).size).toBe(r.slots.length)
+      expect(r.trimmed.length).toBe(new Set(r.trimmed.map((t) => t.exerciseId)).size)
+      for (const s of r.slots) expect(workSets(s.prescription)).toBeGreaterThan(0)
+      // An exercise that is in the session is never also listed as left out.
+      for (const t of r.trimmed.filter((x) => ids(r).includes(x.exerciseId))) expect(t.what).toMatch(/: \d+ of \d+ sets$/)
+    }
   })
 
   it('never shortens a rest or a warm-up and always keeps the main lift', () => {
@@ -57,7 +76,7 @@ describe('fitting a session to the time available', () => {
     const due = session.map((s) => (s.exerciseId === 'wrist-extension-slow' ? { ...s, due: true } : s))
     for (let m = 90; m >= 15; m--) {
       const left = ids(fit(m, due))
-      if (!left.includes('wrist-extension-slow')) for (const id of ['db-row', 'db-curl', 'lateral-raise']) expect(left).not.toContain(id)
+      if (!left.includes('wrist-extension-slow')) for (const id of ['db-row', 'db-curl']) expect(left).not.toContain(id)
     }
   })
 

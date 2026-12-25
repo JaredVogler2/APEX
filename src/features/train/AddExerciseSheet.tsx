@@ -19,13 +19,16 @@ export function AddExerciseSheet({ state, onClose }: { state: PlannerState; onCl
   const { ctx } = useDb()
   const toast = useToast()
   const [ex, setEx] = useState<CatalogExercise | null>(null)
-  const [scope, setScope] = useState<'today' | 'week'>('today')
+  const [picked, setScope] = useState<'today' | 'week'>('today')
   const [sets, setSets] = useState(3)
   const [times, setTimes] = useState(2)
-  const planned = new Set(state.plan.slots.map((s) => s.exerciseId))
   const days = state.template.days
+  const has = (id: string) => days.filter((d) => d.slots.some((s) => s.exerciseId === id))
+  // An exercise that is in today's workout can still go on more days.
+  const inToday = !!ex && state.plan.slots.some((s) => s.exerciseId === ex.id)
+  const scope = inToday ? 'week' : picked
   const check = ex ? checkExercise(ex, state.input.constraints) : null
-  const landsOn = ex ? [...days.filter((d) => d.slots.some((s) => s.exerciseId === ex.id)).map((d) => d.key), ...spreadDays(days, ex, times)] : []
+  const landsOn = ex ? [...has(ex.id).map((d) => d.key), ...spreadDays(days, ex, times)] : []
 
   async function add() {
     if (!ex) return
@@ -60,7 +63,11 @@ export function AddExerciseSheet({ state, onClose }: { state: PlannerState; onCl
         <div className="space-y-5 pb-2">
           <ExerciseThumbnail id={ex.id} className="h-24 w-32 rounded-2xl" />
           {check?.mode === 'blocked' ? <Banner tone="warn" title="Not today">{check.reasons.join(' ')}</Banner> : null}
-          <Segmented label="How long" value={scope} onChange={setScope} options={[{ value: 'today', label: 'Just today' }, { value: 'week', label: 'Every week' }]} />
+          {inToday ? (
+            <p className="text-[14px] text-text-2">Already in today’s workout. Here you can make it a fixed part of your week or add more days.</p>
+          ) : (
+            <Segmented label="How long" value={scope} onChange={setScope} options={[{ value: 'today', label: 'Just today' }, { value: 'week', label: 'Every week' }]} />
+          )}
           <div>
             <p className="mb-1 text-[14px] font-semibold">Sets each time</p>
             <Stepper value={sets} onChange={(v) => setSets(v ?? 3)} step={1} min={1} max={8} decimals={0} label="Sets each time" size="md" />
@@ -74,7 +81,13 @@ export function AddExerciseSheet({ state, onClose }: { state: PlannerState; onCl
           ) : null}
         </div>
       ) : (
-        <ExerciseBrowser actionLabel="Pick" excludeIds={planned} onSelect={setEx} />
+        <ExerciseBrowser
+          actionLabel="Pick"
+          onSelect={(e) => {
+            setEx(e)
+            setTimes(Math.max(2, has(e.id).length + 1))
+          }}
+        />
       )}
     </Sheet>
   )

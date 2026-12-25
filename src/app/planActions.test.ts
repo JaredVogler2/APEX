@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { activeEdits, listPlanEdits } from '../data/repositories/planEdits'
+import { activeEdits, declinedKeys, listPlanEdits } from '../data/repositories/planEdits'
 import { changeToday, getSetting } from '../data/repositories/settings'
 import { NOTHING_CHOSEN, SETTINGS } from '../data/settings'
 import { exerciseName, getExercise } from '../domain/catalog/catalog'
 import { applyEdits } from '../domain/planner/edits'
 import { templateById } from '../domain/planner/templates'
+import { localDateOf } from '../domain/time/time'
 import { onboardedDb } from '../test/fixtures'
-import { changeEveryWeek, changeForToday, keepEveryWeek, putBack, withTodayEdits, type PlanView } from './planActions'
+import { changeEveryWeek, changeForToday, keepEveryWeek, putBack, settleBalance, withTodayEdits, type PlanView } from './planActions'
 import { newestChoice, todayFrom } from './useToday'
 
 const apex4 = templateById('apex-4')!
@@ -97,5 +98,30 @@ describe('changes for every week', () => {
     expect(activeEdits(await listPlanEdits(db))).toEqual([])
     await undo()
     expect(activeEdits(await listPlanEdits(db))).toHaveLength(1)
+  })
+})
+
+describe('work the plan added to even out the week', () => {
+  const slot = { exerciseId: 'lateral-raise', role: 'accessory', priority: 3, optional: true, prescription: [], rationale: '', from: 'balance', region: 'side-delts' } as const
+
+  it('kept every week becomes a normal change, on the same day and for the same reason', async () => {
+    const { db, ctx } = await onboardedDb()
+    const undo = await settleBalance(ctx, view(), { ...slot, prescription: [] }, { exerciseId: 'lateral-raise', sets: 4 })
+    expect(activeEdits(await listPlanEdits(db))).toMatchObject([{ kind: 'add', exerciseId: 'lateral-raise', sets: 4, dayKey: 'U1', templateId: 'apex-4', suggestionKey: 'region-sets:side-delts', reason: 'For side delts.' }])
+    await undo()
+    expect(activeEdits(await listPlanEdits(db))).toEqual([])
+  })
+
+  it('taken out for good, that muscle is left as it is until the "no" lapses', async () => {
+    const { db, ctx, clock } = await onboardedDb()
+    const undo = await settleBalance(ctx, view(), { ...slot, prescription: [] }, 'leave-out')
+    const declined = async () => [...declinedKeys(await listPlanEdits(db), localDateOf(clock.now(), clock.timeZone()))]
+    expect(await declined()).toEqual(['region-sets:side-delts'])
+    expect(activeEdits(await listPlanEdits(db))).toEqual([])
+    clock.advance(57 * 86_400_000)
+    expect(await declined()).toEqual([])
+    clock.advance(-57 * 86_400_000)
+    await undo()
+    expect(await declined()).toEqual([])
   })
 })

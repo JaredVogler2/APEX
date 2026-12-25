@@ -14,6 +14,7 @@
  *  - Strength: each competition lift's recent estimated max vs its goal or planning target.
  */
 import type { CatalogExercise, MuscleId } from '../catalog/types'
+import type { MuscleSets } from '../load/metrics'
 import { addDays, isoWeekKey, type LocalDate } from '../time/time'
 
 export const BODY_REGIONS = [
@@ -73,6 +74,9 @@ export const VOLUME_RANGES = {
   minor: { red: 2, low: 4, high: 16 },
 } as const
 
+/** Least a muscle should get compared with the muscles it works against. */
+export const MIN_RATIO = { pullToPush: 0.6, rearToFrontDelts: 0.35, hamstringsToQuads: 0.5 } as const
+
 export type BalanceTone = 'green' | 'yellow' | 'red' | 'none'
 const SEVERITY: Record<BalanceTone, number> = { none: -1, green: 0, yellow: 1, red: 2 }
 const worse = (a: BalanceTone, b: BalanceTone): BalanceTone => (SEVERITY[b] > SEVERITY[a] ? b : a)
@@ -104,9 +108,12 @@ export interface MuscleBalance {
   lifts: LiftStrength[]
 }
 
-type MuscleWeek = { week: string; muscleSets: Partial<Record<MuscleId, number>> }
+type MuscleWeek = { week: string; muscleSets: MuscleSets }
 
-/** Average weekly sets a region got over the given ISO weeks; its best-trained muscle counts. */
+/** Sets a region gets: its best-trained muscle counts. */
+export const regionSets = (m: MuscleSets, region: BodyRegionId): number => Math.max(0, ...REGION_INFO[region].muscles.map((x) => m[x] ?? 0))
+
+/** Average weekly sets a region got over the given ISO weeks. */
 export function regionWeeklySets(weeks: readonly MuscleWeek[], keys: readonly string[], region: BodyRegionId): number {
   if (!keys.length) return 0
   const byKey = new Map(weeks.map((w) => [w.week, w.muscleSets]))
@@ -151,7 +158,7 @@ export function muscleBalance(args: {
   const weeksWithData = window.filter((k) => byKey.has(k)).length
   const status: MuscleBalance['status'] = weeksWithData >= 2 ? 'ok' : 'insufficient'
 
-  const regionSets = (id: BodyRegionId) => regionWeeklySets(args.weeks, window, id)
+  const weekly = (id: BodyRegionId) => regionWeeklySets(args.weeks, window, id)
 
   const regions = {} as Record<BodyRegionId, RegionBalance>
   for (const id of BODY_REGIONS) {
@@ -162,7 +169,7 @@ export function muscleBalance(args: {
       regions[id] = { region: id, tone: 'none', weeklySets: null, range, reasons: ['Log two or more weeks of training to see balance.'], weakSpot: false }
       continue
     }
-    const v = regionSets(id)
+    const v = weekly(id)
     let tone: BalanceTone
     const reasons: string[] = []
     const val = `${r1(v)} sets/week`
@@ -191,13 +198,13 @@ export function muscleBalance(args: {
         regions[id].reasons.push(text)
       }
     }
-    const push = Math.max(regionSets('chest'), regionSets('front-delts'))
-    const pull = Math.max(regionSets('lats'), regionSets('upper-back'))
-    if (push >= 4) flag(['lats', 'upper-back'], pull / push, 0.6, 0.35, `Pulling is ${Math.round((pull / push) * 100)}% of pressing volume.`)
-    const front = regionSets('front-delts')
-    if (front >= 4) flag(['rear-delts'], regionSets('rear-delts') / front, 0.35, 0.15, `Rear delts get ${Math.round((regionSets('rear-delts') / front) * 100)}% of front-delt volume.`)
-    const quads = regionSets('quads')
-    if (quads >= 4) flag(['hamstrings'], regionSets('hamstrings') / quads, 0.5, 0.3, `Hamstrings get ${Math.round((regionSets('hamstrings') / quads) * 100)}% of quad volume.`)
+    const push = Math.max(weekly('chest'), weekly('front-delts'))
+    const pull = Math.max(weekly('lats'), weekly('upper-back'))
+    if (push >= 4) flag(['lats', 'upper-back'], pull / push, MIN_RATIO.pullToPush, 0.35, `Pulling is ${Math.round((pull / push) * 100)}% of pressing volume.`)
+    const front = weekly('front-delts')
+    if (front >= 4) flag(['rear-delts'], weekly('rear-delts') / front, MIN_RATIO.rearToFrontDelts, 0.15, `Rear delts get ${Math.round((weekly('rear-delts') / front) * 100)}% of front-delt volume.`)
+    const quads = weekly('quads')
+    if (quads >= 4) flag(['hamstrings'], weekly('hamstrings') / quads, MIN_RATIO.hamstringsToQuads, 0.3, `Hamstrings get ${Math.round((weekly('hamstrings') / quads) * 100)}% of quad volume.`)
   }
 
   for (const lift of ['bench', 'squat', 'deadlift'] as const) {

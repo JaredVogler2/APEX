@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test'
+import AxeBuilder from '@axe-core/playwright'
 
 /** Completes onboarding with every optional step skipped. */
 export async function onboardSkipping(page: Page): Promise<void> {
@@ -59,4 +60,129 @@ export async function expectNoHorizontalOverflow(page: Page, where = page.url())
     report.overflow,
     `horizontal overflow at ${where}: ${report.offenders.join(' | ')}`,
   ).toBeLessThanOrEqual(0)
+}
+
+const DAY = 86_400_000
+
+export interface SeedSet {
+  exerciseId: string
+  loadKg?: number
+  reps?: number
+  holdSec?: number
+  side?: 'both' | 'left' | 'right'
+  rir?: number
+  setType?: string
+  loadConvention?: string
+  standard?: Record<string, unknown>
+  painScore?: number
+}
+export interface SeedWorkout {
+  daysAgo: number
+  sets: SeedSet[]
+  title?: string
+  dayKey?: string
+  /** Minutes from start to finish. */
+  minutes?: number
+}
+
+/** Finished workouts in the athlete's own database, as if they had been logged on those days (UTC). */
+export async function seedWorkouts(page: Page, workouts: SeedWorkout[]): Promise<void> {
+  const meta = (id: string, at: number) => ({ id, createdAt: at, updatedAt: at, source: 'user', rev: 1, deletedAt: null, tz: 'UTC' })
+  const dateOf = (at: number) => new Date(at).toISOString().slice(0, 10)
+  const sessions = workouts.map((w, i) => {
+    // Always finished by now, and never past midnight.
+    const startedAt = Math.floor((Date.now() - w.daysAgo * DAY) / DAY) * DAY + 60_000
+    return {
+      ...meta(`seed-session-${i}`, startedAt),
+      localDate: dateOf(startedAt),
+      status: 'completed',
+      kind: 'freeform',
+      title: w.title ?? 'Workout',
+      programId: null,
+      ...(w.dayKey ? { dayKey: w.dayKey } : {}),
+      planEstimateSec: null,
+      startedAt,
+      endedAt: startedAt + (w.minutes ?? 45) * 60_000,
+      timeBudgetMin: 50,
+      pauses: [],
+      restTimer: null,
+      activeSlotId: null,
+      endReason: 'completed',
+      readinessId: null,
+    }
+  })
+  const sets = workouts.flatMap((w, i) =>
+    w.sets.map((s, n) => {
+      const session = sessions[i]!
+      const at = session.startedAt + (n + 1) * 60_000
+      const id = `${session.id}-${n}`
+      const timed = s.holdSec !== undefined
+      return {
+        ...meta(id, at),
+        opId: `op-${id}`,
+        localDate: session.localDate,
+        sessionId: session.id,
+        slotId: `slot-${session.id}-${s.exerciseId}`,
+        exerciseId: s.exerciseId,
+        equipmentId: null,
+        order: n,
+        setType: s.setType ?? (timed ? 'timed' : 'working'),
+        side: s.side ?? 'both',
+        loadConvention: s.loadConvention ?? (s.loadKg === undefined ? 'none' : 'total'),
+        loadKg: s.loadKg ?? null,
+        entered: s.loadKg === undefined ? null : { value: s.loadKg, unit: 'kg' },
+        assistanceKg: null,
+        bodyMassKg: null,
+        bandLabel: null,
+        reps: timed ? null : (s.reps ?? 8),
+        failedReps: 0,
+        completed: true,
+        durationSec: s.holdSec ?? null,
+        durationMeasured: timed,
+        rir: timed ? null : (s.rir ?? 2),
+        rpe: null,
+        tempo: null,
+        isometricAngle: null,
+        romNote: null,
+        standard: s.standard ?? null,
+        verification: 'none',
+        stickingPoint: null,
+        techniqueNote: null,
+        painScore: s.painScore ?? null,
+        painRegion: null,
+        note: null,
+        planned: null,
+        startedAt: null,
+        completedAt: at,
+        restBeforeSec: null,
+      }
+    }),
+  )
+  await page.evaluate(
+    async (rows) => {
+      const request = indexedDB.open('apex')
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        request.onsuccess = () => resolve(request.result)
+        request.onerror = () => reject(request.error)
+      })
+      try {
+        await new Promise<void>((resolve, reject) => {
+          const tx = db.transaction(['sessions', 'sets'], 'readwrite')
+          tx.oncomplete = () => resolve()
+          tx.onabort = () => reject(tx.error)
+          for (const s of rows.sessions) tx.objectStore('sessions').put(s)
+          for (const s of rows.sets) tx.objectStore('sets').put(s)
+        })
+      } finally {
+        db.close()
+      }
+    },
+    { sessions, sets },
+  )
+}
+
+/** No accessibility rule broken on the page as it is now. */
+export async function expectAccessible(page: Page): Promise<void> {
+  const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()
+  expect(results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([])
 }

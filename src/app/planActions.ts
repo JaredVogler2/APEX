@@ -4,12 +4,14 @@
  */
 import type { PlanEditRecord } from '../data/records'
 import type { RepoCtx } from '../data/repo'
-import { acceptPlanEdit, stopPlanEdit, undoPlanEdit, type PlanEditDraft } from '../data/repositories/planEdits'
+import { acceptPlanEdit, declinePlanEdit, stopPlanEdit, undoPlanEdit, type PlanEditDraft } from '../data/repositories/planEdits'
 import { changeToday } from '../data/repositories/settings'
 import type { TodayChoice } from '../data/settings'
+import { REGION_INFO } from '../domain/body/muscleBalance'
 import { exerciseName } from '../domain/catalog/catalog'
 import { describeEdit, mergeEdit, type PlanEdit } from '../domain/planner/edits'
 import type { PlannedSlot } from '../domain/planner/generate'
+import { regionKey } from '../domain/planner/suggest'
 import type { ProgramTemplate } from '../domain/planner/templates'
 
 export type Undo = () => Promise<void>
@@ -57,6 +59,22 @@ export async function acceptChange(ctx: RepoCtx, view: Pick<PlanView, 'baseTempl
 export function changeEveryWeek(ctx: RepoCtx, view: PlanView, edit: PlanEdit): Promise<Undo> {
   const day = edit.dayKey ? view.baseTemplate.days.find((d) => d.key === edit.dayKey)?.label : null
   return acceptChange(ctx, view, { ...edit, purpose: 'preference', origin: 'athlete', title: describeEdit(edit, exerciseName, day), reason: '' })
+}
+
+/**
+ * Every week, for an exercise the plan added to even out the week. Choosing it, or another one for
+ * the same muscle, makes it a fixed part of the plan. Leaving it out keeps that muscle as it is.
+ */
+export async function settleBalance(ctx: RepoCtx, view: Pick<PlanView, 'baseTemplate' | 'plan'>, slot: PlannedSlot, choice: { exerciseId: string; sets: number } | 'leave-out'): Promise<Undo> {
+  const region = slot.region ? REGION_INFO[slot.region].label : exerciseName(slot.exerciseId)
+  const suggestionKey = slot.region ? regionKey(slot.region) : null
+  if (choice === 'leave-out') {
+    const said = await declinePlanEdit(ctx, { kind: 'add', exerciseId: slot.exerciseId, purpose: 'muscle', origin: 'balance', title: `No extra work for ${region.toLowerCase()}`, reason: '', suggestionKey })
+    return () => undoPlanEdit(ctx, { createdId: said.id, endedIds: [] })
+  }
+  const edit: PlanEdit = { kind: 'add', ...choice, dayKey: view.plan.dayKey }
+  const day = view.baseTemplate.days.find((d) => d.key === view.plan.dayKey)?.label
+  return acceptChange(ctx, view, { ...edit, purpose: 'muscle', origin: 'athlete', title: describeEdit(edit, exerciseName, day), reason: `For ${region.toLowerCase()}.`, suggestionKey })
 }
 
 const todayEditOf = (slot: Pick<PlannedSlot, 'exerciseId'>) => (e: PlanEdit) => (e.withExerciseId ?? e.exerciseId) === slot.exerciseId

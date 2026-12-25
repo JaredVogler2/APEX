@@ -184,7 +184,8 @@ body-figure choice, storage nudges,
 `coach.suggestionsHidden` (suggestion ID → hidden-until epoch ms, written by "Not now" / dismiss on
 Home's For you; pruned of expired entries on write; safety notices ignore it), `training.today`
 (choices for today's workout only: day, minutes, readiness and one-off exercise changes; ignored
-once the date has passed, cleared when a workout starts). (AI configuration
+once the date has passed, cleared when a workout starts), `training.autoBalance` (spare minutes go to
+muscles the week leaves short; default on). (AI configuration
 lives in the separate device-level `apex-ai` database below.)
 
 ### `coachThreads`, `coachMessages`, `coachMemories` (v6)

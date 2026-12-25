@@ -12,6 +12,16 @@ export interface MuscleInfo {
   secondary: readonly MuscleId[]
 }
 
+/** Work sets per muscle. */
+export type MuscleSets = Partial<Record<MuscleId, number>>
+
+/** Credits one set: whole to primary muscles, half to secondary ones; one side alone is half a set. */
+export function countMuscleSet(into: MuscleSets, m: MuscleInfo, side: 'both' | 'left' | 'right'): void {
+  const share = side === 'both' ? 1 : 0.5
+  for (const p of m.primary) into[p] = (into[p] ?? 0) + share
+  for (const p of m.secondary) into[p] = (into[p] ?? 0) + 0.5 * share
+}
+
 export interface WeekMetrics {
   week: string
   start: LocalDate
@@ -20,7 +30,7 @@ export interface WeekMetrics {
   hardSets: number
   effortUnknown: number
   hardSetsByLift: Record<'squat' | 'bench' | 'deadlift' | 'other', number>
-  muscleSets: Partial<Record<MuscleId, number>>
+  muscleSets: MuscleSets
   volumeByKey: Record<string, number>
   intensity: {
     lt70: number
@@ -84,10 +94,7 @@ export function weeklyMetrics(
     const rir = s.rir ?? (s.rpe !== null ? 10 - s.rpe : null)
     if (rir !== null) w._rir.push(rir)
     const m = muscles(s.exerciseId)
-    if (m) {
-      for (const p of m.primary) w.muscleSets[p] = (w.muscleSets[p] ?? 0) + share
-      for (const p of m.secondary) w.muscleSets[p] = (w.muscleSets[p] ?? 0) + 0.5 * share
-    }
+    if (m) countMuscleSet(w.muscleSets, m, s.side)
     if (s.loadMeaningful && s.loadKg !== null && s.reps !== null) {
       w.volumeByKey[s.key] = (w.volumeByKey[s.key] ?? 0) + s.loadKg * s.reps
       const ref = refMax(s.key, s.localDate)

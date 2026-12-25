@@ -125,9 +125,10 @@ export function applyEdits(
         if (existing) {
           existing.priority = Math.min(existing.priority, 2) as SlotSpec['priority']
           if (edit.sets) existing.sets = Math.max(edit.sets, existing.sets ?? 0)
+          if (edit.side) existing.extraSide = edit.side
           Object.assign(existing, mark)
         } else {
-          const slot: SlotSpec = { exerciseId: ex.id, ...addedSlot(ex), priority: 2, ...(edit.sets ? { sets: edit.sets } : {}), ...mark }
+          const slot: SlotSpec = { exerciseId: ex.id, ...addedSlot(ex), priority: 2, ...(edit.sets ? { sets: edit.sets } : {}), ...(edit.side ? { extraSide: edit.side } : {}), ...mark }
           // Tendon work closes the session; everything else goes before the optional work.
           const at = slot.role === 'resilience' ? d.slots.length : d.slots.findLastIndex((s) => s.priority <= 2 && s.role !== 'resilience') + 1
           d.slots.splice(at, 0, slot)
@@ -237,7 +238,7 @@ export function describeEdit(e: PlanEdit, nameOf: (id: string) => string, dayLab
   const on = dayLabel ? ` on ${dayLabel}` : ''
   switch (e.kind) {
     case 'add':
-      return `${name}${dayLabel ? on : ` ${timesAWeek(e.timesPerWeek ?? 2)}`}${e.sets ? `, ${e.sets} ${e.sets === 1 ? 'set' : 'sets'}` : ''}`
+      return `${name}${dayLabel ? on : ` ${timesAWeek(e.timesPerWeek ?? 2)}`}${e.sets ? `, ${e.sets} ${e.sets === 1 ? 'set' : 'sets'}` : ''}${e.side ? ` and one more on the ${e.side}` : ''}`
     case 'swap':
       return `${nameOf(e.withExerciseId ?? '')} instead of ${name}${on}`
     case 'remove':

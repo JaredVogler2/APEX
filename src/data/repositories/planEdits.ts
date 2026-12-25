@@ -50,6 +50,10 @@ export function suggestionSettled(all: readonly PlanEditRecord[], key: string, a
   )
 }
 
+/** What the athlete recently said no to, by the thing it would have moved. */
+export const declinedKeys = (all: readonly PlanEditRecord[], asOf: LocalDate): ReadonlySet<string> =>
+  new Set(all.flatMap((e) => (e.status === 'rejected' && e.suggestionKey && dayNumber(asOf) - dayNumber(e.endedOn ?? e.startedOn) < DECLINED_DAYS ? [e.suggestionKey] : [])))
+
 function record(ctx: RepoCtx, d: PlanEditDraft, status: 'active' | 'rejected', carry?: PlanEditRecord): PlanEditRecord {
   for (const id of [d.exerciseId, ...(d.withExerciseId ? [d.withExerciseId] : [])])
     if (!getExercise(id)) throw new RepoError('reference', 'That exercise is not in your library.')

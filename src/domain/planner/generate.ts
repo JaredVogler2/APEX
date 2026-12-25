@@ -11,6 +11,7 @@
  *      trim in one fixed order (see fit.ts); rests are never shortened. If even the main lift
  *      doesn't fit, say so and suggest a shorter safe session instead of compressing it.
  *   6. When time allows, exchange one optional accessory for goal work.
+ *   7. Add work for muscles the rest of the week leaves short (see balance.ts).
  * Pure: the same inputs always give the same plan (ties broken by priority, then exercise id).
  */
 import { REGION_INFO, type BodyRegionId } from '../body/muscleBalance'
@@ -19,14 +20,18 @@ import { equipmentAvailable, TYPICAL_GYM, type Inventory } from '../catalog/grap
 import type { CatalogExercise } from '../catalog/types'
 import { suggestConditioning } from '../resilience/conditioning'
 import type { TissueExposure } from '../resilience/exposure'
+import type { MuscleSets } from '../load/metrics'
 import { checkExercise, type SafetyConstraints } from '../resilience/safety'
 import type { PlannedSetLike } from '../session/state'
 import { estimateSession, type TimeBreakdown, type TimedItem, type TimeModelOptions } from '../timing/timeModel'
+import { addBalanceWork, chooseExtraWork } from './balance'
+import { coverScore, weekTargets, withPlanned, type RegionTargets } from './coverage'
 import { fitToTime, type Trim } from './fit'
 import type { LastSetQuery } from './history'
 import { buildSlot, supportWork, type Work } from './prescribe'
 import type { LastHold, LastSet, LoadChange } from './progression'
 import { swapOptions } from './swapOptions'
+import { restOfWeek, type WeekContext } from './week'
 import { blockPhase, SCHEMES, type LiftKey, type Phase, type ProgramTemplate, type Role, type SchemeKey, type SlotSpec } from './templates'
 
 export interface PlannerInput {
@@ -74,6 +79,15 @@ export interface PlannerInput {
   prefer?: ReadonlySet<string>
   /** Left out of today's workout: not planned, replaced or suggested. */
   skip?: ReadonlySet<string>
+  /**
+   * A normal week of this plan and what was done lately (see week.ts). With it, optional work goes to
+   * the muscles that need it; without it, the plan is used as written.
+   */
+  week?: WeekContext
+  /** Weekly sets for muscles the athlete has a goal for. */
+  moreFor?: Partial<RegionTargets>
+  /** Muscles the athlete doesn't want extra work for. */
+  leaveAsIs?: ReadonlySet<BodyRegionId>
   /** Competition lifts trained hard in the last 48 hours (fatigue across days). */
   recentHeavyLifts?: readonly LiftKey[]
   timeModel?: Partial<TimeModelOptions>
@@ -100,8 +114,10 @@ export interface PlannedSlot {
   today?: boolean
   /** Tendon work this week still needs. */
   due?: boolean
-  /** Not part of the weekly plan: added by an accepted plateau change, or suggested for today. */
-  from?: 'plateau' | 'suggested'
+  /** Not part of the weekly plan: added by an accepted plateau change, suggested for today, or to even out the week. */
+  from?: 'plateau' | 'suggested' | 'balance'
+  /** The muscle group it was added for. */
+  region?: BodyRegionId
 }
 
 type GoalWorkState =
@@ -134,7 +150,11 @@ function itemOf(ex: CatalogExercise, sets: readonly PlannedSetLike[]): TimedItem
   }
 }
 
-export function planSession(input: PlannerInput): SessionPlan {
+/**
+ * Plans one session. `others` is only for working out a normal week: with what the other days hold,
+ * the day chooses the extra work it should always have.
+ */
+export function planSession(input: PlannerInput, others?: MuscleSets): SessionPlan {
   const { template, pool, constraints } = input
   const day = template.days.find((d) => d.key === input.dayKey) ?? template.days[0]!
   const { phase, blockWeek } = blockPhase(input.weekIndex)
@@ -246,17 +266,29 @@ export function planSession(input: PlannerInput): SessionPlan {
     slots.push({ exerciseId: s.exercise.id, role: 'resilience', priority: 4, optional: true, from: 'suggested', ...work, rationale: `${s.reason}. ${work.rationale}`.trim() })
   }
 
+  const estimate = (xs: readonly PlannedSlot[]) => estimateSession(xs.map((s) => itemOf(byId(s.exerciseId)!, s.prescription)), input.timeModel)
+  const around = input.week && restOfWeek(input.week, day.key)
+  const rest = others ?? around?.muscles
+  const rules = rest && { targets: weekTargets(withPlanned(rest, slots, byId), { raise: input.moreFor }), raise: input.moreFor }
   const fit = fitToTime({
     slots,
     budgetSec,
-    estimate: (xs) => estimateSession(xs.map((s) => itemOf(byId(s.exerciseId)!, s.prescription)), input.timeModel),
+    estimate,
     nameOf: (id) => exName(pool, id),
+    ...(rest && rules
+      ? { need: (s, all) => Math.round(100 * (coverScore(withPlanned(rest, all, byId), rules) - coverScore(withPlanned(rest, all.filter((x) => x !== s), byId), rules))) }
+      : {}),
   })
   trimmed.push(...fit.trimmed)
   if (!fit.fits)
     warnings.push(`Even the main lift needs about ${Math.ceil(fit.estimate.total / 60)} minutes with safe warm-ups and rests. Do a shorter main-lift-only session, or plan this day when you have more time — rests are never cut to fit.`)
 
-  const plan = applyGoalFocus(input, { dayKey: day.key, title: day.label, phase, blockWeek, budgetSec, estimate: fit.estimate, slots: fit.slots, trimmed, warnings, notes, feasible: fit.fits, blocked: false }, originalAccessory)
+  const goals = applyGoalFocus(input, { dayKey: day.key, title: day.label, phase, blockWeek, budgetSec, estimate: fit.estimate, slots: fit.slots, trimmed, warnings, notes, feasible: fit.fits, blocked: false }, originalAccessory)
+  const plan = others
+    ? chooseExtraWork(input, goals, estimate, others)
+    : around
+      ? addBalanceWork(input, goals, estimate, input.week!.days.get(day.key)?.extra ?? [], around)
+      : goals
   if (plan.feasible && budgetSec - plan.estimate.total > 12 * 60) plan.notes.push('Finishes early — that’s fine; extra filler isn’t added.')
   return plan
 }

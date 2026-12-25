@@ -2,6 +2,7 @@ import { Link } from '../../app/router'
 import { Icon } from '../../ui/Icon'
 import { PageHeader } from '../../ui/primitives'
 import { BodyMapPanel } from '../body/BodyMapPanel'
+import { SidesCard } from './SidesCard'
 
 export function MuscleMapScreen() {
   return (
@@ -19,6 +20,7 @@ export function MuscleMapScreen() {
         }
       />
       <BodyMapPanel defaultMode="balance" modes={['heat', 'balance']} />
+      <SidesCard />
     </div>
   )
 }

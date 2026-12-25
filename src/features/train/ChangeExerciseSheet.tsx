@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react'
 import { useDb } from '../../app/db-context'
-import { changeEveryWeek, changeForToday, keepEveryWeek, putBack, type Undo } from '../../app/planActions'
+import { changeEveryWeek, changeForToday, keepEveryWeek, putBack, settleBalance, type Undo } from '../../app/planActions'
 import { navigate } from '../../app/router'
 import { useCatalog, useEquipment } from '../../app/useCatalog'
 import type { PlannerState } from '../../app/usePlanner'
 import { RepoError } from '../../data/errors'
 import { setHidden } from '../../data/repositories/exercises'
 import type { TodayChoice } from '../../data/settings'
+import { REGION_INFO } from '../../domain/body/muscleBalance'
 import { exerciseName, getExercise } from '../../domain/catalog/catalog'
 import { TYPICAL_GYM } from '../../domain/catalog/graph'
 import { SOURCE_LABEL } from '../../domain/planner/changes'
@@ -47,7 +48,9 @@ export function ChangeExerciseSheet({ slot, state, today, onClose }: {
   const plannedId = slot.substitutedFor ?? slot.exerciseId
   const daysWith = state.template.days.filter((d) => d.slots.some((s) => s.exerciseId === plannedId))
   const inPlan = !slot.from && daysWith.some((d) => d.key === state.plan.dayKey)
-  const week = scope === 'week' && inPlan && !slot.today
+  // The plan's own extra work can be fixed in place, changed for good or turned down for good.
+  const extra = slot.from === 'balance' && !slot.today
+  const week = scope === 'week' && (inPlan || extra) && !slot.today
   const [everyDay, setEveryDay] = useState(slot.role === 'accessory' || slot.role === 'resilience')
   const current = workSets(slot.prescription)
   const [sets, setSets] = useState(current)
@@ -82,13 +85,26 @@ export function ChangeExerciseSheet({ slot, state, today, onClose }: {
       () => (week ? changeEveryWeek(ctx(), state, { ...edits[0]!, dayKey: everyDay ? null : state.plan.dayKey }) : changeForToday(ctx(), state, edits)),
       `${message} ${week ? (everyDay || daysWith.length < 2 ? 'every week' : `every ${day} day`) : 'today'}.`,
     )
+  const settle = (choice: Parameters<typeof settleBalance>[3], message: string) => run(() => settleBalance(ctx(), state, slot, choice), message)
   const swap = (id: string) =>
+    extra && week ? settle({ exerciseId: id, sets: Math.max(1, current) }, `${exerciseName(id)} every ${day} day.`) :
     apply(
       inPlan
         ? [{ kind: 'swap', exerciseId: plannedId, withExerciseId: id }]
         : [{ kind: 'remove', exerciseId: slot.exerciseId }, { kind: 'add', exerciseId: id, sets: Math.max(1, current) }],
       `${exerciseName(id)} instead of ${ex.name}`,
     )
+  const count = `${ex.name}: ${sets} ${sets === 1 ? 'set' : 'sets'}`
+  const saveSets = () =>
+    extra
+      ? week
+        ? settle({ exerciseId: ex.id, sets }, `${count} every ${day} day.`)
+        : apply([{ kind: 'add', exerciseId: ex.id, sets }], count)
+      : apply([{ kind: 'sets', exerciseId: plannedId, sets }], count)
+  const leaveOut = () =>
+    extra && week
+      ? settle('leave-out', `${slot.region ? REGION_INFO[slot.region].label : ex.name} stays as it is in your plan.`)
+      : apply([{ kind: 'remove', exerciseId: inPlan ? plannedId : slot.exerciseId }], `${ex.name} left out`)
   const hide = () =>
     run(async () => {
       await setHidden(ctx(), ex.id, true)
@@ -124,16 +140,20 @@ export function ChangeExerciseSheet({ slot, state, today, onClose }: {
               {slot.today ? 'Next week goes back to your plan.' : `${saved!.reason ? `${saved!.reason} ` : ''}${SOURCE_LABEL[saved!.origin]} · since ${formatLocalDate(saved!.startedOn)}`}
             </Banner>
           ) : null}
-          {slot.from ? (
+          {extra ? (
+            <Banner tone="info" title="Added to even out your week">
+              {slot.region ? `${REGION_INFO[slot.region].label} would get too little without it. ` : ''}It makes way first when time is short.
+            </Banner>
+          ) : slot.from ? (
             <Banner tone="info" title={slot.from === 'plateau' ? 'From a plateau change you accepted' : 'A suggestion, not part of your weekly plan'} action={slot.from === 'plateau' ? <Button size="sm" className="min-h-11" onClick={() => navigate({ name: 'plan-changes' })}>See the change</Button> : undefined}>
               {slot.from === 'plateau' ? 'Changing it here affects today only.' : 'Changes here affect today only.'}
             </Banner>
           ) : null}
 
-          {inPlan && !slot.today ? (
+          {(inPlan || extra) && !slot.today ? (
             <div className="space-y-1">
               <Segmented<Scope> label="How long" value={scope} onChange={setScope} options={[{ value: 'today', label: 'Just today' }, { value: 'week', label: 'Every week' }]} />
-              {week && daysWith.length > 1 ? (
+              {week && !extra && daysWith.length > 1 ? (
                 <label className="flex min-h-11 items-center gap-3 px-1 text-[14px]">
                   <input type="checkbox" className="size-5" checked={everyDay} onChange={(e) => setEveryDay(e.target.checked)} />
                   On all {daysWith.length} days that have it, not only {day}
@@ -166,21 +186,21 @@ export function ChangeExerciseSheet({ slot, state, today, onClose }: {
             </ul>
           </section>
 
-          {inPlan ? (
+          {inPlan || extra ? (
             <section aria-labelledby="sets-h">
               <h3 id="sets-h" className="mb-2 text-[15px] font-semibold">Work sets{slot.prescription.some((s) => s.side !== 'both') ? ' per side' : ''}</h3>
               <div className="flex items-center gap-3">
                 <div className="min-w-0 flex-1">
                   <Stepper value={sets} onChange={(v) => setSets(v ?? 1)} step={1} min={1} max={8} decimals={0} label="Work sets" size="md" testId="sets-stepper" />
                 </div>
-                <Button variant="primary" disabled={sets === current} onClick={() => void apply([{ kind: 'sets', exerciseId: plannedId, sets }], `${ex.name}: ${sets} ${sets === 1 ? 'set' : 'sets'}`)}>Save</Button>
+                <Button variant="primary" disabled={sets === current} onClick={() => void saveSets()}>Save</Button>
               </div>
               {week ? <p className="mt-1 text-[13px] text-text-2">Lighter weeks still use fewer sets.</p> : null}
             </section>
           ) : null}
 
           <div className="flex flex-col gap-1 border-t border-line pt-3">
-            <Button variant="ghost" icon="x" className="justify-start" onClick={() => void apply([{ kind: 'remove', exerciseId: inPlan ? plannedId : slot.exerciseId }], `${ex.name} left out`)}>
+            <Button variant="ghost" icon="x" className="justify-start" onClick={() => void leaveOut()}>
               {week ? 'Take it out of the plan' : 'Leave it out today'}
             </Button>
             {ex.category !== 'competition' ? (

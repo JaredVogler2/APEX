@@ -90,6 +90,8 @@ export const SETTINGS = {
   bodyFigure: def('ui.bodyFigure', z.enum(['auto', 'male', 'female']), 'auto'),
   goalFocus: def('training.goalFocus', goalFocusSchema.nullable(), null),
   autoGoalWork: def('training.autoGoalWork', z.boolean(), true),
+  /** Spend spare and optional minutes on the muscles the week leaves short. */
+  autoBalance: def('training.autoBalance', z.boolean(), true),
   /** Choices for today's workout only: day, minutes, readiness and one-off changes. */
   today: def('training.today', todaySchema.nullable(), null),
   fuelingGoal: def('fueling.goal', FuelingGoalSchema.nullable(), null),
