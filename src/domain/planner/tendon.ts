@@ -22,7 +22,7 @@ export const TENDON_LIFTS: readonly LiftKey[] = ['bench', 'squat', 'deadlift']
 /** Without targeted work for this long, any workout will do. */
 const LONG_DAYS = 10
 /** More than this in one workout takes the time of the lifts themselves. */
-const MOST_A_DAY = 2
+export const MOST_A_DAY = 2
 /** Tendons get this many days between two targeted workouts. */
 const REST_DAYS = 2
 

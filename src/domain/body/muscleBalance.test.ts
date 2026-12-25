@@ -74,9 +74,9 @@ describe('muscle balance', () => {
       weeks: [],
       asOf: AS_OF,
       lifts: [
-        { lift: 'bench', latestE1rm: 110, bestE1rm84d: 116, targetKg: 142.9, targetBasis: 'goal' },
-        { lift: 'squat', latestE1rm: 150, bestE1rm84d: null, targetKg: 145, targetBasis: 'supporting' },
-        { lift: 'deadlift', latestE1rm: 170, bestE1rm84d: 172, targetKg: 185, targetBasis: 'supporting' },
+        { lift: 'bench', currentKg: 116, targetKg: 142.9, targetBasis: 'goal' },
+        { lift: 'squat', currentKg: 150, targetKg: 145, targetBasis: 'supporting' },
+        { lift: 'deadlift', currentKg: 172, targetKg: 185, targetBasis: 'supporting' },
       ],
     })
     expect(b.lifts.map((l) => [l.lift, l.tone])).toEqual([

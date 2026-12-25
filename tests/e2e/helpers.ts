@@ -76,6 +76,9 @@ export async function expectNoHorizontalOverflow(page: Page, where = page.url())
   ).toBeLessThanOrEqual(0)
 }
 
+/** One goal in a list, by its name. */
+export const goalRow = (page: Page, title: string | RegExp) => page.getByTestId('goal-row').filter({ hasText: title })
+
 /** The sets already logged for the exercise on screen, in the order they were done. */
 export const loggedSets = (page: Page) => page.getByRole('list', { name: /^Sets of / }).getByRole('button', { name: /logged\. Edit$/ })
 
@@ -200,8 +203,16 @@ export async function seedWorkouts(page: Page, workouts: SeedWorkout[]): Promise
   )
 }
 
-/** No accessibility rule broken on the page as it is now. */
+/**
+ * No accessibility rule broken on the page as it is now. Buttons fade between two colours for a
+ * moment after a tap, and halfway text and background are nearly the same, so the check waits until
+ * every fade has ended (loading animations never end and don't count).
+ */
 export async function expectAccessible(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const fades = document.getAnimations().filter((a) => a.effect?.getComputedTiming().endTime !== Infinity)
+    await Promise.all(fades.map((a) => a.finished.catch(() => null)))
+  })
   const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()
   expect(results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)).toEqual([])
 }

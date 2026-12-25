@@ -826,7 +826,7 @@ function directCandidate(priority: GoalPriority): WeaknessInvestigationCandidate
 }
 
 const hasEstimate = (dash: Dashboard, lift: LiftGroup) =>
-  dash.lifts.find((entry) => entry.lift === lift)?.latestE1rm != null
+  dash.lifts.find((entry) => entry.lift === lift)?.now?.from === 'log'
 
 function baselineCheck(
   dash: Dashboard,

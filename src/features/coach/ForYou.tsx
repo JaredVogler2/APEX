@@ -43,6 +43,7 @@ const ROUTE_LABEL = {
   resilience: 'Open Resilience',
   plan: 'Open plan',
   progress: 'Open Progress',
+  goals: 'Open goals',
   lab: 'Open Strength lab',
 } as const
 
@@ -198,7 +199,7 @@ export function ForYou({ planner, minutes }: { planner: PlannerState | null; min
                     iconRight="chevronRight"
                     onClick={() => navigate({ name: s.route! })}
                   >
-                    {s.route === 'progress' && s.kind !== 'goal' ? 'See what to do' : ROUTE_LABEL[s.route]}
+                    {s.route === 'progress' ? 'See what to do' : ROUTE_LABEL[s.route]}
                   </Button>
                 ) : null}
                 {s.kind !== 'safety' ? (

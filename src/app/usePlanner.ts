@@ -7,7 +7,7 @@ import { useResilience } from './useResilience'
 import { listPrefs } from '../data/repositories/exercises'
 import { listInterventions } from '../data/repositories/interventions'
 import { activeEdits, declinedKeys, listPlanEdits } from '../data/repositories/planEdits'
-import { listBaselines, standardFor } from '../data/repositories/profile'
+import { listBaselines, listGoals, standardFor } from '../data/repositories/profile'
 import { getActiveProgram, listPrograms } from '../data/repositories/programs'
 import { getSetting } from '../data/repositories/settings'
 import { listTrainingFocuses } from '../data/repositories/trainingFocus'
@@ -17,6 +17,7 @@ import type {
   Baseline,
   Equipment,
   ExercisePref,
+  Goal,
   Intervention,
   PlanEditRecord,
   Profile,
@@ -26,17 +27,17 @@ import type {
   TrainingFocus,
 } from '../data/records'
 import type { Dashboard } from '../domain/analytics/dashboard'
-import { BODY_REGIONS } from '../domain/body/muscleBalance'
 import type { CatalogExercise } from '../domain/catalog/types'
 import type { Inventory } from '../domain/catalog/graph'
 import type { ResilienceState } from './useResilience'
 import { getExercise } from '../domain/catalog/catalog'
+import { hasMuscleGoal, leftAsIs, planWishes } from '../domain/goals/plan'
 import { comparableKey } from '../domain/lifts/comparable'
 import { dueReviews, inEffect, type ChangeReview, type MeasureSources } from '../domain/planner/changes'
 import { applyEdits, type EditEffect, type PlanEdit } from '../domain/planner/edits'
 import { canTrain, checkOffer, type CheckOffer, type PlanContext } from '../domain/planner/fixes'
-import { epley } from '../domain/strength/e1rm'
-import { compareLifts, COMPETITION_LIFT, nextCheck, type CompareInput, type LiftCheck, type LiftComparison, type LiftEvidence } from '../domain/strength/ratios'
+import { estimateWorkouts } from '../domain/strength/estimate'
+import { compareLifts, nextCheck, type CompareInput, type LiftCheck, type LiftComparison, type LiftEvidence } from '../domain/strength/ratios'
 import { currentGap, sideGaps, type SideGap } from '../domain/strength/sideBalance'
 import { planSession, type PlannerInput, type SessionPlan } from '../domain/planner/generate'
 import { trainingHistory } from '../domain/planner/history'
@@ -57,7 +58,7 @@ import { targetedDaysPerWeek } from '../domain/resilience/targets'
 import { trainingFocusDose } from '../domain/strength/focusReview'
 import { goalPriorities, weaknessEvidenceIsFresh, type GoalPriority } from '../domain/strength/goalPriorities'
 import { investigateWeaknesses, type WeaknessInvestigation } from '../domain/strength/weaknessInvestigation'
-import { addDays, dayNumber, isoWeekKey, localDateOf, type LocalDate } from '../domain/time/time'
+import { addDays, dayNumber, isoWeekKey, type LocalDate } from '../domain/time/time'
 import { pacedWorkouts, realPace, type Pace } from '../domain/timing/pace'
 import type { TissueId } from '../domain/body/regions'
 import { formatEstimate, formatMass } from '../domain/units/mass'
@@ -67,6 +68,8 @@ const LB = 0.45359237
 export interface PlannerState {
   program: Program | null
   programs: Program[]
+  /** The athlete's active goals, in their order. */
+  goals: Goal[]
   /** The plan as published, and the athlete's own version of it with their changes applied. */
   baseTemplate: ProgramTemplate
   template: ProgramTemplate
@@ -123,8 +126,9 @@ export function usePlanner(opts: {
   const { exercises } = useCatalog()
   const { equipment, inventory } = useEquipment()
   const goalSettings = useLiveQuery(async () => {
-    const [focuses, strengthBenchmarks, autoGoalWork, autoBalance, usePace] = await Promise.all([
+    const [focuses, goals, strengthBenchmarks, autoGoalWork, autoBalance, usePace] = await Promise.all([
       listTrainingFocuses(db),
+      listGoals(db),
       getSetting(db, SETTINGS.strengthBenchmarks),
       getSetting(db, SETTINGS.autoGoalWork),
       getSetting(db, SETTINGS.autoBalance),
@@ -133,6 +137,7 @@ export function usePlanner(opts: {
     return {
       goalFocus: focuses.find((focus) => focus.status !== 'closed'),
       closedGoalFocuses: focuses.filter((focus) => focus.status === 'closed'),
+      goals,
       strengthBenchmarks,
       autoGoalWork,
       autoBalance,
@@ -228,6 +233,7 @@ export interface PlannerSources {
   interventions: Intervention[]
   planEdits?: PlanEditRecord[]
   prefs?: ExercisePref[]
+  goals?: Goal[]
   goalFocus?: TrainingFocus | null
   closedGoalFocuses?: TrainingFocus[]
   strengthBenchmarks: Record<string, number>
@@ -267,6 +273,7 @@ export function plannerState(
     interventions,
     planEdits = [],
     prefs = [],
+    goals = [],
     goalFocus,
     closedGoalFocuses,
     strengthBenchmarks,
@@ -305,21 +312,16 @@ export function plannerState(
       return !ex?.liftGroup || comparableKey(ex, s as SetLog) === keyFor(s.exerciseId)
     },
   )
-  const newestBaseline = (lift: LiftKey) =>
-    baselines.filter((x) => x.liftGroup === lift).sort((x, y) => y.createdAt - x.createdAt)[0]
   const latestBaseline = (lift: LiftKey) => {
-    const b = newestBaseline(lift)
+    const b = baselines.filter((x) => x.liftGroup === lift).sort((x, y) => y.createdAt - x.createdAt)[0]
     return b ? { loadKg: b.loadKg, reps: b.reps } : null
   }
   const lifts: PlannerInput['lifts'] = {}
   for (const l of dash.lifts)
     lifts[l.lift] = {
-      // Counts reps in reserve; the estimates shown as records in Progress stay as they are.
-      e1rmKg:
-        history.estimateKg(COMPETITION[l.lift]) ??
-        (l.latestE1rm !== null && l.bestE1rm84d !== null
-          ? Math.min(l.latestE1rm, l.bestE1rm84d)
-          : (l.latestE1rm ?? l.bestE1rm84d)),
+      // The number every screen shows. Only a deadlift trained in both styles can differ, because the
+      // plan needs the max of the style it prescribes. A set typed in at setup stays a baseline.
+      e1rmKg: history.estimateKg(COMPETITION[l.lift]) ?? (l.now?.from === 'log' ? l.now.kg : null),
       baseline: latestBaseline(l.lift),
     }
   const recentHeavyLifts = dash.lifts
@@ -363,6 +365,8 @@ export function plannerState(
   const today = (opts.todayEdits ?? []).filter((e) => !e.dayKey || e.dayKey === dayKey).map((e) => ({ ...e, id: undefined, dayKey, templateId: null }))
   const prefIds = (key: 'hidden' | 'favorite') => prefs.filter((p) => p[key]).map((p) => p.id)
   const declined = declinedKeys(planEdits, dash.asOf)
+  const active = goals.filter((g) => g.status === 'active')
+  const wishes = planWishes(active)
   const usualMin = program?.minutesPerSession ?? profile.sessionMinutes
   const activeCheck = activeGoalFocus?.investigation?.stage === 'check' ? activeGoalFocus.investigation : null
   const pace = realPace(pacedWorkouts(recent.sessions, dash.asOf), recent.sets, recent.slots, exerciseOf)
@@ -422,7 +426,9 @@ export function plannerState(
     skip: new Set(today.flatMap((e) => (e.kind === 'remove' || e.kind === 'swap' ? [e.exerciseId] : []))),
     readiness: opts.readiness,
     recentHeavyLifts,
-    leaveAsIs: new Set(BODY_REGIONS.filter((r) => declined.has(regionKey(r)))),
+    leaveAsIs: leftAsIs((r) => declined.has(regionKey(r)), wishes),
+    ...(hasMuscleGoal(wishes) ? { moreFor: wishes.muscles } : {}),
+    ...(autoBalance ? {} : { goalsOnly: true }),
     ...(usePace && pace && pace.factor !== 1 ? { timeModel: { pace: pace.factor } } : {}),
   }
   // A day counts as done when it was trained under this plan (or, without one, the suggested days).
@@ -432,10 +438,10 @@ export function plannerState(
   const began = done.length ? Math.max(...done.map((s) => dayNumber(dash.asOf) - dayNumber(s.localDate))) : null
   if (began !== null) input.waited = Object.fromEntries((Object.entries(COMPETITION) as [LiftKey, string][]).map(([lift, id]) => [lift, history.daysSinceTrained(id) ?? began]))
   input.tendon = {
-    ...planTendonWork({ ...input, template }, usualMin, { declined: new Set(TENDON_LIFTS.filter((l) => declined.has(tendonKey(l)))) }),
+    ...planTendonWork({ ...input, template }, usualMin, { declined: new Set(TENDON_LIFTS.filter((l) => declined.has(tendonKey(l)) && !wishes.tendons.has(l))), more: wishes.tendons }),
     log: tendonLog(done, { asOf: dash.asOf, trained: lately.days, exerciseOf }),
   }
-  if (autoBalance) input.week = weekContext({ ...input, template }, usualMin, lately)
+  if (autoBalance || hasMuscleGoal(wishes)) input.week = weekContext({ ...input, template }, usualMin, lately)
   const measure: MeasureSources = {
     asOf: dash.asOf,
     weeks: dash.weeks,
@@ -456,21 +462,15 @@ export function plannerState(
     const kg = history.estimateKg(id)
     return kg === null ? null : { kg, sessions: history.estimateSessions(id) }
   }
-  /** The athlete's own max from the log, or the one they entered. */
-  const strongest = (lift: LiftKey, ids: readonly string[]): LiftEvidence | null => {
-    const logged = ids.flatMap((id) => evidence(id) ?? []).sort((a, b) => b.kg - a.kg)[0]
-    const b = newestBaseline(lift)
-    if (logged || !b) return logged ?? null
-    const reps = b.reps + (b.rir ?? 0)
-    return { kg: reps <= 1 ? b.loadKg : epley(b.loadKg, reps), sessions: [], enteredOn: b.performedOn ?? localDateOf(b.createdAt, 'UTC') }
+  /** The number every screen shows. One without a workout in eight weeks counts like one typed in. */
+  const strength = (lift: LiftKey): LiftEvidence | null => {
+    const l = dash.lifts.find((x) => x.lift === lift)
+    if (!l?.now) return null
+    const logged = l.now.from === 'log' && l.now.recent
+    return { kg: l.now.kg, sessions: logged ? estimateWorkouts(l.points, dash.asOf).map((p) => ({ id: p.sessionId, on: p.localDate })) : [], ...(logged ? {} : { enteredOn: l.now.on }) }
   }
-  const { deadliftStyle, benchPause } = profile.liftStandards
-  const main: CompareInput['main'] = {
-    squat: strongest('squat', [COMPETITION_LIFT.squat]),
-    bench: strongest('bench', [COMPETITION_LIFT.bench]),
-    deadlift: strongest('deadlift', deadliftStyle === 'conventional' ? ['deadlift'] : deadliftStyle === 'sumo' ? ['sumo-deadlift'] : ['deadlift', 'sumo-deadlift']),
-  }
-  const comparisons = compareLifts({ asOf: dash.asOf, sex: profile.dotsCategory, benchPaused: benchPause === 'paused', main, support: evidence })
+  const main: CompareInput['main'] = { squat: strength('squat'), bench: strength('bench'), deadlift: strength('deadlift') }
+  const comparisons = compareLifts({ asOf: dash.asOf, sex: profile.dotsCategory, benchPaused: profile.liftStandards.benchPause === 'paused', main, support: evidence })
   // Tests are for later: in the first months every lift improves with practice. They wait for an
   // ordinary day, a "not now" holds for a week, and lifts that are already in the plan need none.
   const planned = new Set([...template.days.flatMap((d) => d.slots), ...plan.slots].map((s) => s.exerciseId))
@@ -488,5 +488,5 @@ export function plannerState(
     const base = { ...input, template, skip: undefined }
     return { input: base, usualMin, week: plannedWeek(base, usualMin), measure, formatKg: (kg) => formatEstimate(kg, unit) }
   })
-  return { program, programs, baseTemplate, template, planEdits, editEffects: own.effects, dueReviews: due, measure, review, goalFocus: goalFocus ?? null, maintenanceFocus, goalCandidates, investigation, suggestedGoalWork, autoGoalWork, autoBalance, pace, usePace, sides: sideGaps(done, getExercise, dash.asOf), comparisons, nextTest, test: nextTest && checkOffer(input, nextTest), plan, input, planContext }
+  return { program, programs, goals: active, baseTemplate, template, planEdits, editEffects: own.effects, dueReviews: due, measure, review, goalFocus: goalFocus ?? null, maintenanceFocus, goalCandidates, investigation, suggestedGoalWork, autoGoalWork, autoBalance, pace, usePace, sides: sideGaps(done, getExercise, dash.asOf), comparisons, nextTest, test: nextTest && checkOffer(input, nextTest), plan, input, planContext }
 }

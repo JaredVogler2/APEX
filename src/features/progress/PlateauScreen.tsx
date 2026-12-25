@@ -154,7 +154,7 @@ function LiftReport({ report: r, active, asOf }: { report: PlateauReport; active
               <div className="mt-1 flex flex-wrap gap-1.5">
                 {a.evidence.points.slice(-8).map((p) => (
                   <button key={p.sessionId} type="button" onClick={() => navigate({ name: 'session-review', id: p.sessionId })} className={cx('num min-h-9 rounded-full border px-3 text-[12px] font-semibold hover:bg-surface', a.outlier?.sessionId === p.sessionId ? 'border-warn text-warn' : 'border-line text-text-2')} aria-label={`Open session from ${formatLocalDate(p.localDate)}`}>
-                    {formatLocalDate(p.localDate)} · {formatKg(p.e1rm)}
+                    {formatLocalDate(p.localDate)} · {formatKg(p.estimate)}
                   </button>
                 ))}
               </div>

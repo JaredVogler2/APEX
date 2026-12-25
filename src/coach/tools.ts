@@ -12,7 +12,9 @@ import { REGION_LABEL, TISSUE_LABEL } from '../domain/body/regions'
 import { analysisFor } from '../app/labAnalysis'
 import { clipReason } from '../app/startPlan'
 import { muscleBalance, REGION_INFO } from '../domain/body/muscleBalance'
+import { exerciseName } from '../domain/catalog/catalog'
 import { supportersOf, TYPICAL_GYM } from '../domain/catalog/graph'
+import { forecastBasis, goalFacts, goalNumbers, goalOutlook, needsWork, stateBadge } from '../domain/goals/words'
 import { energyBodyMassOn, estimatePlanEnergy, formatEnergyRange } from '../domain/energy/workout'
 import { planSession, type SessionPlan } from '../domain/planner/generate'
 import { refitWorkout } from '../domain/session/refit'
@@ -223,7 +225,7 @@ export const TOOLS = {
           {
             id,
             kind: 'estimate',
-            label: `${LIFT_NAME[lift]} est. max ${kg(env, p.e1rm)} · ${day(p.localDate)}`,
+            label: `${LIFT_NAME[lift]} est. max ${kg(env, p.estimate)} · ${day(p.localDate)}`,
             date: p.localDate,
             link: { route: 'lift', id: lift },
           },
@@ -248,7 +250,7 @@ export const TOOLS = {
           session: `session:${p.sessionId}`,
           topSet: p.topSetId ? `set:${p.topSetId}` : null,
           date: p.localDate,
-          estimatedMax: kg(env, p.e1rm),
+          estimatedMax: kg(env, p.estimate),
           bestSingle: kg(env, p.bestSingle),
           topLoad: kg(env, p.topLoad),
           workSets: p.workSets,
@@ -349,7 +351,7 @@ export const TOOLS = {
   get_strength_trends: def({
     name: 'get_strength_trends',
     description:
-      'Trend per competition lift: latest and best estimated max, best actual single, weekly slope with uncertainty, sample count, target and hedged forecast.',
+      'Per competition lift: the one estimated max the app shows and plans with, best actual single, weekly trend with uncertainty, sample count and target. When a goal is likely to be reached is in get_goal_status.',
     category: 'training',
     input: z.object({ lifts: z.array(liftInput).min(1).max(3).optional() }),
     run({ lifts }, env) {
@@ -369,8 +371,8 @@ export const TOOLS = {
           return {
             ref: id,
             lift: l.lift,
-            latestEstimatedMax: kg(env, l.latestE1rm),
-            best12WeeksEstimatedMax: kg(env, l.bestE1rm84d),
+            estimatedMax: kg(env, l.now?.kg ?? null),
+            estimatedMaxFrom: l.now ? { source: l.now.from === 'log' ? 'logged workout' : 'set entered at setup', date: l.now.on, withinEightWeeks: l.now.recent } : null,
             bestActualSingle: kg(env, l.bestSingleAllTime),
             trendPerWeek:
               t.status === 'ok'
@@ -383,14 +385,6 @@ export const TOOLS = {
             comparableSessions: l.points.length,
             target: kg(env, l.targetKg),
             targetBasis: l.targetBasis,
-            forecast: l.forecast
-              ? {
-                  status: l.forecast.status,
-                  weeksLow: l.forecast.weeksLow ?? null,
-                  weeksHigh: l.forecast.weeksHigh ?? null,
-                  note: l.forecast.note,
-                }
-              : null,
             standardChangedRecently: l.keyChange ? l.keyChange.note : null,
           }
         })
@@ -399,7 +393,7 @@ export const TOOLS = {
         data: {
           unit: env.unit,
           lifts: rows,
-          note: 'Slopes are Theil–Sen estimates with intervals; forecasts are scenario ranges, never promises.',
+          note: 'The estimated max is the best of the last three workouts in eight weeks, counting the reps left. Slopes are Theil–Sen estimates with intervals.',
         },
         evidence,
       }
@@ -409,13 +403,15 @@ export const TOOLS = {
   get_goal_status: def({
     name: 'get_goal_status',
     description:
-      'Status of every goal: target, achieved (confirmed singles only), remaining, estimated total from estimates, qualifying evidence.',
+      'Every active goal as the Goals screen shows it: strength goals (a total or one lift) with target, date, estimated max, confirmed singles, odds and likely date; weekly goals (sets for a muscle, days of tendon work, workouts) with their weeks so far and what the plan holds.',
     category: 'training',
     input: z.object({}),
     async run(_input, env) {
+      const { unit, asOf } = env
+      // Work for the tendons is about recovery and shared with it.
+      const goals = env.goals.filter((v) => v.goal.kind !== 'tendon' || env.consent.recovery)
       const evidence: EvidenceRecord[] = []
-      const setIds = env.dashboard.goals.flatMap((g) => g.evidence).slice(0, 30)
-      const sets = await env.data.sets(setIds)
+      const sets = await env.data.sets(goals.flatMap((v) => (v.habit ? [] : v.status.evidence)).slice(0, 30))
       for (const s of sets)
         evidence.push({
           id: `set:${s.id}`,
@@ -424,34 +420,42 @@ export const TOOLS = {
           date: s.localDate,
           link: { route: 'session-review', id: s.sessionId },
         })
-      const rows = env.dashboard.goals.map((g) => {
-        const id = `goal:${g.goalId}`
-        evidence.push({
-          id,
-          kind: 'goal',
-          label: `${g.title}: ${g.achieved ? 'achieved' : g.remainingKg === null ? 'no confirmed result yet' : `${kg(env, g.remainingKg)} to go`}`,
-          link: { route: 'progress' },
-        })
+      const rows = goals.map((v) => {
+        const ref = `goal:${v.goal.id}`
+        evidence.push({ id: ref, kind: 'goal', label: `${v.goal.title}: ${goalNumbers(v, unit)}`, link: { route: 'goal', id: v.goal.id } })
+        const common = {
+          ref,
+          title: v.goal.title,
+          kind: v.goal.kind,
+          standing: stateBadge(v).text,
+          needsWork: needsWork(v),
+          outlook: goalOutlook(v, asOf),
+          inBrief: goalNumbers(v, unit),
+          facts: goalFacts(v, unit, asOf).map((f) => `${f.label}: ${f.value}${f.note ? ` (${f.note})` : ''}`),
+          inPlan: v.inPlan.slice(0, 6).map((w) => `${exerciseName(w.exerciseId)}, ${w.sets} ${w.sets === 1 ? 'set' : 'sets'} on ${w.day}`),
+        }
+        if (v.habit) return { ...common, wantedPerWeek: v.wanted, fullWeeksSinceSet: v.weeks.map((w) => ({ weekOf: w.start, value: w.value, reached: w.hit })) }
+        const { status } = v
         return {
-          ref: id,
-          title: g.title,
-          kind: g.kind,
-          target: kg(env, g.targetKg),
-          achieved: g.achieved,
-          achievedValue: kg(env, g.achievedKg),
-          remaining: kg(env, g.remainingKg),
-          estimatedTotalFromEstimates: kg(env, g.estimatedTotalKg),
-          qualifyingSets: g.evidence
-            .filter((sid) => sets.some((s) => s.id === sid))
-            .map((sid) => `set:${sid}`),
+          ...common,
+          target: kg(env, status.targetKg),
+          targetDate: v.goal.targetDate,
+          estimatedNow: kg(env, v.nowKg),
+          achieved: status.achieved,
+          achievedValue: kg(env, status.achievedKg),
+          remaining: kg(env, status.remainingKg),
+          forecastBasis: forecastBasis(v),
+          stalledLifts: v.stalled,
+          qualifyingSets: status.evidence.filter((id) => sets.some((s) => s.id === id)).map((id) => `set:${id}`),
         }
       })
       return {
         title: 'Goal status',
         data: {
-          unit: env.unit,
+          unit,
           goals: rows,
-          rule: 'Goals count only actual singles meeting the athlete’s lift standards; estimates are shown separately.',
+          rules:
+            'A strength goal is reached only by actual singles that meet the athlete’s lift standards; estimates never count. Odds and dates blend the athlete’s own trend with what lifters at their level usually gain: a forecast, not a promise. Weekly goals are judged on full weeks, Monday to Sunday.',
         },
         evidence,
       }
@@ -517,7 +521,7 @@ export const TOOLS = {
           evidence.push({
             id: `estimate:${r.lift}:${p.sessionId}`,
             kind: 'estimate',
-            label: `${LIFT_NAME[r.lift]} est. max ${kg(env, p.e1rm)} · ${day(p.localDate)}`,
+            label: `${LIFT_NAME[r.lift]} est. max ${kg(env, p.estimate)} · ${day(p.localDate)}`,
             date: p.localDate,
             link: { route: 'lift', id: r.lift },
           })
@@ -582,8 +586,7 @@ export const TOOLS = {
         sticking: d.sticking,
         lifts: d.lifts.map((l) => ({
           lift: l.lift,
-          latestE1rm: l.latestE1rm,
-          bestE1rm84d: l.bestE1rm84d,
+          currentKg: l.now?.kg ?? null,
           targetKg: l.targetKg,
           targetBasis: l.targetBasis,
         })),
@@ -1077,9 +1080,9 @@ export const TOOLS = {
         const ws = env.dashboard.weeks.filter((w) => inRange(w.start, from, to))
         const lifts = Object.fromEntries(
           env.dashboard.lifts.map((l) => {
-            const pts = l.points.filter((p) => inRange(p.localDate, from, to) && p.e1rm !== null)
+            const pts = l.points.filter((p) => inRange(p.localDate, from, to) && p.estimate !== null)
             const best = pts.reduce<number | null>(
-              (m, p) => (m === null || p.e1rm! > m ? p.e1rm : m),
+              (m, p) => (m === null || p.estimate! > m ? p.estimate : m),
               null,
             )
             return [l.lift, { bestEstimatedMax: kg(env, best), sessions: pts.length }]

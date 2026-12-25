@@ -1,9 +1,9 @@
 /**
  * How well a week of training covers the body. Each muscle group has a target: the low end of its
- * typical weekly range, more when it works against a muscle that gets a lot, or when the athlete has
- * a goal for it. The score gives most credit to the first sets a muscle gets and none beyond its
- * target, so optional minutes go where they are missed most. A planning rule over set counts, not a
- * measure of muscle or strength. Pure.
+ * typical weekly range, or more when it works against a muscle that gets a lot. The score gives most
+ * credit to the first sets a muscle gets and none beyond its target, so optional minutes go where they
+ * are missed most. A goal counts on top of that. A planning rule over set counts, not a measure of
+ * muscle or strength. Pure.
  */
 import { BODY_REGIONS, MIN_RATIO, REGION_INFO, regionSets, VOLUME_RANGES, type BodyRegionId } from '../body/muscleBalance'
 import type { CatalogExercise } from '../catalog/types'
@@ -37,17 +37,33 @@ export function targetsFor(sets: (region: BodyRegionId) => number, o: { raise?: 
 /** 0 = untrained, 1 = at its target. The first half of the work earns three quarters of the credit. */
 export const covered = (sets: number, target: number): number => 1 - (1 - Math.min(1, target > 0 ? sets / target : 1)) ** 2
 
-export const regionWeight = (r: BodyRegionId, raise?: Partial<RegionTargets>): number => (raise?.[r] ? 1.5 : HELPERS.has(r) ? 0.5 : 1)
+/** What a goal for a muscle adds to its worth. */
+const GOAL_WEIGHT = 1.5
+export const regionWeight = (r: BodyRegionId, raise?: Partial<RegionTargets>): number => (HELPERS.has(r) ? 0.5 : 1) + (raise?.[r] ? GOAL_WEIGHT : 0)
 
 export interface CoverRules {
+  /** Weekly sets to reach, goals included. */
   targets: RegionTargets
+  /** The same without the goals. */
+  usual: RegionTargets
   raise?: Partial<RegionTargets>
   /** Muscle groups the athlete doesn't want extra work for. */
   ignore?: ReadonlySet<BodyRegionId>
 }
 
-export const coverScore = (week: MuscleSets, r: CoverRules): number =>
-  BODY_REGIONS.reduce((t, id) => (r.ignore?.has(id) ? t : t + regionWeight(id, r.raise) * covered(regionSets(week, id), r.targets[id])), 0)
+/** The rules for a week, from what it already holds and what the athlete asked for. */
+export const coverRules = (week: MuscleSets, o: { raise?: Partial<RegionTargets>; scale?: number; ignore?: ReadonlySet<BodyRegionId> } = {}): CoverRules => ({ targets: weekTargets(week, o), usual: weekTargets(week, { scale: o.scale }), raise: o.raise, ignore: o.ignore })
+
+/**
+ * What a muscle's work is worth to the week. A goal comes on top, so it never makes a muscle count for
+ * less, and every set up to it counts the same: the last ones are what the athlete asked for.
+ */
+export function regionCredit(week: MuscleSets, id: BodyRegionId, r: CoverRules): number {
+  const sets = regionSets(week, id)
+  return regionWeight(id) * covered(sets, r.usual[id]) + (r.raise?.[id] ? GOAL_WEIGHT * Math.min(1, sets / r.targets[id]) : 0)
+}
+
+export const coverScore = (week: MuscleSets, r: CoverRules): number => BODY_REGIONS.reduce((t, id) => (r.ignore?.has(id) ? t : t + regionCredit(week, id, r)), 0)
 
 /** Adds planned exercises to what a week already holds. */
 export function withPlanned(week: MuscleSets, slots: readonly { exerciseId: string; prescription: readonly PlannedSetLike[] }[], exerciseOf: ExerciseLookup): MuscleSets {

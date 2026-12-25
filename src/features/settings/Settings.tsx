@@ -30,7 +30,7 @@ const SECTIONS: {
     section: 'goals',
     icon: 'target',
     title: 'Goals',
-    subtitle: 'Total, bench and other targets',
+    subtitle: 'Weights, muscles, tendons and training days',
     group: 'training',
   },
   {

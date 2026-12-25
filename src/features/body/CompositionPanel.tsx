@@ -9,7 +9,7 @@ import { compositionSeries, ffmiContext, formatHeight, type CompositionPoint } f
 import { dayNumber, formatLocalDate, fromDayNumber } from '../../domain/time/time'
 import { formatMass, fromKg, type MassUnit } from '../../domain/units/mass'
 import { Button, IconButton } from '../../ui/Button'
-import { LineChart, type ChartSeries } from '../../ui/charts'
+import { LineChart, type ChartSeries } from '../../ui/LineChart'
 import { Banner, Card, EmptyState, SectionTitle, Segmented } from '../../ui/primitives'
 import { useToast } from '../../ui/Toast'
 import { CompositionSheet } from './CompositionSheet'

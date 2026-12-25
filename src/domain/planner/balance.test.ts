@@ -8,7 +8,7 @@ import type { MuscleSets } from '../load/metrics'
 import { evaluateSafety } from '../resilience/safety'
 import { epley } from '../strength/e1rm'
 import { addDays } from '../time/time'
-import { covered, coverScore, weekTargets, withPlanned } from './coverage'
+import { covered, coverRules, coverScore, regionCredit, weekTargets, withPlanned } from './coverage'
 import { workSets } from './fit'
 import { planSession, type PlannerInput, type SessionPlan } from './generate'
 import { TEMPLATES } from './templates'
@@ -43,9 +43,30 @@ describe('how well a week covers the body', () => {
     const bench = p.slots.find((s) => s.exerciseId === 'bench-press')!
     expect(bench.prescription.some((s) => s.setType === 'warmup')).toBe(true)
     expect(week['pec-sternal']).toBeGreaterThanOrEqual(workSets(bench.prescription))
-    const rules = { targets: weekTargets(week) }
+    const rules = coverRules(week)
     expect(coverScore(week, { ...rules, ignore: new Set(BODY_REGIONS) })).toBe(0)
     expect(coverScore(week, rules)).toBeGreaterThan(coverScore({}, rules))
+  })
+})
+
+describe('a goal for a muscle', () => {
+  it('adds to what the muscle is worth and never takes from it', () => {
+    for (const id of BODY_REGIONS)
+      for (const goal of [4, 8, 12, 20]) {
+        const muscle = REGION_INFO[id].muscles[0]!
+        const [plain, raised] = [coverRules({}), coverRules({}, { raise: { [id]: goal } })]
+        const at = (sets: number, r = raised) => regionCredit({ [muscle]: sets }, id, r)
+        for (let sets = 0; sets < 24; sets++) expect(at(sets + 1) - at(sets), `${id}, set ${sets + 1} of ${goal}`).toBeGreaterThanOrEqual(at(sets + 1, plain) - at(sets, plain) - 1e-9)
+        // Up to the goal every set counts; past it none does.
+        const most = raised.targets[id]
+        expect(at(most) - at(most - 1)).toBeGreaterThan(0.07)
+        expect(at(most + 5)).toBeCloseTo(at(most), 9)
+      }
+  })
+  it('changes nothing for the other muscles', () => {
+    const week: MuscleSets = { 'pec-sternal': 6, quads: 9, biceps: 2 }
+    const [plain, raised] = [coverRules(week), coverRules(week, { raise: { biceps: 12 } })]
+    for (const id of BODY_REGIONS) if (id !== 'biceps') expect(regionCredit(week, id, raised)).toBe(regionCredit(week, id, plain))
   })
 })
 
@@ -260,7 +281,7 @@ describe('week after week', () => {
       const tendon = (xs: typeof on) => xs.flatMap((s) => s.plan.slots.filter((x) => x.due)).length
       const score = (xs: typeof on) => {
         const m = withPlanned({}, xs.flatMap((s) => s.plan.slots), getExercise)
-        return coverScore(m, { targets: weekTargets(m) })
+        return coverScore(m, coverRules(m))
       }
       expect(score(on), id).toBeGreaterThan(score(off))
       expect(tendon(on), id).toBeGreaterThanOrEqual(tendon(off))

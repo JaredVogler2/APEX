@@ -182,10 +182,12 @@ describe('screen actions', () => {
       goals: [],
       lifts: env.dashboard.lifts.map((l) => ({ ...l, points: [] })),
     }
-    const fresh = { dashboard: empty, plateau: null, profile: env.profile, planner: {} }
+    const fresh = { dashboard: empty, plateau: null, profile: env.profile, planner: {}, goals: [] }
     const offered = offerable(all, fresh).map((c) => c.id)
     expect(offered).not.toContain('full-review')
     expect(offered).not.toContain('goal-status')
+    // A weekly goal is enough to ask about; it needs no lift and no history.
+    expect(offerable(all, { ...fresh, goals: [{}] }).map((c) => c.id)).toContain('goal-status')
     expect(offered).toContain('why-today')
     // Accessory associations come from the exercise graph, so they work before any history.
     expect(

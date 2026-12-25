@@ -9,17 +9,17 @@ import { bodyMassOn, bodyTrend, type BodyTrend } from '../body/trend'
 import { dots, type DotsCategory } from '../body/dots'
 import { addDays, dayNumber, type LocalDate } from '../time/time'
 import { weeklyMetrics, weekStreak, type WeekMetrics } from '../load/metrics'
+import { tendonLiftsOf } from '../resilience/conditioning'
 import {
   buildSeries,
   e1rmTrend,
-  forecastToTarget,
   type AnalyticsSet,
-  type Forecast,
   type SeriesPoint,
   type TrendResult,
 } from '../strength/series'
 import {
   goalStatus,
+  liftNow,
   meetsStandard,
   supportingTargets,
   type AthleteStandards,
@@ -27,6 +27,7 @@ import {
   type GoalLike,
   type GoalStatus,
   type LiftGroup,
+  type LiftNow,
 } from '../strength/goals'
 import {
   benchmarkEvidence,
@@ -61,6 +62,8 @@ export interface RawSet {
   braceLoss?: boolean
   braceAssessment?: 'held' | 'lost' | null
   phaseAssessment?: { phase: FocusPhase; outcome: 'controlled' | 'limited' } | null
+  failedReps?: number | null
+  planned?: AnalyticsSet['planned']
 }
 
 export interface RawSession {
@@ -79,7 +82,7 @@ export interface DashboardInput {
   sets: RawSet[]
   sessions: RawSession[]
   body: { id: string; at: number; localDate: LocalDate; kg: number; deletedAt: number | null }[]
-  goals: (GoalLike & { deletedAt: number | null; status: string })[]
+  goals: (GoalLike & { deletedAt: number | null; status: string; priority?: number; createdAt?: number })[]
   baselines: (BaselineLike & { deletedAt: number | null })[]
   standards: AthleteStandards
   dotsCategory: DotsCategory | null
@@ -93,11 +96,10 @@ export interface LiftSummary {
   keys: string[]
   /** Most recent comparable series for the athlete's current standard (merged across allowed styles). */
   points: SeriesPoint[]
-  latestE1rm: number | null
-  bestE1rm84d: number | null
+  /** The lift's one estimated max, the same on every screen and in the plan. */
+  now: LiftNow | null
   bestSingleAllTime: number | null
   trend: TrendResult
-  forecast: Forecast | null
   targetKg: number | null
   targetBasis: 'goal' | 'supporting' | null
   /** When the comparable series restarted because the lift standard changed (within 84 days). */
@@ -171,6 +173,8 @@ export function toAnalyticsSet(s: RawSet, lookup = getExercise): AnalyticsSet | 
     side: s.side,
     durationSec: s.durationSec,
     durationMeasured: s.durationMeasured,
+    failedReps: s.failedReps,
+    planned: s.planned,
   }
 }
 
@@ -223,43 +227,30 @@ export function computeDashboard(input: DashboardInput): Dashboard {
     .map((set) => toAnalyticsSet(set, lookup))
     .filter((x): x is AnalyticsSet => x !== null)
   const series = buildSeries(sets, { method: input.method, maxReps: input.maxReps })
-  const goals = input.goals.filter((g) => live(g) && g.status !== 'archived')
+  const goals = input.goals.filter((g) => live(g) && g.status === 'active').sort((a, b) => (a.priority ?? 0) - (b.priority ?? 0) || (a.createdAt ?? 0) - (b.createdAt ?? 0))
   const baselines = input.baselines.filter(live)
   const asOf = input.asOf
-
-  const goalStatuses = goals.map((g) => ({
-    ...goalStatus({
-      goal: g,
-      sets,
-      baselines,
-      standards: input.standards,
-      series,
-      canonicalKeyOf: (l) => canonicalKeys(l, input.standards),
-      asOf,
-    }),
-    title: g.title,
-  }))
-
-  const totalGoal = goals.find((g) => g.kind === 'total')
-  const benchGoal = goals.find(
-    (g) => g.kind === 'lift' && g.lifts.length === 1 && g.lifts[0] === 'bench',
-  )
-  const liftGoal = (lift: LiftGroup) =>
-    goals.find((g) => g.kind === 'lift' && g.lifts.length === 1 && g.lifts[0] === lift)
 
   const merged = (lift: LiftGroup): SeriesPoint[] =>
     canonicalKeys(lift, input.standards)
       .flatMap((k) => series.get(k) ?? [])
-      .sort((a, b) => dayNumber(a.localDate) - dayNumber(b.localDate))
-  const latest = (pts: SeriesPoint[]) =>
-    [...pts].reverse().find((p) => p.e1rm !== null)?.e1rm ?? null
-  const best84 = (pts: SeriesPoint[]) =>
-    pts
-      .filter((p) => dayNumber(asOf) - dayNumber(p.localDate) <= 84)
-      .reduce<number | null>(
-        (m, p) => (p.e1rm !== null && (m === null || p.e1rm > m) ? p.e1rm : m),
-        null,
-      )
+      .sort((a, b) => dayNumber(a.localDate) - dayNumber(b.localDate) || a.at - b.at)
+  const points = { bench: merged('bench'), squat: merged('squat'), deadlift: merged('deadlift') }
+  const now = {
+    bench: liftNow('bench', points.bench, baselines, asOf),
+    squat: liftNow('squat', points.squat, baselines, asOf),
+    deadlift: liftNow('deadlift', points.deadlift, baselines, asOf),
+  }
+  const goalStatuses = goals.map((g) => ({
+    ...goalStatus({ goal: g, sets, baselines, standards: input.standards, now: (l) => now[l], asOf }),
+    title: g.title,
+  }))
+
+  // A smaller goal for the same lift is a step on the way; targets follow the biggest one.
+  const biggest = (mine: (g: GoalLike) => boolean) => goals.filter(mine).sort((a, b) => b.targetKg - a.targetKg)[0]
+  const totalGoal = biggest((g) => g.kind === 'total')
+  const liftGoal = (lift: LiftGroup) => biggest((g) => g.kind === 'lift' && g.lifts.length === 1 && g.lifts[0] === lift)
+  const benchGoal = liftGoal('bench')
 
   // A different standard for the same competition lift used recently, then the current one.
   const standardChange = (lift: LiftGroup, pts: SeriesPoint[]): LiftSummary['keyChange'] => {
@@ -280,22 +271,19 @@ export function computeDashboard(input: DashboardInput): Dashboard {
     return first ? { date: first.localDate, note: 'lift standard changed (pause, depth, gear or straps)' } : null
   }
 
-  const benchPts = merged('bench')
-  const squatPts = merged('squat')
-  const deadPts = merged('deadlift')
   const supporting = totalGoal
     ? supportingTargets({
         totalTargetKg: totalGoal.targetKg,
         benchTargetKg: benchGoal?.targetKg ?? null,
         benchBestKg:
           goalStatuses.find((g) => g.goalId === (benchGoal?.id ?? ''))?.lines[0]?.best?.kg ?? null,
-        squatKg: best84(squatPts),
-        deadliftKg: best84(deadPts),
+        squatKg: now.squat?.kg ?? null,
+        deadliftKg: now.deadlift?.kg ?? null,
       })
     : null
 
   const lifts: LiftSummary[] = (['bench', 'squat', 'deadlift'] as const).map((lift) => {
-    const pts = lift === 'bench' ? benchPts : lift === 'squat' ? squatPts : deadPts
+    const pts = points[lift]
     const trend = e1rmTrend(pts, asOf)
     const own = liftGoal(lift)
     const target =
@@ -310,14 +298,12 @@ export function computeDashboard(input: DashboardInput): Dashboard {
       lift,
       keys: canonicalKeys(lift, input.standards),
       points: pts,
-      latestE1rm: latest(pts),
-      bestE1rm84d: best84(pts),
+      now: now[lift],
       bestSingleAllTime: pts.reduce<number | null>(
         (m, p) => (p.bestSingle !== null && (m === null || p.bestSingle > m) ? p.bestSingle : m),
         null,
       ),
       trend,
-      forecast: target ? forecastToTarget(trend, target) : null,
       targetKg: target,
       targetBasis: own ? 'goal' : target ? 'supporting' : null,
       keyChange: standardChange(lift, pts),
@@ -334,7 +320,7 @@ export function computeDashboard(input: DashboardInput): Dashboard {
     input.dotsCategory,
   )
 
-  // Relative intensity reference: best e1RM for the key within the prior 8 weeks of the set's date.
+  // Relative intensity reference: best estimated max for the key in the 8 weeks before the set.
   const refMax = (key: string, date: LocalDate): number | null => {
     const pts = series.get(key)
     if (!pts) return null
@@ -342,7 +328,7 @@ export function computeDashboard(input: DashboardInput): Dashboard {
     let m: number | null = null
     for (const p of pts) {
       const pd = dayNumber(p.localDate)
-      if (pd <= d && d - pd <= 56 && p.e1rm !== null && (m === null || p.e1rm > m)) m = p.e1rm
+      if (pd <= d && d - pd <= 56 && p.estimate !== null && (m === null || p.estimate > m)) m = p.estimate
     }
     return m
   }
@@ -355,6 +341,7 @@ export function computeDashboard(input: DashboardInput): Dashboard {
     sets.filter((s) => dayNumber(s.localDate) >= dayNumber(since)),
     muscles,
     refMax,
+    (id) => tendonLiftsOf(lookup(id)),
   )
   const done = sessions
     .filter((s) => s.status === 'completed')

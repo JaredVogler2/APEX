@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useProfile } from '../../app/db-context'
 import { navigate } from '../../app/router'
 import { useDashboard } from '../../app/useDashboard'
+import { useActiveGoals } from '../../app/useGoals'
 import { useOnline } from '../../app/useOnline'
 import { connectionLabel, modelSummary } from '../../ai/readiness'
 import { intentDef, offerable, type IntentCall } from '../../coach/intents'
@@ -74,7 +75,8 @@ function IntentList({
 }) {
   const dash = useDashboard()
   const profile = useProfile()
-  if (!dash || profile === undefined)
+  const goals = useActiveGoals()
+  if (!dash || profile === undefined || !goals)
     return (
       <div className="space-y-2" aria-busy="true">
         <Skeleton className="h-14" />
@@ -86,6 +88,7 @@ function IntentList({
     plateau: null,
     profile,
     planner: profile ? {} : null,
+    goals,
   })
   if (!calls.length)
     return (

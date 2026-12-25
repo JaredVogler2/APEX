@@ -17,8 +17,8 @@ function history(weeks: number, value: (t: number, i: number) => number, opts: {
     out.push({
       sessionId: `s${String(i).padStart(3, '0')}`,
       localDate: addDays(AS_OF, -daysAgo),
-      e1rm: Math.round(e * 10) / 10,
-      e1rmSetId: `x${String(i).padStart(3, '0')}`,
+      estimate: Math.round(e * 10) / 10,
+      estimateSetId: `x${String(i).padStart(3, '0')}`,
       topLoad: opts.topLoad ? opts.topLoad(t, i) : Math.round(e * 0.85),
       topSetId: `x${String(i).padStart(3, '0')}`,
       avgRir: opts.rir ? opts.rir(i) : 2,
@@ -48,7 +48,7 @@ describe('plateau engine — synthetic histories', () => {
 
   it('a single bad session is reported but does not flip the status', () => {
     const pts = history(12, (t) => 140 + 0.6 * t, { noise: 1, seed: 3 })
-    pts[pts.length - 1] = { ...pts[pts.length - 1]!, e1rm: pts[pts.length - 1]!.e1rm! - 15 }
+    pts[pts.length - 1] = { ...pts[pts.length - 1]!, estimate: pts[pts.length - 1]!.estimate! - 15 }
     const a = analyzeSeries(pts, AS_OF)
     expect(a.status).toBe('progressing')
     expect(a.outlier?.sessionId).toBe(pts[pts.length - 1]!.sessionId)
@@ -113,7 +113,7 @@ describe('plateau engine — synthetic histories', () => {
     const pts = history(12, () => 150, { noise: 1.5 })
     expect(analyzeSeries(pts, AS_OF)).toEqual(analyzeSeries([...pts].reverse(), AS_OF))
     // Editing the last four sessions upward (corrected logging) changes the verdict.
-    const edited = pts.map((p, i) => (i >= pts.length - 4 ? { ...p, e1rm: p.e1rm! + 8 } : p))
+    const edited = pts.map((p, i) => (i >= pts.length - 4 ? { ...p, estimate: p.estimate! + 8 } : p))
     expect(analyzeSeries(edited, AS_OF).status).toBe('progressing')
   })
 
@@ -146,15 +146,29 @@ describe('plateau engine — what does not count as progress or as a stall', () 
     expect(stalled(8.5)).toEqual(['novice', 'intermediate', 'advanced'])
   })
 
+  it('slow progress in noisy numbers is called a stall far less often than no progress', () => {
+    // Day-to-day swings of 3% hide a gain of 0.25% a week, the usual pace of an intermediate.
+    const stalls = (gain: number) =>
+      Array.from({ length: 40 }, (_, seed) => analyzeSeries(history(12, (t) => 150 * (1 + gain) ** t, { noise: 4.5, seed: seed + 1 }), AS_OF, {}, PATIENCE.intermediate)).filter((a) => a.status === 'plateau').length
+    const [improving, flat] = [stalls(0.0025), stalls(0)]
+    expect(flat).toBeGreaterThanOrEqual(20)
+    expect(improving).toBeLessThanOrEqual(flat / 3)
+  })
+
+  it('says so when a long time without a best still fits slow progress', () => {
+    const seen = Array.from({ length: 40 }, (_, seed) => analyzeSeries(history(12, (t) => 150 * 1.002 ** t, { noise: 4.5, seed: seed + 1 }), AS_OF, {}, PATIENCE.intermediate))
+    expect(seen.some((a) => a.status === 'stable' && /no clear new best for \d+ weeks, but the sessions since then still fit slow progress/.test(a.headline))).toBe(true)
+  })
+
   it('the lighter week of a plan does not count against a lift, but a best in one counts for it', () => {
     const week = (n: number): DateRange => ({ from: ago(n * 7 + 6), to: ago(n * 7) })
     const lighter = [week(0), week(4), week(8)]
     const inLighter = (daysAgo: number) => lighter.some((w) => dayNumber(ago(daysAgo)) >= dayNumber(w.from) && dayNumber(ago(daysAgo)) <= dayNumber(w.to))
-    const rising = history(12, (t) => 140 + 0.7 * t, { noise: 0.4 }).map((p, i, xs) => (inLighter(Math.round((xs.length - 1 - i) * 3.5)) ? { ...p, e1rm: p.e1rm! - 12 } : p))
+    const rising = history(12, (t) => 140 + 0.7 * t, { noise: 0.4 }).map((p, i, xs) => (inLighter(Math.round((xs.length - 1 - i) * 3.5)) ? { ...p, estimate: p.estimate! - 12 } : p))
     expect(analyzeSeries(rising, AS_OF, { lighterWeeks: lighter }).status).toBe('progressing')
     const flat = history(12, () => 150, { noise: 0.4 })
     expect(analyzeSeries(flat, AS_OF, { lighterWeeks: lighter }).metrics.weeksSinceBest!).toBeLessThan(analyzeSeries(flat, AS_OF).metrics.weeksSinceBest!)
-    const best = flat.map((p, i) => (i >= flat.length - 2 ? { ...p, e1rm: 158 } : p))
+    const best = flat.map((p, i) => (i >= flat.length - 2 ? { ...p, estimate: 158 } : p))
     expect(analyzeSeries(best, AS_OF, { lighterWeeks: lighter }).metrics).toMatchObject({ best: 158, weeksSinceBest: 0 })
   })
 

@@ -2,11 +2,13 @@
  * Profile, goals, baselines and the atomic onboarding transaction.
  */
 import { equipmentPreset, type PresetId } from '../../domain/equipment/presets'
+import { goalTitle } from '../../domain/goals/words'
+import { templateById } from '../../domain/planner/templates'
 import { stamp } from '../../domain/time/time'
 import { enteredToKg, type EnteredMass, type MassUnit } from '../../domain/units/mass'
 import type { ApexDB } from '../db'
 import { RepoError } from '../errors'
-import type { Baseline, Equipment, Goal, LiftGroup, LiftStandards, Profile } from '../records'
+import type { Baseline, Equipment, Goal, LiftGroup, LiftStandards, Profile, StrengthGoalRecord } from '../records'
 import { baseMeta, sourceFor, tx, updateRecord, validate, writeAudit, type RepoCtx } from '../repo'
 import {
   BaselineSchema,
@@ -64,8 +66,8 @@ export function starterGoals(
   ctx: RepoCtx,
   bench: EnteredMass | null,
   total: EnteredMass | null,
-): Goal[] {
-  const goals: Goal[] = []
+): StrengthGoalRecord[] {
+  const goals: StrengthGoalRecord[] = []
   const common = {
     rule: 'actual-single' as const,
     window: { kind: 'rolling-days' as const, days: 365 },
@@ -81,7 +83,7 @@ export function starterGoals(
       ...common,
       kind: 'total',
       lifts: ['squat', 'bench', 'deadlift'],
-      title: `${total.value.toLocaleString('en-US')} ${total.unit} total`,
+      title: goalTitle({ kind: 'total', entered: total }),
       targetKg: enteredToKg(total),
       entered: total,
       independent: false,
@@ -94,7 +96,7 @@ export function starterGoals(
       ...common,
       kind: 'lift',
       lifts: ['bench'],
-      title: `${bench.value} ${bench.unit} bench`,
+      title: goalTitle({ kind: 'lift', lift: 'bench', entered: bench }),
       targetKg: enteredToKg(bench),
       entered: bench,
       independent: true,
@@ -102,6 +104,13 @@ export function starterGoals(
     })
   }
   return goals
+}
+
+/** General strength has no weight to reach, so its goal is what builds it: training as often as planned. */
+export function generalGoals(ctx: RepoCtx, daysPerWeek: number | null | undefined): Goal[] {
+  if (!daysPerWeek) return []
+  const goal = { kind: 'consistency' as const, daysPerWeek }
+  return [{ ...baseMeta(ctx), ...goal, title: goalTitle(goal), status: 'active', priority: 3, targetDate: null, deletedAt: null }]
 }
 
 /** Writes profile, goals, baselines, body mass, equipment and the weekly plan atomically. */
@@ -131,8 +140,7 @@ export async function completeOnboarding(ctx: RepoCtx, input: OnboardingInput): 
     'profile',
   )
 
-  const goals =
-    input.goalPreset === 'general' ? [] : starterGoals(ctx, input.benchTarget, input.totalTarget)
+  const goals = input.goalPreset === 'general' ? generalGoals(ctx, input.weeklyPlan ? templateById(input.weeklyPlan.templateId)?.daysPerWeek : input.trainingDaysPerWeek) : starterGoals(ctx, input.benchTarget, input.totalTarget)
   goals.forEach((g) => validate(GoalSchema, g, 'goal'))
 
   const baselines: Baseline[] = input.baselines.map((b) =>
@@ -229,13 +237,14 @@ export async function updateProfile(
 
 export async function listGoals(db: ApexDB): Promise<Goal[]> {
   const all = await db.goals.toArray()
-  return all.filter((g) => g.deletedAt === null).sort((a, b) => a.priority - b.priority)
+  return all.filter((g) => g.deletedAt === null).sort((a, b) => a.priority - b.priority || a.createdAt - b.createdAt)
 }
 
-export async function saveGoal(
-  ctx: RepoCtx,
-  goal: Omit<Goal, 'id' | 'createdAt' | 'updatedAt' | 'rev' | 'source'> & { id?: string },
-): Promise<Goal> {
+type OwnFields<G> = G extends Goal ? Omit<G, 'id' | 'createdAt' | 'updatedAt' | 'rev' | 'source'> & { id?: string } : never
+/** A goal of any kind; with an `id` it replaces that goal. */
+export type GoalInput = OwnFields<Goal>
+
+export async function saveGoal(ctx: RepoCtx, goal: GoalInput): Promise<Goal> {
   if (goal.id) {
     const { id, ...rest } = goal
     return updateRecord(ctx, ctx.db.goals, GoalSchema, id, () => rest, {
@@ -261,6 +270,16 @@ export async function deleteGoal(ctx: RepoCtx, id: string): Promise<void> {
     entity: 'goal',
     summary: 'Deleted goal',
   })
+}
+
+/** Takes a removal back. */
+export async function restoreGoal(ctx: RepoCtx, id: string): Promise<void> {
+  await updateRecord(ctx, ctx.db.goals, GoalSchema, id, () => ({ deletedAt: null }), { entity: 'goal', summary: 'Restored goal' })
+}
+
+/** Finished goals leave the plan and stay in the list of reached ones. */
+export async function setGoalStatus(ctx: RepoCtx, id: string, status: Goal['status']): Promise<void> {
+  await updateRecord(ctx, ctx.db.goals, GoalSchema, id, () => ({ status }), { entity: 'goal', summary: status === 'achieved' ? 'Marked goal as reached' : 'Reopened goal' })
 }
 
 export async function listBaselines(db: ApexDB): Promise<Baseline[]> {

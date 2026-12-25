@@ -5,7 +5,7 @@ import type { Dashboard } from '../../domain/analytics/dashboard'
 import { MUSCLE_LABEL } from '../../domain/catalog/labels'
 import type { MuscleId } from '../../domain/catalog/types'
 import { formatLocalDate } from '../../domain/time/time'
-import { fromKg, type MassUnit } from '../../domain/units/mass'
+import { formatTrend, fromKg, type MassUnit } from '../../domain/units/mass'
 import { BodyHeatMap } from '../body/BodyHeatMap'
 import { SETTINGS } from '../../data/settings'
 import { BODY_REGIONS, REGION_INFO } from '../../domain/body/muscleBalance'
@@ -21,8 +21,8 @@ import { Badge, Card, EmptyState, PageHeader, SectionTitle, Skeleton } from '../
 import { screenIntents } from '../../coach/intents'
 import { useFlag } from '../../app/useFlag'
 import { AskApex } from '../coach/AskApex'
+import { GoalsCard } from '../goals/GoalsCard'
 import { HoldingBack } from './HoldingBack'
-import { AskWeaknessCoach } from './WeaknessInvestigation'
 
 const fmt = (kg: number | null | undefined, unit: MassUnit, d = 0) =>
   kg == null ? '—' : fromKg(kg, unit).toLocaleString('en-US', { maximumFractionDigits: d })
@@ -62,19 +62,7 @@ export function Progress() {
           </div>
           <div className="min-w-0 lg:col-start-1 lg:row-span-2 lg:row-start-1">
             <HoldingBack planner={state} />
-            <SectionTitle>Goals</SectionTitle>
-            <div className="space-y-3">
-              {dash.goals.length === 0 ? (
-                <Card>
-                  <EmptyState icon="target" title="No goals">
-                    <Link to={{ name: 'settings-section', section: 'goals' }} className="font-semibold text-accent-ink underline">Set a training goal</Link> to track it here.
-                  </EmptyState>
-                </Card>
-              ) : null}
-              {dash.goals.map((g) => (
-                <GoalCard key={g.goalId} g={g} unit={unit} dash={dash} />
-              ))}
-            </div>
+            <GoalsCard planner={state} all />
             <SectionTitle>Lifts</SectionTitle>
             <div className="space-y-3">
               {dash.lifts.map((l) => (
@@ -95,7 +83,7 @@ export function Progress() {
 }
 
 function LiftRow({ l, unit, status }: { l: Dashboard['lifts'][number]; unit: MassUnit; status: PlateauStatus | undefined }) {
-  const estimates = l.points.flatMap((p) => p.e1rm ?? [])
+  const estimates = l.points.flatMap((p) => p.estimate ?? [])
   return (
     <Link to={{ name: 'lift', key: l.lift }} className="card flex items-center gap-3 p-4">
       <div className="min-w-0 flex-1">
@@ -104,12 +92,12 @@ function LiftRow({ l, unit, status }: { l: Dashboard['lifts'][number]; unit: Mas
           <PlateauBadge status={status} />
         </p>
         <p className="num text-[13px] text-text-2">
-          {l.latestE1rm !== null ? `Est. max ${fmt(l.latestE1rm, unit)} ${unit}` : 'No sets on your competition standard yet'}
+          {l.now ? `Est. max ${fmt(l.now.kg, unit)} ${unit}` : 'No sets on your competition standard yet'}
           {l.bestSingleAllTime !== null ? ` · best single ${fmt(l.bestSingleAllTime, unit)}` : ''}
         </p>
         <p className="text-[13px] text-text-3">
           {l.trend.status === 'ok' && l.trend.slopePerWeek !== null
-            ? `Trend ${l.trend.slopePerWeek >= 0 ? '+' : '−'}${fmt(Math.abs(l.trend.slopePerWeek), unit, 1)} ${unit}/week (${l.trend.n} sessions)`
+            ? `Trend ${formatTrend(l.trend.slopePerWeek, unit)} (${l.trend.n} sessions)`
             : l.trend.reason}
         </p>
       </div>
@@ -174,122 +162,6 @@ function BodyWeight({ dash, unit }: { dash: Dashboard; unit: MassUnit }) {
       </span>
       <Icon name="chevronRight" size={18} className="shrink-0 text-text-3" />
     </Link>
-  )
-}
-
-function GoalCard({
-  g,
-  unit,
-  dash,
-}: {
-  g: Dashboard['goals'][number]
-  unit: MassUnit
-  dash: Dashboard
-}) {
-  return (
-    <Card aria-label={g.title}>
-      <div className="flex items-baseline justify-between gap-2">
-        <p className="font-semibold">{g.title}</p>
-        {g.achieved ? (
-          <Badge tone="good">
-            <Icon name="trophy" size={13} /> Achieved
-          </Badge>
-        ) : g.remainingKg !== null ? (
-          <Badge tone="accent">
-            {fmt(g.remainingKg, unit)} {unit} to go
-          </Badge>
-        ) : (
-          <Badge>Not yet counted</Badge>
-        )}
-      </div>
-      <table className="mt-3 w-full text-[14px]">
-        <caption className="sr-only">{g.title} by lift</caption>
-        <thead>
-          <tr className="text-left text-[12px] text-text-2">
-            <th scope="col" className="pb-1 font-semibold">
-              Lift
-            </th>
-            <th scope="col" className="pb-1 text-right font-semibold">
-              Confirmed single
-            </th>
-            <th scope="col" className="pb-1 text-right font-semibold">
-              Estimate
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {g.lines.map((l) => (
-            <tr key={l.lift} className="border-t border-line">
-              <td className="py-1.5">{LIFT_NAMES[l.lift]}</td>
-              <td className="num py-1.5 text-right font-semibold">
-                {l.best
-                  ? `${fmt(l.best.kg, unit)}${l.best.localDate ? ` · ${formatLocalDate(l.best.localDate)}` : ''}`
-                  : '—'}
-              </td>
-              <td className="num py-1.5 text-right text-text-2">
-                {l.estimatedKg !== null ? `${fmt(l.estimatedKg, unit)} est.` : '—'}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {g.kind === 'total' ? (
-        <div className="mt-3 space-y-1 text-[13px] text-text-2">
-          <p>
-            Rolling best total
-            {g.windowStart ? ` (since ${formatLocalDate(g.windowStart, { withYear: true })})` : ''}:{' '}
-            <span className="num font-semibold text-text">
-              {g.rollingTotalKg !== null ? `${fmt(g.rollingTotalKg, unit)} ${unit}` : '—'}
-            </span>
-          </p>
-          <p>
-            Best same-day total:{' '}
-            <span className="num font-semibold text-text">
-              {g.sameDayTotal
-                ? `${fmt(g.sameDayTotal.kg, unit)} ${unit} on ${formatLocalDate(g.sameDayTotal.localDate)}`
-                : '—'}
-            </span>
-          </p>
-          <p>
-            Estimated total:{' '}
-            <span className="num">
-              {g.estimatedTotalKg !== null ? `${fmt(g.estimatedTotalKg, unit)} ${unit}` : '—'}
-            </span>{' '}
-            <span className="text-text-3">(never counted as an achievement)</span>
-          </p>
-          {dash.supporting ? (
-            <p className="pt-1">
-              Planning targets to reach the total without trading away the bench goal: squat{' '}
-              <span className="num font-semibold text-text">
-                {fmt(dash.supporting.squatKg, unit)}
-              </span>
-              , deadlift{' '}
-              <span className="num font-semibold text-text">
-                {fmt(dash.supporting.deadliftKg, unit)}
-              </span>{' '}
-              {unit}{' '}
-              <span className="text-text-3">
-                (
-                {dash.supporting.basis === 'your-ratio'
-                  ? 'your current squat:deadlift ratio'
-                  : 'default 45:55 ratio'}
-                )
-              </span>
-              .
-            </p>
-          ) : null}
-        </div>
-      ) : null}
-      <p className="mt-2 text-[12px] text-text-3">
-        Counts completed singles you confirmed as meeting your standard. Max testing is never
-        required.
-      </p>
-      {!g.achieved && g.kind !== 'bodyweight' ? (
-        <div className="mt-3">
-          <AskWeaknessCoach goalId={g.goalId} />
-        </div>
-      ) : null}
-    </Card>
   )
 }
 

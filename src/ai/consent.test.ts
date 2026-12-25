@@ -17,8 +17,7 @@ const dashboard = {
   lifts: [
     {
       lift: 'bench',
-      latestE1rm: 140,
-      bestE1rm84d: 142.5,
+      now: { kg: 140, from: 'log', recent: true },
       bestSingleAllTime: 137.5,
       trend: { status: 'ok', slopePerWeek: 0.45 },
       targetKg: 142.88,

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { onboardedDb, testCtx, testDb } from '../test/fixtures'
 import { addBodyMass } from './repositories/body'
+import { listGoals, saveGoal, setGoalStatus } from './repositories/profile'
 import {
   applyImport,
   assertNoForbiddenKeys,
@@ -41,6 +42,21 @@ describe('export / import', () => {
       expect(b[t]).toEqual(a[t])
     }
     expect((b['auditEvents'] as unknown[]).length).toBe((a['auditEvents'] as unknown[]).length + 1)
+  })
+
+  it('keeps goals of every kind, reached ones included', async () => {
+    const { db, ctx } = await onboardedDb()
+    const common = { status: 'active' as const, deletedAt: null, targetDate: null }
+    await saveGoal(ctx, { ...common, kind: 'muscle', region: 'biceps', setsPerWeek: 10, priority: 2, title: 'Biceps: 10 sets a week' })
+    await saveGoal(ctx, { ...common, kind: 'tendon', lift: 'squat', daysPerWeek: 2, priority: 2, title: 'Squat tendons: 2 days a week' })
+    await saveGoal(ctx, { ...common, kind: 'consistency', daysPerWeek: 3, priority: 3, title: 'Train 3 days a week' })
+    await setGoalStatus(ctx, (await listGoals(db))[1]!.id, 'achieved')
+    const target = testDb()
+    const parsed = parseImportText(JSON.stringify(await buildExport(db, 'test')))
+    await applyImport(testCtx(target), await previewImport(target, parsed.kind === 'export' ? parsed.data : null), 'merge')
+    const goals = await listGoals(target)
+    expect(goals).toEqual(await listGoals(db))
+    expect(goals.map((g) => [g.kind, g.status])).toEqual([['total', 'active'], ['lift', 'achieved'], ['muscle', 'active'], ['tendon', 'active'], ['consistency', 'active']])
   })
 
   it('re-importing the same file is idempotent', async () => {

@@ -3,6 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { useDb, useProfile } from '../../app/db-context'
 import { navigate } from '../../app/router'
 import { useDashboard } from '../../app/useDashboard'
+import { useActiveGoals } from '../../app/useGoals'
 import { usePlateau } from '../../app/usePlateau'
 import { intentDef, starterIntents, type IntentCall } from '../../coach/intents'
 import { listThreads } from '../../data/repositories/coach'
@@ -43,6 +44,7 @@ export function CoachScreen() {
   const profile = useProfile()
   const dash = useDashboard()
   const plateau = usePlateau()
+  const goals = useActiveGoals()
   const flow = useAskFlow()
   const run = useCoachRun()
   const threads = useLiveQuery(() => listThreads(db), [db])
@@ -54,12 +56,13 @@ export function CoachScreen() {
         daysPerWeek: profile?.trainingDaysPerWeek ?? null,
       })
     : null
-  const starters = dash
+  const starters = dash && goals
     ? starterIntents({
         dashboard: dash,
         plateau,
         profile: profile ?? null,
         planner: profile ? {} : null,
+        goals,
       })
     : []
 
@@ -211,7 +214,7 @@ export function CoachScreen() {
                           if (a.route === 'lift')
                             navigate({ name: 'lift', key: a.liftKey ?? 'bench' })
                           else if (a.route === 'goals')
-                            navigate({ name: 'settings-section', section: 'goals' })
+                            navigate({ name: 'goals' })
                           else if (a.route === 'train') navigate({ name: 'train' })
                           else if (a.route === 'body') navigate({ name: 'body' })
                           else navigate({ name: 'progress' })

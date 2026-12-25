@@ -117,7 +117,7 @@ export function useLab() {
     return (
       l?.points.filter(
         (p) =>
-          p.e1rm !== null &&
+          p.estimate !== null &&
           dayNumber(p.localDate) >= from &&
           dayNumber(p.localDate) < dayNumber(dash.asOf),
       ).length ?? 0
@@ -129,7 +129,7 @@ export function useLab() {
     const l = dash.lifts.find((x) => x.lift === lift)
     if (!l) return null
     return transferAssociations({
-      main: l.points.map((p) => ({ localDate: p.localDate, e1rm: p.e1rm })),
+      main: l.points.map((p) => ({ localDate: p.localDate, e1rm: p.estimate })),
       candidates: supportIds[lift].map((id) => ({
         exerciseId: id,
         name: getExercise(id)?.name ?? id,

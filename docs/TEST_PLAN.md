@@ -84,3 +84,8 @@ encrypted backup round-trip and wrong-passphrase failure; cross-tab live-query p
     undo in full view at four phone sizes; the button names what it saves or what is missing; correct,
     leave out, jump to, add and remove a set; reopen a finished exercise; the hold countdown (fake
     clock); a check-in from the menu; axe; no overflow.
+19. Goals (`goals.spec.ts`): a muscle goal shows what it changes, changes the plan, can be removed and
+    brought back; a weight needs a number, gets odds, and a date out of reach moves in one tap with
+    undo; tendon work twice a week from Resilience; only a confirmed single reaches a strength goal,
+    which then moves to "Reached" and can be reopened; "General strength" creates a weekly goal; the old
+    address in Settings; Save stays in sight for every kind at 320 px; axe; 320–430 px.

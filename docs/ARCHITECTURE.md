@@ -64,7 +64,8 @@ src/
     ids/         UUIDv7 generation (injectable randomness/clock for tests)
     catalog/     exercise catalog types, seed data, graph edges, search, substitution
     lifts/       comparable-lift keys, lift standards, canonical lift groups
-    strength/    e1RM formulas, PR detection, goal status / 1,000 lb club
+    strength/    the one estimated max per lift, trends, PR detection, confirmed singles, usual gains
+    goals/       strength and weekly goals: where they stand, odds and dates, their place in the plan
     body/        body-mass trend (time-aware EWMA), strength-to-bodyweight, DOTS
     load/        volume, hard sets, muscle exposure proxies, intensity distribution, density
     stats/       Theil–Sen, medians/MAD, bootstrap (seeded), robust trend + uncertainty

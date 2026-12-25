@@ -7,6 +7,7 @@ import {
   displayMass,
   floorToStep,
   formatMass,
+  formatTrend,
   fromKg,
   massGte,
   roundToStep,
@@ -37,6 +38,13 @@ describe('mass conversion', () => {
     expect(formatMass(kg, 'lb')).toBe('315 lb')
     expect(formatMass(kg, 'kg')).toBe('142.9 kg')
     expect(formatMass(null, 'kg')).toBe('—')
+  })
+
+  it('a weekly trend never reads as plus or minus zero', () => {
+    expect(formatTrend(0.86, 'lb')).toBe('+1.9 lb/week')
+    expect(formatTrend(-0.86, 'kg')).toBe('−0.9 kg/week')
+    expect(formatTrend(0.02, 'lb')).toBe('steady')
+    expect(formatTrend(-0.02, 'lb')).toBe('steady')
   })
 
   it('compares with epsilon so 3 × 333.33… style sums do not fail goal checks', () => {

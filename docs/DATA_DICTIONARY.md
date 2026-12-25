@@ -48,11 +48,21 @@ only), `liftStandards` (bench pause `paused`/`touch-and-go`, squat depth
 `raw`/`wraps`/`equipped`, deadlift straps allowed), `limitationsNote?`, `onboardingCompletedAt?`.
 
 ### `goals`
-`kind` (`total` | `lift` | `bodyweight`), `lifts` (subset of `squat`/`bench`/`deadlift`),
-`targetKg` + `entered`, `rule` (`actual-single`; e.g. verified/self-confirmed completed singles),
-`window` (`rolling-days` with `days` | `same-day`), `includeBaselines` (default false),
-`independent` (bench 315 is evaluated independently of the total), `status`
-(`active`/`achieved`/`archived`), `priority`.
+Common to all kinds: `title`, `status` (`active` steers the plan; `achieved` is in the "Reached" list;
+`archived`), `priority` (then the creation time decides the order), `targetDate` (local date or null; only
+strength goals have one).
+
+- **Strength goals** (`kind`: `total` | `lift` | `bodyweight`): `lifts` (subset of
+  `squat`/`bench`/`deadlift`), `targetKg` + `entered`, `rule` (`actual-single`; e.g.
+  verified/self-confirmed completed singles), `window` (`rolling-days` with `days` | `same-day`),
+  `minVerification`, `includeBaselines` (default false), `independent` (bench 315 is evaluated
+  independently of the total).
+- **Weekly goals** (ADR 0025): `kind: 'muscle'` with `region` (one of the 17 body regions) and
+  `setsPerWeek`; `kind: 'tendon'` with `lift` and `daysPerWeek` (1–2); `kind: 'consistency'` with
+  `daysPerWeek`. Judged on full weeks, Monday to Sunday, since the goal was set.
+
+How a goal is going, its odds and its place in the plan are always worked out from the log and never
+stored.
 
 ### `baselines`
 Self-reported starting points entered during onboarding (`liftGroup`, `exerciseId`, `loadKg`,

@@ -13,10 +13,13 @@
  *  - The lighter fourth week of a plan never counts against a lift; a new best in one still counts.
  *  - Time away isn't a stall, and the first three weeks back aren't a loss of strength.
  *  - How long without a new best counts as a stall depends on training level (PATIENCE).
+ *  - A stall also needs the sessions since the last best to look more like no gain than like the usual
+ *    gain for that level. Slow progress hides in the noise, so weeks without a new best prove little.
  *
  * Statuses: progressing, stable, plateau (potential), regression, deload, insufficient.
  */
-import { median, mad, theilSen } from '../stats/robust'
+import { leastSquaresSlope, median, mad, theilSen } from '../stats/robust'
+import { LEVEL_OF, typicalPctPerWeek } from '../strength/typicalGains'
 import { dayNumber, formatLocalDate, fromDayNumber, weekStart, type LocalDate } from '../time/time'
 
 export type PlateauStatus = 'progressing' | 'stable' | 'plateau' | 'regression' | 'deload' | 'insufficient'
@@ -29,6 +32,8 @@ export interface PlateauConfig {
   plateauMinWeeks: number
   /** Practical progress threshold, % of the series level per week. */
   practicalPctPerWeek: number
+  /** What lifters of this level usually gain, % per week. */
+  usualPctPerWeek: number
   regressionPct: number
   deloadVolumeRatio: number
   outlierZ: number
@@ -41,6 +46,7 @@ export const PLATEAU_DEFAULTS: PlateauConfig = {
   minSpanDays: 21,
   plateauMinWeeks: 4,
   practicalPctPerWeek: 0.25,
+  usualPctPerWeek: typicalPctPerWeek(LEVEL_OF.novice),
   regressionPct: 3,
   deloadVolumeRatio: 0.6,
   outlierZ: 2.5,
@@ -49,20 +55,20 @@ export const PLATEAU_DEFAULTS: PlateauConfig = {
 export type TrainingLevel = 'novice' | 'intermediate' | 'advanced'
 
 /**
- * Stronger lifters improve more slowly, so a flat stretch means less. A typical first-year lifter
- * gains about 0.3% a week, an intermediate 0.15% and an advanced one under 0.1% (see docs/SCIENCE.md).
+ * Stronger lifters improve more slowly, so a flat stretch means less. Between meets, novices usually
+ * gain about 0.4% a week, intermediates 0.25% and advanced lifters 0.13% (typicalGains.ts).
  */
 export const PATIENCE: Record<TrainingLevel, Partial<PlateauConfig>> = {
   novice: {},
-  intermediate: { plateauMinWeeks: 6, practicalPctPerWeek: 0.15 },
-  advanced: { plateauMinWeeks: 8, practicalPctPerWeek: 0.08 },
+  intermediate: { plateauMinWeeks: 6, practicalPctPerWeek: 0.15, usualPctPerWeek: typicalPctPerWeek(LEVEL_OF.intermediate) },
+  advanced: { plateauMinWeeks: 8, practicalPctPerWeek: 0.08, usualPctPerWeek: typicalPctPerWeek(LEVEL_OF.advanced) },
 }
 
 export interface SeriesInput {
   sessionId: string
   localDate: LocalDate
-  e1rm: number | null
-  e1rmSetId: string | null
+  estimate: number | null
+  estimateSetId: string | null
   topLoad: number | null
   topSetId: string | null
   /** Average reps left over the work sets, and on the heaviest set. */
@@ -152,10 +158,10 @@ export interface PlateauAnalysis {
     volumeRatio: number | null
     sameLoadGains: number
   }
-  outlier: { sessionId: string; localDate: LocalDate; e1rm: number } | null
+  outlier: { sessionId: string; localDate: LocalDate; estimate: number } | null
   sinceChange: { date: LocalDate; note: string } | null
   symptomContext: boolean
-  evidence: { sessionIds: string[]; setIds: string[]; points: { sessionId: string; localDate: LocalDate; e1rm: number }[] }
+  evidence: { sessionIds: string[]; setIds: string[]; points: { sessionId: string; localDate: LocalDate; estimate: number }[] }
   missing: string[]
 }
 
@@ -204,20 +210,20 @@ export function analyzeSeries(points: readonly SeriesInput[], asOf: LocalDate, c
 
   const inDeload = (d: number) => (ctx.deloads ?? []).some((w) => d >= dayNumber(w.from) && d <= dayNumber(w.to))
   const all = points
-    .filter((p) => p.e1rm !== null && dayNumber(p.localDate) >= from && dayNumber(p.localDate) <= end)
+    .filter((p) => p.estimate !== null && dayNumber(p.localDate) >= from && dayNumber(p.localDate) <= end)
     .sort((a, b) => dayNumber(a.localDate) - dayNumber(b.localDate) || a.sessionId.localeCompare(b.sessionId))
   const lighterWeeks = ctx.lighterWeeks ?? []
   let bestSoFar = Infinity
   const pts = all.filter((p) => {
     const day = dayNumber(p.localDate)
-    if (inDeload(day) || (daysWithin(lighterWeeks, day, day) && p.e1rm! <= bestSoFar)) return false
-    bestSoFar = bestSoFar === Infinity ? p.e1rm! : Math.max(bestSoFar, p.e1rm!)
+    if (inDeload(day) || (daysWithin(lighterWeeks, day, day) && p.estimate! <= bestSoFar)) return false
+    bestSoFar = bestSoFar === Infinity ? p.estimate! : Math.max(bestSoFar, p.estimate!)
     return true
   })
   const evidence = {
     sessionIds: all.map((p) => p.sessionId),
-    setIds: all.flatMap((p) => (p.e1rmSetId ? [p.e1rmSetId] : [])),
-    points: all.map((p) => ({ sessionId: p.sessionId, localDate: p.localDate, e1rm: p.e1rm! })),
+    setIds: all.flatMap((p) => (p.estimateSetId ? [p.estimateSetId] : [])),
+    points: all.map((p) => ({ sessionId: p.sessionId, localDate: p.localDate, estimate: p.estimate! })),
   }
   const symptomContext = (ctx.symptoms ?? []).some((s) => end - dayNumber(s.localDate) <= 14 && end >= dayNumber(s.localDate))
   if (symptomContext) reasons.push(SYMPTOM_REASON)
@@ -268,7 +274,7 @@ export function analyzeSeries(points: readonly SeriesInput[], asOf: LocalDate, c
     }
   }
 
-  const xy = pts.map((p) => ({ x: dayNumber(p.localDate), y: p.e1rm! }))
+  const xy = pts.map((p) => ({ x: dayNumber(p.localDate), y: p.estimate! }))
   const ts = theilSen(xy)!
   const level = median(xy.map((p) => p.y))!
   const resid = xy.map((p) => p.y - (ts.intercept + ts.slope * p.x))
@@ -284,7 +290,7 @@ export function analyzeSeries(points: readonly SeriesInput[], asOf: LocalDate, c
   if (resid[lastIdx]! < -c.outlierZ * noise) {
     const others = resid.slice(Math.max(0, lastIdx - 3), lastIdx)
     if (others.every((r) => r > -c.outlierZ * noise)) {
-      outlier = { sessionId: pts[lastIdx]!.sessionId, localDate: pts[lastIdx]!.localDate, e1rm: pts[lastIdx]!.e1rm! }
+      outlier = { sessionId: pts[lastIdx]!.sessionId, localDate: pts[lastIdx]!.localDate, estimate: pts[lastIdx]!.estimate! }
       reasons.push(`One low session on ${outlier.localDate} looks like an off day; it isn't counted as a trend.`)
     }
   }
@@ -297,18 +303,18 @@ export function analyzeSeries(points: readonly SeriesInput[], asOf: LocalDate, c
   for (const p of use) {
     const wk = dayNumber(weekStart(p.localDate))
     const cur = byWeek.get(wk)
-    if (!cur || p.e1rm! > cur.e1rm!) byWeek.set(wk, p)
+    if (!cur || p.estimate! > cur.estimate!) byWeek.set(wk, p)
   }
   const weekly = [...byWeek.entries()].sort((x, y) => x[0] - y[0]).map(([wk, p]) => ({ wk, p }))
   let noiseW = noise
   if (weekly.length >= 3) {
-    const wts = theilSen(weekly.map((w) => ({ x: w.wk, y: w.p.e1rm! })))!
-    const wres = weekly.map((w) => w.p.e1rm! - (wts.intercept + wts.slope * w.wk))
+    const wts = theilSen(weekly.map((w) => ({ x: w.wk, y: w.p.estimate! })))!
+    const wres = weekly.map((w) => w.p.estimate! - (wts.intercept + wts.slope * w.wk))
     noiseW = Math.max((mad(wres) ?? 0) * 1.4826, level * 0.005)
   }
   metrics.noiseKg = r1(noiseW)
-  const recentW = weekly.filter((w) => w.wk + 6 > recentCut).map((w) => w.p.e1rm!)
-  const baseW = weekly.filter((w) => w.wk + 6 <= recentCut).map((w) => w.p.e1rm!)
+  const recentW = weekly.filter((w) => w.wk + 6 > recentCut).map((w) => w.p.estimate!)
+  const baseW = weekly.filter((w) => w.wk + 6 <= recentCut).map((w) => w.p.estimate!)
   const recentMedian = median(recentW)
   const baselineMedian = median(baseW)
   metrics.recentMedian = recentMedian !== null ? r1(recentMedian) : null
@@ -316,17 +322,17 @@ export function analyzeSeries(points: readonly SeriesInput[], asOf: LocalDate, c
   metrics.changePct = recentMedian !== null && baselineMedian ? Math.round(((recentMedian - baselineMedian) / baselineMedian) * 1000) / 10 : null
 
   // Last meaningful best: a week whose best beats every earlier week by more than the noise.
-  let runMax = weekly[0]!.p.e1rm!
+  let runMax = weekly[0]!.p.estimate!
   let bestIdx = 0
   for (let i = 1; i < weekly.length; i++) {
-    const v = weekly[i]!.p.e1rm!
+    const v = weekly[i]!.p.estimate!
     if (v > runMax + noiseW) {
       bestIdx = i
       runMax = v
     } else if (v > runMax) runMax = v
   }
   const bestPoint = weekly[bestIdx]!.p
-  metrics.best = r1(Math.max(...use.map((p) => p.e1rm!)))
+  metrics.best = r1(Math.max(...use.map((p) => p.estimate!)))
   metrics.bestDate = bestPoint.localDate
   const bestDay = dayNumber(bestPoint.localDate)
   const trained = [...new Set(all.map((p) => dayNumber(p.localDate)))]
@@ -344,8 +350,8 @@ export function analyzeSeries(points: readonly SeriesInput[], asOf: LocalDate, c
     if (p.topLoad === null) continue
     const k = Math.round(p.topLoad)
     const b = buckets.get(k) ?? { before: [], recent: [] }
-    if (dayNumber(p.localDate) > end - c.recentDays) b.recent.push(p.e1rm!)
-    else b.before.push(p.e1rm!)
+    if (dayNumber(p.localDate) > end - c.recentDays) b.recent.push(p.estimate!)
+    else b.before.push(p.estimate!)
     buckets.set(k, b)
   }
   for (const [k, b] of buckets) {
@@ -356,13 +362,17 @@ export function analyzeSeries(points: readonly SeriesInput[], asOf: LocalDate, c
   }
   metrics.sameLoadGains = sameLoadGains
 
-  const since = xy.filter((p) => p.x >= bestDay && p.x <= dayNumber(use[use.length - 1]!.localDate))
+  // The best itself is left out: it was picked for being high, so a line from it always points down.
+  const since = xy.filter((p) => p.x > bestDay && p.x <= dayNumber(use[use.length - 1]!.localDate))
   const sinceBest = theilSen(since)
   const ended = metrics.weeksSinceBest >= stillRisingWeeks(c) && (!sinceBest || ((sinceBest.slope * 7) / level) * 100 < c.practicalPctPerWeek)
   const rising = !ended && (metrics.slopePctPerWeek ?? 0) >= c.practicalPctPerWeek
   const clearRise = (ts.low !== null && ts.low > 0) || (recentMedian !== null && baselineMedian !== null && recentMedian - baselineMedian > noiseW)
   const recentLow = baselineMedian !== null ? recentW.filter((v) => v < baselineMedian - noiseW).length : 0
   const lighter = metrics.volumeRatio !== null && metrics.volumeRatio < c.deloadVolumeRatio
+  // Of two straight lines, no gain fits better than the usual gain when the slope is under half of it.
+  const slopeSince = since.length >= c.minExposures ? leastSquaresSlope(since) : null
+  const looksFlat = slopeSince === null || ((slopeSince * 7) / level) * 100 < c.usualPctPerWeek / 2
 
   let status: PlateauStatus
   let headline: string
@@ -375,12 +385,17 @@ export function analyzeSeries(points: readonly SeriesInput[], asOf: LocalDate, c
   } else if (metrics.changePct !== null && metrics.changePct <= -c.regressionPct && recentLow >= 2 && ts.slope < 0) {
     status = 'regression'
     headline = `Down ${Math.abs(metrics.changePct)}% versus the previous ${Math.round((c.analysisDays - c.recentDays) / 7)} weeks.`
-  } else if (metrics.weeksSinceBest >= c.plateauMinWeeks && metrics.exposuresSinceBest >= 3) {
+  } else if (metrics.weeksSinceBest >= c.plateauMinWeeks && metrics.exposuresSinceBest >= 3 && looksFlat) {
     status = 'plateau'
     headline = `Potential plateau: no new best beyond normal variation for ${metrics.weeksSinceBest} weeks (${metrics.exposuresSinceBest} sessions).`
   } else {
     status = 'stable'
-    headline = metrics.weeksSinceBest < c.plateauMinWeeks ? 'Holding steady; a recent best is still within a few weeks.' : 'Holding steady.'
+    headline =
+      metrics.weeksSinceBest < c.plateauMinWeeks
+        ? 'Holding steady; a recent best is still within a few weeks.'
+        : looksFlat
+          ? 'Holding steady.'
+          : `Holding steady: no clear new best for ${metrics.weeksSinceBest} weeks, but the sessions since then still fit slow progress.`
   }
   if (comingBack && (status === 'regression' || status === 'plateau')) {
     status = 'deload'

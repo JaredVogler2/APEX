@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import fc from 'fast-check'
 import { addDays } from '../time/time'
-import { buildSeries, e1rmTrend, forecastToTarget, type AnalyticsSet } from './series'
+import { buildSeries, e1rmTrend, type AnalyticsSet } from './series'
 import {
   goalStatus,
+  liftNow,
   meetsStandard,
   supportingTargets,
   type AthleteStandards,
   type GoalLike,
+  type LiftGroup,
 } from './goals'
 import { recentTrainingWeeks, weeklyMetrics, weekStreak } from '../load/metrics'
 import { getExercise } from '../catalog/catalog'
@@ -55,7 +57,10 @@ describe('series and trends', () => {
     ]
     const p = buildSeries(sets).get('bench-press#paused')![0]!
     // 100×5 → 116.67; 105×3 → 115.5; 110×1 → 110 (single is its own value). Warm-up ignored.
-    expect(p.e1rm).toBeCloseTo(116.6667, 3)
+    expect(p.repsOnly).toBeCloseTo(116.6667, 3)
+    // With the 2 reps left on each set: 100 × 7 → 123.33, 105 × 5 → 122.5, 110 × 3 → 121.
+    expect(p.estimate).toBeCloseTo(123.3333, 3)
+    expect(sets.findIndex((x) => x.id === p.estimateSetId)).toBe(0)
     expect(p.bestSingle).toBe(110)
     expect(p.topLoad).toBe(110)
     // Reps left on the heaviest set, for judging how heavy the training really was.
@@ -73,25 +78,15 @@ describe('series and trends', () => {
     )
     const t = e1rmTrend(buildSeries(sets).get('bench-press#paused')!, '2026-10-30')
     expect(t.status).toBe('ok')
-    // +1 kg/week at 5 reps → e1RM +1.1667 kg/week (Epley factor 7/6)
-    expect(t.slopePerWeek!).toBeCloseTo(7 / 6, 6)
+    // +1 kg/week at 5 reps with 2 left → estimated max +1.2333 kg/week (Epley factor 37/30)
+    expect(t.slopePerWeek!).toBeCloseTo(37 / 30, 6)
     expect(t.evidence).toHaveLength(8)
   })
 
-  it('forecast is a range, refuses with sparse data, and never promises', () => {
-    const sets = Array.from({ length: 8 }, (_, i) =>
-      S({
-        localDate: addDays('2026-09-01', i * 7),
-        loadKg: 100 + i + (i % 2 ? 0.8 : -0.8),
-        reps: 5,
-      }),
-    )
-    const t = e1rmTrend(buildSeries(sets).get('bench-press#paused')!, '2026-10-30')
-    const f = forecastToTarget(t, 140)
-    expect(['range', 'beyond-horizon']).toContain(f.status)
-    expect(f.note).toMatch(/not a prediction|too far/)
-    expect(forecastToTarget({ ...t, n: 3 }, 140).status).toBe('insufficient')
-    expect(forecastToTarget(t, 50).status).toBe('reached')
+  it('the same weight with fewer reps left each week is no progress', () => {
+    // A training block asks for 3, then 2, then 1 rep left. Reps alone would call this a rise.
+    const sets = Array.from({ length: 8 }, (_, i) => S({ localDate: addDays('2026-09-01', i * 7), loadKg: 100, reps: 3 + (i % 4), rir: 4 - (i % 4) }))
+    expect(e1rmTrend(buildSeries(sets).get('bench-press#paused')!, '2026-10-30').slopePerWeek!).toBeCloseTo(0, 6)
   })
 
   it('analytics are invariant to record order and scale with units (properties)', () => {
@@ -112,14 +107,14 @@ describe('series and trends', () => {
           }))
           const a = buildSeries(sets)
             .get('bench-press#paused')!
-            .map((p) => p.e1rm)
+            .map((p) => p.repsOnly)
           const b = buildSeries([...sets].reverse())
             .get('bench-press#paused')!
-            .map((p) => p.e1rm)
+            .map((p) => p.repsOnly)
           expect(a).toEqual(b)
           const scaled = buildSeries(sets.map((s) => ({ ...s, loadKg: s.loadKg! * LB })))
             .get('bench-press#paused')!
-            .map((p) => p.e1rm)
+            .map((p) => p.repsOnly)
           scaled.forEach((v, i) => expect(v!).toBeCloseTo(a[i]! * LB, 6))
         },
       ),
@@ -159,6 +154,7 @@ describe('goal status and the 1,000 lb club', () => {
       key: `${lift}-key`,
       loadKg: lb * LB,
       reps: 1,
+      rir: 0,
       verification: 'self-confirmed',
       standard:
         lift === 'bench'
@@ -174,8 +170,7 @@ describe('goal status and the 1,000 lb club', () => {
     sets,
     baselines: [],
     standards: STD,
-    series: buildSeries(sets),
-    canonicalKeyOf: (l: string) => [`${l}-key`],
+    now: (l: LiftGroup) => liftNow(l, buildSeries(sets).get(`${l}-key`) ?? [], [], '2026-11-28'),
     asOf: '2026-11-28',
   })
 
@@ -201,7 +196,7 @@ describe('goal status and the 1,000 lb club', () => {
       single('bench', 330, '2026-11-02', { setType: 'warmup' }),
       single('bench', 330, '2026-11-03', { completed: false }),
       single('bench', 330, '2026-11-04', { standard: { pause: 'touch-and-go', gear: 'raw' } }),
-      S({ localDate: '2026-11-05', key: 'bench-key', loadKg: 300 * LB, reps: 5 }),
+      S({ localDate: '2026-11-05', key: 'bench-key', loadKg: 300 * LB, reps: 5, rir: 0 }),
     ]
     const st = goalStatus(args(sets, benchGoal))
     expect(st.lines[0]!.best).toBeNull()

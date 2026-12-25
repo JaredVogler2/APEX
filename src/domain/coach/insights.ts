@@ -49,7 +49,7 @@ export function deterministicInsights(
   const bench = d.lifts.find((l) => l.lift === 'bench')!
   if (benchGoal && !benchGoal.achieved) {
     const best = benchGoal.lines[0]!.best
-    const est = bench.latestE1rm
+    const est = bench.now?.kg ?? null
     if (!best && est !== null) {
       const gap = benchGoal.targetKg - est
       out.push({
@@ -61,7 +61,7 @@ export function deterministicInsights(
             ? 'Your bench estimate is at goal — a confirmed single will make it count'
             : `Estimated bench is ${f(gap)} from ${f(benchGoal.targetKg)}`,
         body: 'Goals count only completed singles you confirm as meeting your standard. Estimates are a guide; APEX never requires a max test.',
-        evidence: [bench.points.at(-1)?.e1rmSetId].filter((x): x is string => !!x),
+        evidence: [bench.now?.setId].filter((x): x is string => !!x),
         action: { label: 'See bench progress', route: 'lift', liftKey: 'bench' },
       })
     }
@@ -101,7 +101,7 @@ export function deterministicInsights(
       title: 'Squat and deadlift targets for the total',
       body: `To reach your total without trading away the bench goal: squat ≈ ${f(d.supporting.squatKg)} and deadlift ≈ ${f(d.supporting.deadliftKg)} (${d.supporting.basis === 'your-ratio' ? 'based on your current ratio' : 'default ratio until you have data'}).`,
       evidence: [],
-      action: { label: 'Open goals', route: 'progress' },
+      action: { label: 'Open goals', route: 'goals' },
     })
   }
   if (d.body.enoughData && d.body.change28Kg !== null && Math.abs(d.body.change28Kg) >= 1) {
@@ -142,7 +142,7 @@ function trendInsights(l: LiftSummary, f: (kg: number, digits?: number) => strin
         kind: 'trend',
         priority: 50,
         title: `${NAME[l.lift]} trending up ${f(s, 1)}/week`,
-        body: `Estimated max across ${l.trend.n} comparable sessions over ${Math.round(l.trend.spanDays / 7)} weeks.${l.forecast?.status === 'range' ? ` ${l.forecast.note}` : ''}`,
+        body: `Estimated max across ${l.trend.n} comparable sessions over ${Math.round(l.trend.spanDays / 7)} weeks.`,
         evidence: l.trend.evidence,
         action: { label: 'Details', route: 'lift', liftKey: l.lift },
       },

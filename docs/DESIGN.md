@@ -41,14 +41,15 @@ Radius 12/16/20/24 px; spacing on a 4 px grid; motion 120–220 ms, off under re
 ## Information architecture
 Bottom navigation (5 tabs): **Home · Train · Progress · Coach · Settings**. Resilience is reached
 from Train ("Tendon & recovery"), Progress ("Resilience") and its card on Home. Home opens with
-today's workout and its Start button. An active workout shows a persistent "In progress" bar above the
+today's workout and its Start button, then what needs attention and the goals. Goals have their own
+screen, one tap from Home and Progress and in the sidebar on wide screens. An active workout shows a persistent "In progress" bar above the
 nav on every other tab.
 
 ## Core journeys (wireflow)
 ```mermaid
 flowchart TD
   L[First launch] --> W[Welcome: Start · Explore demo]
-  W -->|Start| G[Goal: 1,000 lb total + 315 bench preset · units]
+  W -->|Start| G[Goal: 1,000 lb total + 315 bench preset, own numbers, or train every week · units]
   G --> A[About you — every field skippable]
   A --> B[Known lifts? weight × reps or Skip/calibrate]
   B --> E[Equipment preset: commercial / home / custom]

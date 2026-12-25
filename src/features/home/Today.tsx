@@ -1,6 +1,6 @@
 /**
- * Everything on Home that depends on today's plan: the workout itself, the running goal focus and what
- * stands out. It loads just after the first paint and works the plan out once.
+ * Everything on Home that depends on today's plan: the workout itself, the running goal focus, what
+ * stands out and where the goals stand. It loads just after the first paint and works the plan out once.
  */
 import { useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
@@ -23,6 +23,7 @@ import { Banner } from '../../ui/primitives'
 import { useToastPlacement } from '../../ui/Toast'
 import { ForYou } from '../coach/ForYou'
 import { ExerciseThumbnail } from '../exercises/ExerciseTechnique'
+import { GoalsCard } from '../goals/GoalsCard'
 import { CheckinSheet } from '../resilience/CheckinSheet'
 import { ChangeExerciseSheet } from '../train/ChangeExerciseSheet'
 import { shortSets } from '../train/setText'
@@ -63,8 +64,9 @@ export function Today({ today, active, focus }: { today: LocalDate; active: Sess
     <>
       {card}
       {focus ? <TodayFocusCard focus={focus} asOf={today} /> : null}
-      <div className="mt-4">
+      <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-[1.15fr_1fr]">
         <ForYou planner={plan.state} minutes={Math.round(plan.state?.input.budgetMin ?? profile?.sessionMinutes ?? 50)} />
+        <GoalsCard planner={plan.state} />
       </div>
     </>
   )

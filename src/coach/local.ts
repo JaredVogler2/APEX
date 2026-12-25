@@ -31,14 +31,34 @@ export interface LocalResult extends FinalAnswer {
   source: 'local'
 }
 
-const lowerFirst = (t: string) => (/^[A-Z][a-z]/.test(t) ? t[0]!.toLowerCase() + t.slice(1) : t)
+const lowerFirst = (t: string) => (/^(A |[A-Z][a-z])/.test(t) ? t[0]!.toLowerCase() + t.slice(1) : t)
 /** Ends with exactly one full stop (no "..", no stop after "?" or "!"). */
 const sentence = (t: string) => (/[.!?]$/.test(t.trim()) ? t.trim() : `${t.trim()}.`)
+
+const goalRows = (data: Row | null) => (data?.goals as Row[] | undefined) ?? []
+/** Where one goal stands, with the singles that count for it. */
+const goalPoint = (g: Row): Point => ({
+  type: 'observation',
+  text: `${g.title as string}: ${lowerFirst(g.outlook as string)}. ${g.inBrief as string}.`,
+  evidence: [g.ref as string, ...((g.qualifyingSets as string[] | undefined) ?? []).slice(0, 3)],
+})
+const changeText = (c: Row | null) => (c ? [c.title as string, c.detail as string, (c.test as string | null) ?? ''].filter(Boolean).map(sentence).join(' ') : '')
 
 export async function localAnswer(call: IntentCall, env: CoachEnv): Promise<LocalResult> {
   const local: CoachEnv = { ...env, consent: ALL }
   const registry = new EvidenceRegistry()
   const proposals = new ProposalStore()
+  /** The one change for the first finding, ready to accept. */
+  const offerFirst = () => {
+    const item = local.limiters?.(ALL).items[0]
+    if (!item) return
+    try {
+      const p = buildFromLimiter(local, item)
+      if (p) proposals.add(p)
+    } catch (e) {
+      if (!(e instanceof ProposalError)) throw e
+    }
+  }
   const sharedCategories = new Set<DataCategory>()
   const read = async (name: ToolName, input: Row = {}): Promise<Row | null> => {
     const r = await runTool(name, input, TOOL_NAMES, local, { proposals })
@@ -268,20 +288,30 @@ export async function localAnswer(call: IntentCall, env: CoachEnv): Promise<Loca
       return answer({ headline: `Last ${weeks} weeks compared with the ${weeks} before.`, points })
     }
     case 'goal-status': {
-      const data = await read('get_goal_status')
-      const goals = (data?.goals as Row[] | undefined) ?? []
-      const points = goals.map((g): Point => ({
-        type: 'observation',
-        text: g.achieved
-          ? `${g.title as string}: achieved (${g.achievedValue as string}).`
-          : `${g.title as string}: ${g.remaining ? `${g.remaining as string} to go` : 'no confirmed result yet'}${g.estimatedTotalFromEstimates ? `; estimates put you at ${g.estimatedTotalFromEstimates as string}` : ''}.`,
-        evidence: [g.ref as string, ...((g.qualifyingSets as string[]) ?? []).slice(0, 3)],
-      }))
+      const rows = goalRows(await read('get_goal_status'))
+      if (!rows.length)
+        return answer({
+          kind: 'insufficient-data',
+          headline: 'No goals set yet.',
+          summary: 'A goal decides what your plan puts first: a weight, a muscle, your tendons or simply training every week.',
+        })
+      const behind = rows.filter((g) => g.needsWork)
+      const points = [...behind, ...rows.filter((g) => !g.needsWork)].slice(0, 6).map(goalPoint)
+      // What matters most for reaching them is the ranked answer's first finding.
+      const ranked = await read('get_limiters')
+      const [top] = (ranked?.findings as Row[] | undefined) ?? []
+      if (top) {
+        points.push({ type: 'recommendation', text: `What matters most now: ${lowerFirst(sentence(top.title as string))} ${changeText(top.suggestedChange as Row | null)}`.trim(), evidence: [top.ref as string] })
+        offerFirst()
+      }
+      const n = behind.length
       return answer({
-        headline: goals.length
-          ? `${goals.filter((g) => g.achieved).length} of ${goals.length} goals achieved.`
-          : 'No goals set yet.',
-        summary: 'Goals count confirmed singles only; estimates are shown separately.',
+        headline: n
+          ? `${n} of ${rows.length} ${rows.length === 1 ? 'goal' : 'goals'} ${n === 1 ? 'needs' : 'need'} attention${n <= 2 ? `: ${inWords(behind.map((g) => g.title as string))}` : ''}.`
+          : rows.length === 1
+            ? `${rows[0]!.title as string}: ${lowerFirst(rows[0]!.outlook as string)}.`
+            : `None of your ${rows.length} goals is behind.`,
+        summary: 'A strength goal is reached by confirmed singles only. Dates and odds are a forecast, not a promise.',
         points,
       })
     }
@@ -330,29 +360,12 @@ export async function localAnswer(call: IntentCall, env: CoachEnv): Promise<Loca
         const change = top.suggestedChange as Row | null
         points.push({ type: 'observation', text: top.why as string, evidence })
         if (cause) points.push({ type: 'hypothesis', text: `${cause.title}: ${sentence(lowerFirst(cause.facts[0] ?? ''))}`, evidence })
-        if (change)
-          points.push({
-            type: 'recommendation',
-            text: [change.title as string, change.detail as string, (change.test as string | null) ?? ''].filter(Boolean).map(sentence).join(' '),
-            evidence,
-          })
-        const item = local.limiters?.(ALL).items[0]
-        if (item)
-          try {
-            const p = buildFromLimiter(local, item)
-            if (p) proposals.add(p)
-          } catch (e) {
-            if (!(e instanceof ProposalError)) throw e
-          }
+        if (change) points.push({ type: 'recommendation', text: changeText(change), evidence })
+        offerFirst()
       }
       for (const r of rest.slice(0, 2)) points.push({ type: 'observation', text: `Also worth a look: ${lowerFirst(sentence(r.title as string))} ${r.why as string}`, evidence: [r.ref as string] })
-      const goals = ((await read('get_goal_status'))?.goals as Row[] | undefined) ?? []
-      for (const g of goals.filter((x) => !x.achieved).slice(0, 2))
-        points.push({
-          type: 'observation',
-          text: `${g.title as string}: ${g.remaining ? `${g.remaining as string} to go` : 'no confirmed result yet'}${g.estimatedTotalFromEstimates ? ` (estimates: ${g.estimatedTotalFromEstimates as string})` : ''}.`,
-          evidence: [g.ref as string],
-        })
+      const goals = goalRows(await read('get_goal_status')).filter((g) => !g.achieved)
+      points.push(...[...goals.filter((g) => g.needsWork), ...goals.filter((g) => !g.needsWork)].slice(0, 2).map(goalPoint))
       const tendon = ((await read('get_tendon_exposure'))?.areas as Row[] | undefined) ?? []
       const area = tendon.find((x) => x.differsFromUsual)
       if (area) points.push({ type: 'uncertainty', text: `${area.area as string}: ${area.status as string}.`, evidence: [area.ref as string] })
@@ -533,22 +546,22 @@ export async function localAnswer(call: IntentCall, env: CoachEnv): Promise<Loca
           const t = r.trendPerWeek as Row
           return {
             type: 'observation',
-            text: `${r.lift as string}: estimate ${(r.latestEstimatedMax as string) ?? '—'}, ${t.slope ? `${t.slope as string}/week (range ${t.low as string} to ${t.high as string})` : `trend: ${(t.reason as string) ?? 'not enough data'}`} over ${r.comparableSessions as number} sessions.`,
+            text: `${r.lift as string}: estimate ${(r.estimatedMax as string) ?? '—'}, ${t.slope ? `${t.slope as string}/week (range ${t.low as string} to ${t.high as string})` : `trend: ${(t.reason as string) ?? 'not enough data'}`} over ${r.comparableSessions as number} sessions.`,
             evidence: [r.ref as string],
           }
         }),
       })
     }
     case 'forecast': {
-      const data = await read('get_strength_trends')
-      const rows = ((data?.lifts as Row[] | undefined) ?? []).filter((r) => r.forecast)
+      const rows = goalRows(await read('get_goal_status')).filter((g) => g.target)
+      const basis = rows.flatMap((g) => (g.forecastBasis ? [{ type: 'uncertainty' as const, text: g.forecastBasis as string, evidence: [g.ref as string] }] : []))
       return answer({
-        headline: 'Scenario ranges if current trends continued — not promises.',
-        points: rows.map((r): Point => ({
-          type: 'uncertainty',
-          text: `${r.lift as string}: ${(r.forecast as Row).note as string}`,
-          evidence: [r.ref as string],
-        })),
+        headline: 'When your strength goals are likely: a forecast, not a promise.',
+        summary: 'It blends your own trend with what lifters at your level usually gain, and gets sharper as you log.',
+        points: [
+          ...rows.map((g): Point => ({ type: 'hypothesis', text: `${g.title as string}: ${lowerFirst(g.outlook as string)}. ${(g.facts as string[]).filter((f) => /^(Even odds|Needed|Expected)/.test(f)).map(sentence).join(' ')}`.trim(), evidence: [g.ref as string] })),
+          ...basis.filter((p, i) => basis.findIndex((q) => q.text === p.text) === i),
+        ].slice(0, 8),
       })
     }
     case 'review-conditioning': {

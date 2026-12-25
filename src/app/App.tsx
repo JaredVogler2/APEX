@@ -35,9 +35,8 @@ const SettingsDisplay = lazy(() =>
 const SettingsProfile = lazy(() =>
   import('../features/settings/SettingsProfile').then((m) => ({ default: m.SettingsProfile })),
 )
-const SettingsGoals = lazy(() =>
-  import('../features/settings/SettingsGoals').then((m) => ({ default: m.SettingsGoals })),
-)
+const GoalsScreen = lazy(() => import('../features/goals/GoalsScreen').then((m) => ({ default: m.GoalsScreen })))
+const GoalScreen = lazy(() => import('../features/goals/GoalScreen').then((m) => ({ default: m.GoalScreen })))
 const SettingsAbout = lazy(() =>
   import('../features/settings/SettingsAbout').then((m) => ({ default: m.SettingsAbout })),
 )
@@ -155,6 +154,10 @@ function Screen({ route }: { route: Route }): ReactNode {
       return <PlanScreen />
     case 'plan-changes':
       return <PlanChangesScreen />
+    case 'goals':
+      return <GoalsScreen />
+    case 'goal':
+      return <GoalScreen key={route.id} id={route.id} />
     case 'exercises':
       return <ExercisesScreen />
     case 'exercise':
@@ -170,7 +173,7 @@ function Screen({ route }: { route: Route }): ReactNode {
         case 'profile':
           return <SettingsProfile />
         case 'goals':
-          return <SettingsGoals />
+          return <GoalsScreen />
         case 'about':
           return <SettingsAbout />
         case 'privacy':

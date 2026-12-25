@@ -12,8 +12,9 @@ describe('onboarding', () => {
     expect(profile?.sessionMinutes).toBe(50)
     const goals = await listGoals(db)
     expect(goals.map((g) => g.title)).toEqual(['1,000 lb total', '315 lb bench'])
-    expect(goals[0]!.targetKg).toBeCloseTo(toKg(1000, 'lb'), 9)
-    expect(goals[1]!.independent).toBe(true)
+    expect(goals[0]).toMatchObject({ kind: 'total', targetDate: null })
+    expect(goals[0]!.kind === 'total' && goals[0]!.targetKg).toBeCloseTo(toKg(1000, 'lb'), 9)
+    expect(goals[1]).toMatchObject({ kind: 'lift', lifts: ['bench'], independent: true })
     const baselines = await listBaselines(db)
     expect(baselines).toHaveLength(1)
     expect(baselines[0]!.source).toBe('baseline')
@@ -27,6 +28,7 @@ describe('onboarding', () => {
     await completeOnboarding(testCtx(db), {
       ...SYNTHETIC_ONBOARDING,
       goalPreset: 'general',
+      trainingDaysPerWeek: null,
       baselines: [],
       bodyMass: null,
       equipmentPreset: null,
@@ -35,6 +37,17 @@ describe('onboarding', () => {
     expect(await db.baselines.count()).toBe(0)
     expect(await db.bodyMetrics.count()).toBe(0)
     expect(await db.equipment.count()).toBe(0)
+  })
+
+  it('general strength starts with training as often as the athlete said', async () => {
+    const goals = async (over: Partial<typeof SYNTHETIC_ONBOARDING>) => {
+      const db = testDb()
+      await completeOnboarding(testCtx(db), { ...SYNTHETIC_ONBOARDING, goalPreset: 'general', baselines: [], ...over })
+      return (await listGoals(db)).map((g) => g.title)
+    }
+    expect(await goals({ trainingDaysPerWeek: 4, weeklyPlan: null })).toEqual(['Train 4 days a week'])
+    // The plan they start with decides, so that it can hold the goal.
+    expect(await goals({ trainingDaysPerWeek: 5, weeklyPlan: { templateId: 'novice-3' } })).toEqual(['Train 3 days a week'])
   })
 
   it('rolls back everything when any record is invalid', async () => {

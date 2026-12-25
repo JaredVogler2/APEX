@@ -31,6 +31,23 @@ const SURE: Record<Limiter['confidence'], { label: string; tone: 'info' | 'neutr
 /** With this many changes at once, nobody can tell which one helped. */
 const MANY = 3
 
+/** One finding of the ranked answer on its own, for a screen it concerns. */
+export function LimiterAdvice({ item, planner }: { item: Limiter; planner: PlannerState }) {
+  const changes = usePlanChanges(planner.editEffects)
+  return (
+    <Card as="article" className="space-y-4" data-testid="limiter">
+      <div>
+        <Badge tone={SURE[item.confidence].tone}>{SURE[item.confidence].label}</Badge>
+        <h3 className="mt-1.5 text-[20px] font-bold leading-tight">{item.title}</h3>
+        <p className="mt-1 text-[15px] text-text-2">{item.why}</p>
+      </div>
+      <Findings item={item} planner={planner} running={runningOf(changes ?? [])} />
+    </Card>
+  )
+}
+
+const runningOf = (changes: readonly PlanChange[]) => changes.filter((c) => c.kind !== 'plan' || c.by !== SOURCE_LABEL.athlete)
+
 /** "What's holding you back?": the first finding in full with one thing to do, the rest a tap away. */
 export function HoldingBack({ planner }: { planner: PlannerState | null }) {
   const answer = useLimiters(planner)
@@ -43,7 +60,7 @@ export function HoldingBack({ planner }: { planner: PlannerState | null }) {
       </section>
     )
   const [top, ...rest] = answer.items
-  const running = changes.filter((c) => c.kind !== 'plan' || c.by !== SOURCE_LABEL.athlete)
+  const running = runningOf(changes)
   return (
     <section aria-labelledby="holding-back" data-testid="holding-back">
       <SectionTitle id="holding-back">What’s holding you back</SectionTitle>

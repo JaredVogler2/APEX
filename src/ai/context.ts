@@ -69,13 +69,13 @@ function trainingFragment(input: ContextInput): ContextFragment | null {
   }
   lines.push(`Total logged sessions: ${d.totalSessions}. Weekly streak: ${d.streakWeeks}.`)
   for (const l of d.lifts) {
-    if (l.latestE1rm === null && l.bestSingleAllTime === null) continue
+    if (!l.now && l.bestSingleAllTime === null) continue
     const slope =
       l.trend.status === 'ok' && l.trend.slopePerWeek !== null
         ? `${l.trend.slopePerWeek >= 0 ? '+' : ''}${formatMass(l.trend.slopePerWeek, input.unit, { decimals: 1 })}/week`
         : 'not enough data for a trend'
     lines.push(
-      `${LIFT_NAME[l.lift]}: estimated max ${m(l.latestE1rm)} (best 12 weeks ${m(l.bestE1rm84d)}), best actual single ${m(l.bestSingleAllTime)}, trend ${slope}${l.targetKg !== null ? `, target ${m(l.targetKg)}` : ''}.`,
+      `${LIFT_NAME[l.lift]}: estimated max ${m(l.now?.kg ?? null)}${l.now?.from === 'entered' ? ' (from a set entered at setup, nothing logged yet)' : l.now && !l.now.recent ? ' (from more than eight weeks ago)' : ''}, best actual single ${m(l.bestSingleAllTime)}, trend ${slope}${l.targetKg !== null ? `, target ${m(l.targetKg)}` : ''}.`,
     )
   }
   for (const g of d.goals) {

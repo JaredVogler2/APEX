@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
-import { onboardSkipping } from './helpers'
+import { goalRow, onboardSkipping } from './helpers'
 
 async function demo(page: Page) {
   await page.goto('/')
@@ -14,7 +14,8 @@ async function demo(page: Page) {
 test.describe('analytics and progress', () => {
   test('new athlete sees honest empty states, never invented numbers', async ({ page }) => {
     await onboardSkipping(page)
-    await expect(page.getByText('Log bench press sets to see an estimated max.')).toBeVisible()
+    await expect(goalRow(page, '315 lb bench')).toContainText('No estimated max yet for bench')
+    await expect(goalRow(page, '315 lb bench')).toContainText('Needs a first set')
     await page.goto('/progress')
     await expect(page.getByText('No training logged yet')).toBeVisible()
     await expect(page.getByTestId('holding-back').getByRole('heading', { name: 'Too early to say' })).toBeVisible()
@@ -26,20 +27,20 @@ test.describe('analytics and progress', () => {
     page,
   }) => {
     await demo(page)
-    await expect(page.getByText('Best confirmed single')).toBeVisible()
-    await expect(page.getByText(/^Estimated max [\d,.]+ lb \(vertical marker\)$/)).toBeVisible()
+    // On the goal: what was lifted, and what the sets suggest, each with its own name.
+    await goalRow(page, '315 lb bench').click()
+    await expect(page.getByTestId('goal-now')).toContainText(/Estimated max now\s*[\d,.]+ lb/)
+    await expect(page.getByTestId('goal-now')).toContainText(/Confirmed [\d,.]+ lb/)
+    await expect(page.getByTestId('goal-forecast')).toContainText('It’s a forecast, not a promise.')
     await page.goto('/progress/lift/bench')
     await expect(page.getByRole('heading', { name: 'Bench press', level: 1 })).toBeVisible()
-    await expect(page.getByText('Estimated max (from sets)', { exact: true })).toBeVisible()
+    await expect(page.getByText('Estimated max', { exact: true })).toBeVisible()
     await expect(page.getByText('Actual singles', { exact: true })).toBeVisible()
     await expect(page.getByRole('link', { name: /View .*rep record workout/ }).first()).toBeVisible()
     await page.getByRole('button', { name: 'Show as table' }).click()
     await expect(page.getByRole('columnheader', { name: 'Est. max (lb)' })).toBeVisible()
-    await expect(
-      page.getByText(
-        /scenario, not a prediction|projection needs|too far to project|No upward trend/,
-      ),
-    ).toBeVisible()
+    // The lift leads to the goals it counts toward, with the same odds as everywhere else.
+    await expect(page.getByRole('list', { name: 'Goals for this lift' }).getByTestId('goal-row')).toHaveCount(2)
     const scan = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
     expect(
       scan.violations
@@ -55,9 +56,10 @@ test.describe('analytics and progress', () => {
     await expect(overview.getByText('Effort recorded')).toBeVisible()
     await expect(overview.getByRole('link', { name: 'Workout history' })).toHaveAttribute('href', '/train/history')
     await expect(page.getByRole('img', { name: /^Logged hard sets by week/ })).toBeVisible()
+    await goalRow(page, '1,000 lb total').click()
     await expect(page.getByText(/Rolling best total/)).toBeVisible()
     await expect(page.getByText(/Best same-day total/)).toBeVisible()
-    await expect(page.getByText(/never counted as an achievement/)).toBeVisible()
+    await expect(page.getByText(/^Estimated total: .*never counted as reached/)).toBeVisible()
     await expect(page.getByText(/Planning targets to reach the total/)).toBeVisible()
   })
 

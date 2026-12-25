@@ -2,17 +2,14 @@
  * What the log says about each exercise, in the form the planner needs. Pure: the same log always
  * gives the same answers, and the app and the long-run tests share this code.
  *
- *  - Effort counts. Reps left in reserve are part of what a set shows about strength, so 200 × 3
- *    with 2 left is worth more than 200 × 3 to failure. Without this, following the plan would lower
- *    every weight a little each session.
- *  - Blank is not zero. When reps left were not logged but every planned rep was done, the set is
- *    assumed to have gone as planned. Progression then asks for two clean sessions, not one.
+ *  - Estimated maxes follow the one rule every screen uses (strength/estimate.ts): reps left count,
+ *    and a blank is taken as planned. Progression then asks for two clean sessions, not one.
  *  - Deliberately light sessions (lighter week, low readiness) are not mistaken for lost strength.
  *  - Back-offs, drop sets and warm-ups never set the next target.
  */
 import { getExercise, liftFamily } from '../catalog/catalog'
 import type { CatalogExercise } from '../catalog/types'
-import { epley } from '../strength/e1rm'
+import { effortEstimate, ESTIMATE_DAYS, estimateNow, isMainWork, loggedReserve, missedReps } from '../strength/estimate'
 import { dayNumber, type LocalDate } from '../time/time'
 import type { LastHold, LastSet } from './progression'
 
@@ -46,35 +43,12 @@ export interface LastSetQuery {
   side?: 'left' | 'right'
 }
 
-/** Estimates look back this far; older sets describe a different athlete. */
-export const ESTIMATE_DAYS = 56
 /** A comparable set older than this no longer anchors the next target. */
 export const ANCHOR_DAYS = 42
-/** Reserve above this is a guess; count no more than this toward an estimate. */
-const MAX_RESERVE = 5
-/** High-rep sets say little about a one-rep max, so reps + reserve is capped here. */
-const MAX_EFFECTIVE_REPS = 12
-
-/** Reps left as logged (RIR, or 10 − RPE), or null when the athlete left effort blank. */
-export function loggedReserve(s: Pick<LoggedWork, 'rir' | 'rpe'>): number | null {
-  return s.rir ?? (s.rpe !== null ? Math.max(0, 10 - s.rpe) : null)
-}
-
-export function missedReps(s: Pick<LoggedWork, 'completed' | 'failedReps' | 'reps' | 'planned'>): boolean {
-  return !s.completed || (s.failedReps ?? 0) > 0 || (s.planned?.targetReps != null && s.reps !== null && s.reps < s.planned.targetReps)
-}
-
-/** Strength shown by one set, counting reps left. Missed sets had nothing left. */
-export function effortEstimate(s: LoggedWork): number | null {
-  if (s.loadKg === null || !(s.loadKg > 0) || s.reps === null || s.reps < 1) return null
-  const reserve = missedReps(s) ? 0 : (loggedReserve(s) ?? s.planned?.targetRir ?? 0)
-  const reps = Math.min(MAX_EFFECTIVE_REPS, s.reps + Math.min(MAX_RESERVE, reserve))
-  return reps <= 1 ? s.loadKg : epley(s.loadKg, reps)
-}
 
 const isWork = (s: LoggedWork) => s.setType !== 'warmup'
 /** Sets that can anchor the next target: the main work of a session, not what came after it. */
-const canAnchor = (s: LoggedWork) => s.setType === 'top' || s.setType === 'working' || s.setType === 'amrap'
+const canAnchor = (s: LoggedWork) => isMainWork(s.setType)
 /** Body-weight and band work has no load of its own; treat it as zero added. */
 const carriesNoLoad = (ex: CatalogExercise | undefined) =>
   ex?.loadConvention === 'bodyweight-plus' || ex?.loadConvention === 'none' || ex?.loadConvention === 'band' || ex?.loadConvention === 'assistance'
@@ -91,26 +65,28 @@ function bySession(sets: readonly LoggedWork[]): LoggedWork[][] {
   return [...groups.values()].sort((a, b) => latest(b) - latest(a))
 }
 
-/**
- * Estimated max for planning (not a record): the best of the last three sessions within 56 days, or
- * the newest session alone when it missed reps.
- */
-export function planningEstimate(sets: readonly LoggedWork[], asOf: LocalDate): number | null {
-  const since = dayNumber(asOf) - ESTIMATE_DAYS
-  const recent = bySession(sets.filter((s) => isWork(s) && dayNumber(s.localDate) >= since && effortEstimate(s) !== null)).slice(0, 3)
-  if (!recent.length) return null
-  const best = (g: LoggedWork[]) => Math.max(...g.map((s) => effortEstimate(s)!))
-  if (recent[0]!.some((s) => canAnchor(s) && missedReps(s))) return best(recent[0]!)
-  return Math.max(...recent.map(best))
-}
-
-/** Workouts of the last eight weeks that say something about an exercise's max, oldest first. */
-export function estimateSessions(sets: readonly LoggedWork[], asOf: LocalDate): { id: string; on: LocalDate }[] {
+/** Workouts of the last eight weeks that say something about an exercise's max, newest first. */
+function estimating(sets: readonly LoggedWork[], asOf: LocalDate): LoggedWork[][] {
   const since = dayNumber(asOf) - ESTIMATE_DAYS
   return bySession(sets.filter((s) => isWork(s) && dayNumber(s.localDate) >= since && effortEstimate(s) !== null))
+}
+
+/** An exercise's estimated max (not a record), by the rule every screen uses. */
+export function planningEstimate(sets: readonly LoggedWork[], asOf: LocalDate): number | null {
+  const workouts = estimating(sets, asOf).map((g) => ({
+    localDate: g[0]!.localDate,
+    at: Math.max(...g.map((s) => s.completedAt)),
+    estimate: Math.max(...g.map((s) => effortEstimate(s)!)),
+    missed: g.some((s) => canAnchor(s) && missedReps(s)),
+  }))
+  return estimateNow(workouts, asOf)?.estimate ?? null
+}
+
+/** The workouts an estimate rests on, oldest first. */
+export const estimateSessions = (sets: readonly LoggedWork[], asOf: LocalDate): { id: string; on: LocalDate }[] =>
+  estimating(sets, asOf)
     .map((g) => ({ id: g[0]!.sessionId, on: g[0]!.localDate }))
     .reverse()
-}
 
 interface SessionAnchor {
   loadKg: number

@@ -183,12 +183,12 @@ const names = (lifts: readonly LiftKey[]) => inWords(lifts.map(lower))
 const upperFirst = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 const r1 = (x: number) => Math.round(x * 10) / 10
 const percent = (x: number) => `${Math.round(x * 100)}%`
-const bestOf = (l: LiftSummary) => l.bestE1rm84d ?? l.latestE1rm
+const worth = (l: LiftSummary) => l.now?.kg ?? null
 
 /** What the finders share: which lifts matter, how far each is from its goal, and what already runs. */
 function facts(i: LimiterInput) {
   const pending = new Set(i.dash.goals.filter((g) => !g.achieved && g.kind !== 'bodyweight').flatMap((g) => g.lines.map((l) => l.lift)))
-  const gap = Object.fromEntries(i.dash.lifts.map((l) => [l.lift, bestOf(l) && l.targetKg ? Math.min(1, Math.max(0, 1 - bestOf(l)! / l.targetKg)) : 0])) as Partial<Record<LiftKey, number>>
+  const gap = Object.fromEntries(i.dash.lifts.map((l) => [l.lift, worth(l) && l.targetKg ? Math.min(1, Math.max(0, 1 - worth(l)! / l.targetKg)) : 0])) as Partial<Record<LiftKey, number>>
   const on = i.interventions.filter((x) => x.status === 'active' && inEffect({ ...x }, i.asOf))
   const held = new Set(LIFTS.filter((l) => checkExercise(getExercise(COMPETITION_LIFT[l])!, i.safety).mode !== 'ok'))
   return {
@@ -210,7 +210,7 @@ type Facts = ReturnType<typeof facts>
 /** How far a lift is from its goal, as one line of evidence. `kg` is the estimate the card already shows. */
 function goalLine(i: LimiterInput, lift: LiftKey, kg?: number): Limiter['evidence'] {
   const l = i.dash.lifts.find((x) => x.lift === lift)
-  const best = kg ?? (l && bestOf(l))
+  const best = kg ?? (l && worth(l))
   if (!best || !l?.targetKg || best >= l.targetKg) return []
   return [{ label: 'Goal', value: `${i.formatMax(l.targetKg)}, about ${i.formatMax(l.targetKg - best)} to go` }]
 }

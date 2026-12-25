@@ -20,6 +20,8 @@ export type Route =
   | { name: 'history' }
   | { name: 'plan' }
   | { name: 'plan-changes' }
+  | { name: 'goals' }
+  | { name: 'goal'; id: string }
   | { name: 'exercises' }
   | { name: 'exercise'; id: string }
   | { name: 'progress' }
@@ -83,6 +85,10 @@ export function parseRoute(pathname: string): Route {
       if (validId && c === undefined) return { name: 'session', id: id! }
       if (validId && c === 'review') return { name: 'session-review', id: id! }
       break
+    case 'goals':
+      if (b === undefined) return { name: 'goals' }
+      if (validId && c === undefined) return { name: 'goal', id: id! }
+      break
     case 'exercises':
       if (b === undefined) return { name: 'exercises' }
       if (validId) return { name: 'exercise', id: id! }
@@ -140,6 +146,10 @@ export function href(route: Route): string {
       return `/session/${e(route.id)}`
     case 'session-review':
       return `/session/${e(route.id)}/review`
+    case 'goals':
+      return '/goals'
+    case 'goal':
+      return `/goals/${e(route.id)}`
     case 'exercises':
       return '/exercises'
     case 'exercise':

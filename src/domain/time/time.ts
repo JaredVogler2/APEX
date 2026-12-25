@@ -119,6 +119,9 @@ export function formatLocalDate(date: LocalDate, opts: { withYear?: boolean; wit
   return opts.withWeekday ? `${WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]}, ${text}` : text
 }
 
+/** Month and year, for dates that aren't exact to the day: "Aug 2027". */
+export const formatMonth = (date: LocalDate): string => `${MONTHS[Number(date.slice(5, 7)) - 1]} ${date.slice(0, 4)}`
+
 export interface Clock {
   now(): EpochMs
   timeZone(): string

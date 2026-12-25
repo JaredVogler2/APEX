@@ -3,7 +3,9 @@
  * this adds up to two accessories for muscles the other days leave well short, when there is time or
  * when they matter more than a third accessory set or the least needed optional exercise.
  *
- * Main and supporting lifts, accepted changes, goal work and tendon work are never touched. What a
+ * A muscle the athlete has a goal for comes first: any optional work gives way to it, until its
+ * weekly sets are reached. Main and supporting lifts, accepted changes, goal work and tendon work are
+ * never touched. What a
  * day always gets is decided from a normal week (see week.ts), and what it had last time stays unless
  * something else helps clearly more. The log also adds back what was cut short. Pure.
  */
@@ -13,7 +15,7 @@ import type { CatalogExercise } from '../catalog/types'
 import type { MuscleSets } from '../load/metrics'
 import { checkExercise } from '../resilience/safety'
 import type { TimeBreakdown } from '../timing/timeModel'
-import { coverScore, covered, regionWeight, weekTargets, withPlanned, type CoverRules } from './coverage'
+import { coverRules, coverScore, regionCredit, regionWeight, withPlanned } from './coverage'
 import { dropLastSet, workSets, type Trim } from './fit'
 import type { PlannedSlot, PlannerInput, SessionPlan } from './generate'
 import { reviewSets, supportWork } from './prescribe'
@@ -30,6 +32,8 @@ const KEEP = 0.02
 const CLEARLY_BETTER = 1.5
 /** A heavier week can take a minute or two longer. That can cost it a turn, not its place. */
 const SLACK_SEC = 120
+/** For a goal, the next best exercises get a try when the first takes too long for the minutes left. */
+const GOAL_TRIES = 3
 /** An exercise done this recently keeps its place, so progress carries on. */
 const RECENT_DAYS = 42
 /** Fewer missing sets than this isn't worth catching up on. */
@@ -44,11 +48,14 @@ type Estimate = (slots: Slots) => TimeBreakdown
 /** Optional work chosen by the plan itself; everything else was chosen by the athlete or for a goal. */
 const flexible = (s: PlannedSlot) => s.role === 'accessory' && !s.editId && !s.today && !s.focusId && !s.from
 
+/** The best direct exercise for a muscle group. */
+export const directExercise = (region: BodyRegionId, input: PlannerInput, exclude: ReadonlySet<string>): CatalogExercise | null => directExercises(region, input, exclude)[0] ?? null
+
 /**
- * The best direct exercise for a muscle group: one the athlete is already progressing on, then a
+ * Direct exercises for a muscle group, best first: one the athlete is already progressing on, then a
  * favourite, then one that can be loaded in small steps and takes little time.
  */
-export function directExercise(region: BodyRegionId, input: PlannerInput, exclude: ReadonlySet<string>): CatalogExercise | null {
+function directExercises(region: BodyRegionId, input: PlannerInput, exclude: ReadonlySet<string>): CatalogExercise[] {
   const inventory = input.inventory?.kinds.size ? input.inventory : TYPICAL_GYM
   const muscles = REGION_INFO[region].muscles
   const planned = new Set(input.template.days.flatMap((d) => d.slots.map((s) => s.exerciseId)))
@@ -65,7 +72,7 @@ export function directExercise(region: BodyRegionId, input: PlannerInput, exclud
       seconds / 300
     )
   }
-  return input.pool.filter((ex) => ex.primary.some((m) => muscles.includes(m)) && !exclude.has(ex.id) && canAdd(ex, input, inventory)).sort((a, b) => value(b) - value(a) || a.id.localeCompare(b.id))[0] ?? null
+  return input.pool.filter((ex) => ex.primary.some((m) => muscles.includes(m)) && !exclude.has(ex.id) && canAdd(ex, input, inventory)).sort((a, b) => value(b) - value(a) || a.id.localeCompare(b.id))
 }
 
 /** Easy to recover from, wanted, available, and clear of anything that hurts. */
@@ -81,13 +88,12 @@ function balancer(input: PlannerInput, plan: SessionPlan, estimate: Estimate, re
   const nameOf = (id: string) => exerciseOf(id)?.name ?? id
   // A lighter week needs less of everything.
   const scale = plan.phase === 'review' ? 0.6 : 1
-  const rules: CoverRules = {
-    targets: weekTargets(withPlanned(rest, plan.slots, exerciseOf), { raise: input.moreFor, scale }),
-    raise: input.moreFor,
-    ignore: input.leaveAsIs,
-  }
+  const rules = coverRules(withPlanned(rest, plan.slots, exerciseOf), { raise: input.moreFor, scale, ignore: input.leaveAsIs })
   const week = (slots: Slots) => withPlanned(rest, slots, exerciseOf)
   const score = (slots: Slots) => coverScore(week(slots), rules)
+  /** The same for the muscles with a goal alone. */
+  const goals = BODY_REGIONS.filter((r) => input.moreFor?.[r])
+  const goalScore = (slots: Slots) => goals.reduce((t, r) => t + regionCredit(week(slots), r, rules), 0)
   const time = (slots: Slots) => estimate(slots).total
 
   function itemFor(region: BodyRegionId, ex: CatalogExercise, sets: number, slots: Slots, why?: string): PlannedSlot {
@@ -116,7 +122,7 @@ function balancer(input: PlannerInput, plan: SessionPlan, estimate: Estimate, re
     return { slots: next, traded }
   }
 
-  const missing = (slots: Slots, r: BodyRegionId) => (input.leaveAsIs?.has(r) ? 0 : regionWeight(r, input.moreFor) * (1 - covered(regionSets(week(slots), r), rules.targets[r])))
+  const missing = (slots: Slots, r: BodyRegionId) => (input.leaveAsIs?.has(r) ? 0 : regionWeight(r, input.moreFor) - regionCredit(week(slots), r, rules))
 
   /** Says what gave way, so nothing disappears without a word. */
   function done(slots: Slots, left: readonly Trim[] = []): SessionPlan {
@@ -134,36 +140,41 @@ function balancer(input: PlannerInput, plan: SessionPlan, estimate: Estimate, re
     return { ...plan, slots: [...slots], estimate: estimate(slots), trimmed: [...plan.trimmed.filter((t) => !changed.has(t.exerciseId)), ...gaveWay, ...left] }
   }
 
-  return { rules, week, score, itemFor, makeRoom, missing, done, exerciseOf, nameOf }
+  return { rules, week, score, goalScore, itemFor, makeRoom, missing, done, exerciseOf, nameOf }
 }
 
 const canBalance = (input: PlannerInput, plan: SessionPlan) => plan.feasible && !plan.blocked && input.readiness !== 'low'
 
-/** Picks the extra work a plan day should always have, given what the other days hold. */
+/** Picks the extra work a plan day should always have, given what the other days hold. Goals come first. */
 export function chooseExtraWork(input: PlannerInput, plan: SessionPlan, estimate: Estimate, others: MuscleSets): SessionPlan {
   if (!canBalance(input, plan)) return plan
   const b = balancer(input, plan, estimate, others)
   const usual = input.lastTimes?.get(plan.dayKey)
   let slots: PlannedSlot[] = [...plan.slots]
   for (let n = 0; n < MAX_ITEMS && slots.length < MAX_EXERCISES; n++) {
-    const before = b.score(slots)
+    const [before, goalBefore] = [b.score(slots), b.goalScore(slots)]
     const used = new Set(slots.map((s) => s.exerciseId))
-    const options = BODY_REGIONS.filter((r) => b.missing(slots, r) >= WORTH.spare)
-      .sort((x, y) => b.missing(slots, y) - b.missing(slots, x) || BODY_REGIONS.indexOf(x) - BODY_REGIONS.indexOf(y))
-      .slice(0, 5)
-      .flatMap((region) => {
-        const ex = directExercise(region, input, used)
-        if (!ex) return []
-        const short = b.rules.targets[region] - regionSets(b.week(slots), region)
-        const stays = usual?.has(ex.id)
-        // Two sets when three don't fit, or cost more than they are worth.
-        return (short > 2 ? [3, 2] : [2]).flatMap((sets) => {
-          const next = b.makeRoom(slots, b.itemFor(region, ex, sets, slots), stays ? SLACK_SEC : 0)
-          const gain = next ? b.score(next.slots) - before : 0
-          return next && gain >= (next.traded ? (stays ? WORTH.spare : WORTH.trade) : stays ? KEEP : WORTH.spare) ? [{ slots: next.slots, gain: gain * (stays ? CLEARLY_BETTER : 1) }] : []
+    const bestFor = (goal: boolean) =>
+      BODY_REGIONS.filter((r) => (input.moreFor?.[r] || !(goal || input.goalsOnly)) && b.missing(slots, r) >= WORTH.spare)
+        .sort((x, y) => b.missing(slots, y) - b.missing(slots, x) || BODY_REGIONS.indexOf(x) - BODY_REGIONS.indexOf(y))
+        .slice(0, 5)
+        .flatMap((region) => directExercises(region, input, used).slice(0, goal ? GOAL_TRIES : 1).map((ex, rank) => ({ region, ex, rank })))
+        .flatMap(({ region, ex, rank }) => {
+          const short = b.rules.targets[region] - regionSets(b.week(slots), region)
+          const stays = usual?.has(ex.id)
+          // Two sets when three don't fit, or cost more than they are worth.
+          return (short > 2 ? [3, 2] : [2]).flatMap((sets) => {
+            const next = b.makeRoom(slots, b.itemFor(region, ex, sets, slots), stays ? SLACK_SEC : 0)
+            if (!next) return []
+            // A goal has to come closer; what gives way for it only decides between two ways to get there.
+            const toGoal = goal ? b.goalScore(next.slots) - goalBefore : 0
+            const all = b.score(next.slots) - before
+            const gain = goal ? toGoal : all
+            return gain >= (next.traded ? (stays ? WORTH.spare : WORTH.trade) : stays ? KEEP : WORTH.spare) ? [{ slots: next.slots, gain: (toGoal + all) * (stays ? CLEARLY_BETTER : 1) * (1 - rank / 10) }] : []
+          })
         })
-      })
-    const best = options.reduce<(typeof options)[number] | null>((x, y) => (!x || y.gain > x.gain + 1e-9 ? y : x), null)
+        .reduce<{ slots: PlannedSlot[]; gain: number } | null>((x, y) => (!x || y.gain > x.gain + 1e-9 ? y : x), null)
+    const best = bestFor(true) ?? bestFor(false)
     if (!best) break
     slots = best.slots
   }
@@ -182,13 +193,14 @@ export function addBalanceWork(input: PlannerInput, plan: SessionPlan, estimate:
     const ex = b.exerciseOf(x.exerciseId)
     if (!ex || slots.some((s) => s.exerciseId === ex.id) || !canAdd(ex, input)) continue
     // Two sets when three don't fit this time.
-    const next = [x.sets, ...(x.sets > 2 ? [2] : [])].flatMap((sets) => b.makeRoom(slots, b.itemFor(x.region, ex, sets, slots)) ?? []).find((n) => !n.traded || b.score(n.slots) - b.score(slots) >= KEEP)
+    const gain = input.moreFor?.[x.region] ? b.goalScore : b.score
+    const next = [x.sets, ...(x.sets > 2 ? [2] : [])].flatMap((sets) => b.makeRoom(slots, b.itemFor(x.region, ex, sets, slots)) ?? []).find((n) => !n.traded || gain(n.slots) - gain(slots) >= KEEP)
     if (next) slots = next.slots
     else left.push({ exerciseId: ex.id, what: ex.name, reason: 'Time: optional accessory left out' })
   }
   if (plan.phase !== 'review') {
     const missed = (r: BodyRegionId) => regionSets(rest.planned, r) - regionSets(rest.muscles, r)
-    const behind = BODY_REGIONS.filter((r) => !settled.has(r) && regionWeight(r, input.moreFor) >= 1 && missed(r) >= MISSED_SETS).sort((x, y) => b.missing(slots, y) - b.missing(slots, x) || BODY_REGIONS.indexOf(x) - BODY_REGIONS.indexOf(y))
+    const behind = BODY_REGIONS.filter((r) => !settled.has(r) && (!input.goalsOnly || input.moreFor?.[r]) && regionWeight(r, input.moreFor) >= 1 && missed(r) >= MISSED_SETS).sort((x, y) => b.missing(slots, y) - b.missing(slots, x) || BODY_REGIONS.indexOf(x) - BODY_REGIONS.indexOf(y))
     for (const region of behind) {
       if (slots.filter((s) => s.from === 'balance').length >= MAX_ITEMS || slots.length >= MAX_EXERCISES) break
       if (b.missing(slots, region) < WORTH.spare) continue

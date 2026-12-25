@@ -145,7 +145,7 @@ export function muscleBalance(args: {
   weeks: readonly MuscleWeek[]
   asOf: LocalDate
   sticking?: Partial<Record<LiftKey, Record<string, number>>>
-  lifts?: readonly { lift: LiftKey; latestE1rm: number | null; bestE1rm84d: number | null; targetKg: number | null; targetBasis: 'goal' | 'supporting' | null }[]
+  lifts?: readonly { lift: LiftKey; currentKg: number | null; targetKg: number | null; targetBasis: 'goal' | 'supporting' | null }[]
 }): MuscleBalance {
   // The four full ISO weeks before the current one, oldest first.
   const keys = [4, 3, 2, 1].map((k) => isoWeekKey(addDays(args.asOf, -7 * k)))
@@ -224,10 +224,9 @@ export function muscleBalance(args: {
   }
 
   const lifts: LiftStrength[] = (args.lifts ?? []).map((l) => {
-    const current = l.bestE1rm84d ?? l.latestE1rm
-    const ratio = current !== null && l.targetKg ? current / l.targetKg : null
+    const ratio = l.currentKg !== null && l.targetKg ? l.currentKg / l.targetKg : null
     const tone: BalanceTone = ratio === null ? 'none' : ratio >= 1 ? 'green' : ratio >= 0.9 ? 'yellow' : 'red'
-    return { lift: l.lift, tone, currentKg: current, targetKg: l.targetKg, ratio, basis: l.targetBasis }
+    return { lift: l.lift, tone, currentKg: l.currentKg, targetKg: l.targetKg, ratio, basis: l.targetBasis }
   })
 
   return { status, weeksUsed: window.length, regions, lifts }

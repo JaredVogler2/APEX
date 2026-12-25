@@ -553,7 +553,7 @@ export function GoalTrainingPriorities({
         <div className="text-sm text-text-2">
           <p>Add a lift or total goal to see what may be holding it back.</p>
           <Link
-            to={{ name: 'settings-section', section: 'goals' }}
+            to={{ name: 'goals' }}
             className="inline-flex min-h-11 items-center gap-1 font-semibold text-accent-ink"
           >
             Set a strength goal <Icon name="chevronRight" size={14} />

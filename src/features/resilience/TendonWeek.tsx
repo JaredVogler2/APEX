@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useDb } from '../../app/db-context'
+import { USUAL_RULES, type GoalDraft } from '../../app/goalActions'
 import { resumeTendonWork } from '../../app/planActions'
-import { navigate } from '../../app/router'
+import { Link, navigate } from '../../app/router'
 import type { PlannerState } from '../../app/usePlanner'
 import { RepoError } from '../../data/errors'
 import { addSlot, getActiveSession, startSession } from '../../data/repositories/sessions'
@@ -12,8 +13,10 @@ import { tendonStatus, type TendonStatus } from '../../domain/planner/tendon'
 import { checkExercise } from '../../domain/resilience/safety'
 import { LIFT_NAMES } from '../../domain/strength/goalPaths'
 import { Button } from '../../ui/Button'
+import { Icon } from '../../ui/Icon'
 import { Badge, Card, SectionTitle, type Tone } from '../../ui/primitives'
 import { useToast } from '../../ui/Toast'
+import { GoalSheet } from '../goals/GoalSheet'
 
 const STATE: Record<TendonStatus['state'], { label: string; tone: Tone }> = {
   done: { label: 'Done', tone: 'good' },
@@ -34,12 +37,15 @@ export function TendonWeek({ planner }: { planner: PlannerState }) {
     return session && { id: session.id, has: new Set((await db.slots.where('sessionId').equals(session.id).toArray()).flatMap((s) => (s.status === 'skipped' ? [] : [s.exerciseId]))) }
   }, [db])
   const [busy, setBusy] = useState(false)
+  const [draft, setDraft] = useState<GoalDraft | null>(null)
   const { plan, input, template } = planner
   if (!input.tendon || plan.blocked) return null
   const c = planner.planContext()
   const rows = tendonStatus(input.tendon, plan, c.week.days)
   if (!rows.length) return null
   const open = rows.filter((r) => r.item && (r.state === 'next' || r.state === 'planned' || r.state === 'no-room') && !active?.has.has(r.item.exerciseId))
+  const goals = planner.goals.filter((g) => g.kind === 'tendon')
+  const without = rows.find((r) => !goals.some((g) => g.lift === r.lift))
   const dayOf = (key: string) => template.days.find((d) => d.key === key)?.label ?? 'your plan'
   const ago = (n: number) => (n === 0 ? 'today' : n === 1 ? 'yesterday' : `${n} days ago`)
   const detail = (r: TendonStatus) => {
@@ -121,6 +127,16 @@ export function TendonWeek({ planner }: { planner: PlannerState }) {
         {open.length ? (
           <Button block icon="play" loading={busy} onClick={() => void doNow()}>{active ? 'Add to current workout' : 'Do it now instead'}</Button>
         ) : null}
+        {goals.map((g) => (
+          <Link key={g.id} to={{ name: 'goal', id: g.id }} className="flex min-h-11 items-center justify-between gap-2 text-[14px] font-semibold text-accent-ink">
+            Your goal: {g.title}
+            <Icon name="chevronRight" size={16} />
+          </Link>
+        ))}
+        {without ? (
+          <Button block variant="ghost" icon="target" onClick={() => setDraft({ content: { kind: 'tendon', lift: without.lift, daysPerWeek: 2 }, targetDate: null, rules: USUAL_RULES })}>Set a tendon goal</Button>
+        ) : null}
+        <GoalSheet draft={draft} onClose={() => setDraft(null)} planner={planner} />
         <p className="text-[12px] text-text-3">Once a week is APEX’s starting point, on top of what your lifts already ask of your tendons. Change an exercise with “Change” in your plan.</p>
       </Card>
     </>

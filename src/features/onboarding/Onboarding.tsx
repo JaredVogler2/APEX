@@ -9,6 +9,7 @@ import {
   type OnboardingInput,
 } from '../../data/repositories/profile'
 import type { LiftGroup, LiftStandards } from '../../data/records'
+import { goalTitle } from '../../domain/goals/words'
 import { PRESET_LABEL, type PresetId } from '../../domain/equipment/presets'
 import { levelOf, recommendedTemplate, templateById, TEMPLATES } from '../../domain/planner/templates'
 import { currentTimeZone, isLocalDate, localDateOf } from '../../domain/time/time'
@@ -271,7 +272,7 @@ export function Onboarding() {
                 onClick={() => setGoalPreset('general')}
                 icon="activity"
                 title="General strength"
-                subtitle="Get stronger on the big lifts without a specific target."
+                subtitle="Get stronger without a target weight. Your goal is to train every week."
               />
               <ChoiceCard
                 selected={goalPreset === 'custom'}
@@ -536,8 +537,8 @@ export function Onboarding() {
                   goalPreset === 'apex'
                     ? '1,000 lb total · 315 lb bench'
                     : goalPreset === 'general'
-                      ? 'General strength'
-                      : 'Custom targets'
+                      ? goalTitle({ kind: 'consistency', daysPerWeek: weeklyPlan.days.length })
+                      : [[customTotal, 'total'], [customBench, 'bench']].flatMap(([v, name]) => (parsePositive(v!) ? [`${parsePositive(v!)!.toLocaleString('en-US')} ${unit} ${name}`] : [])).join(' · ') || 'Add one anytime'
                 }
               />
               <Summary label="Weekly plan" value={weeklyPlan.name} />

@@ -17,8 +17,10 @@ Optional features are available in **Settings → Labs**.
 - **Train**: plan a session for the minutes you have (20/30/50/75/custom); warm-up ramps, plate
   math per side, deadline-based rest timer that survives reloads and screen locks, holds and tempo
   sets, swap/skip/add, undo/edit with an audit trail, early finish with a reason, single-tab lock.
-- **Progress**: estimated 1RM trends with honest ranges, confirmed singles versus estimates, goal and
-  1,000 lb total status, body weight and composition (FFMI), muscle-balance and tendon heat maps.
+- **Goals**: a total, a lift, a muscle, tendons or training days. Dates come with odds, the plan puts
+  goals first, and only a confirmed single reaches a strength goal.
+- **Progress**: one estimated max per lift with its trend, confirmed singles versus estimates, body
+  weight and composition (FFMI), muscle-balance and tendon heat maps.
 - **Resilience**: tissue exposure, symptom check-ins with conservative safety gates (monitor /
   caution / stop / urgent), restrictions, short conditioning that skips affected areas.
 - **Plateau check**: per-lift status, evidence-linked hypotheses, one reversible change to test.

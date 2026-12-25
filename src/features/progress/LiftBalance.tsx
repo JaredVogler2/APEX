@@ -113,7 +113,7 @@ function Compared({ c }: { c: LiftComparison }) {
         </p>
       ) : null}
       <p className="text-[13px] text-text-2">
-        Range from {BASIS[c.basis]}. {since ? `${n} ${n === 1 ? 'workout' : 'workouts'} since ${formatLocalDate(since.on)}.` : 'Uses a max you entered.'}
+        Range from {BASIS[c.basis]}. {since ? `${n} ${n === 1 ? 'workout' : 'workouts'} since ${formatLocalDate(since.on)}.` : 'Uses an older max, or one you entered.'}
       </p>
     </>
   )

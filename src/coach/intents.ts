@@ -11,6 +11,8 @@ import type { CoachEnv } from './env'
 /** The parts of the environment that decide whether an intent can be offered. */
 export type IntentAvailability = Pick<CoachEnv, 'dashboard' | 'plateau' | 'profile'> & {
   planner: unknown
+  /** Active goals of every kind. */
+  goals: readonly unknown[]
 }
 import { TOOL_NAMES, type ToolName } from './toolNames'
 
@@ -180,9 +182,8 @@ export const INTENTS = {
     tier: 'analyst',
     params: z.object({}),
     label: () => 'When might I reach my goals?',
-    question: () =>
-      'If my current trends continued, when might I reach my goals? Give honest ranges and what would change them.',
-    tools: ['get_strength_trends', 'get_goal_status', 'get_program'],
+    question: () => 'When am I likely to reach my strength goals, what does that forecast rest on, and what would bring them closer?',
+    tools: ['get_goal_status', 'get_strength_trends', 'get_limiters', 'get_program'],
     needs: ['training'],
     available: (env) => env.dashboard.goals.length > 0,
   }),
@@ -327,9 +328,9 @@ export const INTENTS = {
     params: z.object({}),
     label: () => 'Where am I on my goals?',
     question: () => 'Where do I stand on my goals, and what matters most for reaching them?',
-    tools: ['get_goal_status', 'get_strength_trends', 'get_program', 'detect_plateaus'],
+    tools: ['get_goal_status', 'get_limiters', 'get_strength_trends', 'get_program', 'detect_plateaus', 'propose_plan_edit', 'propose_intervention', 'propose_program_change'],
     needs: ['training'],
-    available: (env) => env.dashboard.goals.length > 0,
+    available: (env) => env.goals.length > 0,
   }),
   'review-session': intent({
     id: 'review-session',
@@ -449,7 +450,7 @@ export function starterIntents(env: IntentAvailability): IntentCall[] {
     ) ?? []
   for (const r of stalled.slice(0, 2)) out.push({ id: 'why-plateau', params: { lift: r.lift } })
   out.push({ id: 'allocate-minutes', params: { minutes: env.profile?.sessionMinutes ?? 50 } })
-  if (env.dashboard.goals.length) out.push({ id: 'goal-status', params: {} })
+  if (env.goals.length) out.push({ id: 'goal-status', params: {} })
   if (env.dashboard.totalSessions > 0) out.push({ id: 'review-session', params: {} })
   out.push({ id: 'support-lift', params: { lift: 'bench' } })
   if (env.dashboard.totalSessions >= 4) out.push({ id: 'compare-blocks', params: { weeks: 4 } })
@@ -461,7 +462,7 @@ export function starterIntents(env: IntentAvailability): IntentCall[] {
 }
 
 export type CoachScreen =
-  'home' | 'train' | 'plan' | 'session' | 'progress' | 'lift' | 'resilience' | 'review' | 'lab'
+  'home' | 'train' | 'plan' | 'session' | 'progress' | 'goals' | 'lift' | 'resilience' | 'review' | 'lab'
 
 export interface ScreenContext {
   hasFocus?: boolean
@@ -523,6 +524,13 @@ export function screenIntents(screen: CoachScreen, c: ScreenContext = {}): Inten
           { id: 'compare-blocks', params: { weeks: 4 } },
           { id: 'support-lift', params: { lift: c.stalled?.[0] ?? 'bench' } },
           { id: 'forecast', params: {} },
+        ]
+      case 'goals':
+        return [
+          { id: 'goal-status', params: {} },
+          { id: 'forecast', params: {} },
+          ...(c.stalled?.length ? [{ id: 'why-plateau' as const, params: { lift: c.stalled[0]! } }] : []),
+          { id: 'full-review', params: {} },
         ]
       case 'lift':
         return c.lift

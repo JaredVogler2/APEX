@@ -4,6 +4,7 @@ import { SimAthlete } from '../../test/athlete'
 import { followPlan } from '../../test/followPlan'
 import { getExercise } from '../catalog/catalog'
 import { evaluateSafety, type SymptomLike } from '../resilience/safety'
+import { applyEdits } from './edits'
 import { planSession } from './generate'
 import { liftDays, tendonExercises, tendonLog, tendonStatus, tendonWithoutRoom, tendonWorkFor, TENDON_LIFTS, tissuesFor, type TendonItem, type TendonLog, type TendonPlan } from './tendon'
 import { planTendonWork, withTendonWork } from './tendonWeek'
@@ -160,6 +161,23 @@ describe('placing it in the week', () => {
     const template = { ...base, days: base.days.map((d) => (d.key === 'A' ? { ...d, slots: [...d.slots, { exerciseId: 'spanish-squat', role: 'accessory' as const, scheme: 'accessory' as const, priority: 2 as const }] } : d)) }
     const squat = planTendonWork(plannerInput({ template }), 50).items.filter((i) => i.lift === 'squat')
     expect(squat).toMatchObject([{ exerciseId: 'spanish-squat', dayKey: 'A', inPlan: true }])
+  })
+
+  it('another exercise for one lift leaves the tendon work of the others where it was, in every plan', () => {
+    const where = (items: readonly TendonItem[], lift: LiftKey) => items.filter((i) => i.lift === lift).map((i) => `${i.dayKey} ${i.exerciseId}`)
+    for (const template of TEMPLATES)
+      for (const minutes of [50, 60]) {
+        const input = plannerInput({ template, budgetMin: minutes })
+        const before = planTendonWork(input, minutes).items
+        for (const lift of TENDON_LIFTS) {
+          const mine = before.find((i) => i.lift === lift)!
+          if (mine.inPlan) continue
+          const other = tendonExercises(lift, input, new Set([...before.map((i) => i.exerciseId), ...template.days.flatMap((d) => d.slots.map((s) => s.exerciseId))]))[0]!
+          const changed = applyEdits(template, [{ id: 'e', kind: 'add', exerciseId: other.id, dayKey: mine.dayKey, templateId: template.id, sets: 2 }], getExercise).template
+          const after = planTendonWork({ ...input, template: changed }, minutes).items
+          for (const l of TENDON_LIFTS.filter((x) => x !== lift && !tissuesFor(other, x).length)) expect(where(after, l), `${template.id} ${minutes} min: ${lift} gets ${other.id}`).toEqual(where(before, l))
+        }
+      }
   })
 })
 

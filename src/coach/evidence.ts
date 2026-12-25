@@ -29,7 +29,7 @@ export type EvidenceKind =
 
 export interface EvidenceLink {
   route:
-    'lift' | 'session-review' | 'plateau' | 'resilience' | 'plan' | 'exercise' | 'progress' | 'investigation' | 'lab' | 'body'
+    'lift' | 'session-review' | 'plateau' | 'resilience' | 'plan' | 'exercise' | 'progress' | 'goal' | 'investigation' | 'lab' | 'body'
   id?: string
 }
 

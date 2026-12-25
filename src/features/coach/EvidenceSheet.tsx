@@ -44,6 +44,8 @@ export function routeFor(r: EvidenceRecord): Route | null {
       return { name: 'plan' }
     case 'progress':
       return { name: 'progress' }
+    case 'goal':
+      return l.id ? { name: 'goal', id: l.id } : { name: 'goals' }
     case 'investigation':
       return { name: 'weak-links' }
     case 'lab':

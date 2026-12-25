@@ -4,9 +4,10 @@
  * best total and same-day total are reported separately. Estimates are reported separately and are
  * never labelled as achievements.
  */
-import { addDays, dayNumber, type LocalDate } from '../time/time'
+import { addDays, dayNumber, localDateOf, type LocalDate } from '../time/time'
 import { massGte } from '../units/mass'
 import type { StandardLike } from '../lifts/comparable'
+import { effortEstimate, ESTIMATE_DAYS, estimateNow } from './estimate'
 import type { AnalyticsSet, SeriesPoint } from './series'
 
 export type LiftGroup = 'squat' | 'bench' | 'deadlift'
@@ -37,8 +38,41 @@ export interface BaselineLike {
   exerciseId: string
   loadKg: number
   reps: number
+  rir?: number | null
   performedOn: LocalDate | null
+  createdAt?: number
   standard: StandardLike
+}
+
+/** A lift's one estimated max, and what it rests on. */
+export interface LiftNow {
+  kg: number
+  /** Day of the workout it comes from, or of the set the athlete entered. */
+  on: LocalDate
+  /** From the log, or from a set the athlete typed in before logging one. */
+  from: 'log' | 'entered'
+  /** Trained within the last eight weeks. */
+  recent: boolean
+  setId: string | null
+}
+
+/**
+ * What a lift is worth now. Without a workout in eight weeks it is what the last ones showed, marked
+ * as old. Before the first logged set it is the set the athlete entered.
+ */
+export function liftNow(lift: LiftGroup, points: readonly SeriesPoint[], baselines: readonly BaselineLike[], asOf: LocalDate): LiftNow | null {
+  const end = dayNumber(asOf)
+  const past = points.filter((p) => p.estimate !== null && dayNumber(p.localDate) <= end)
+  if (past.length) {
+    const last = past.reduce((a, b) => (dayNumber(b.localDate) > dayNumber(a.localDate) ? b : a)).localDate
+    const p = (estimateNow(past, asOf) ?? estimateNow(past, last))!
+    return { kg: p.estimate!, on: p.localDate, from: 'log', recent: end - dayNumber(last) <= ESTIMATE_DAYS, setId: p.estimateSetId }
+  }
+  const entered = baselines.filter((b) => b.liftGroup === lift).sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))[0]
+  const kg = entered ? effortEstimate({ ...entered, rir: entered.rir ?? null, rpe: null, completed: true }) : null
+  if (!entered || kg === null) return null
+  const on = entered.performedOn ?? (entered.createdAt ? localDateOf(entered.createdAt, 'UTC') : asOf)
+  return { kg, on, from: 'entered', recent: end - dayNumber(on) <= ESTIMATE_DAYS, setId: null }
 }
 
 const VERIFY_RANK: Record<Verification, number> = {
@@ -92,7 +126,7 @@ export interface QualifyingSingle {
 export interface LiftGoalLine {
   lift: LiftGroup
   best: QualifyingSingle | null
-  /** Best e1RM within the window on the competition standard (an estimate). */
+  /** The lift's estimated max now, on the competition standard. Never counts as reaching the goal. */
   estimatedKg: number | null
   estimateEvidence: string | null
 }
@@ -110,6 +144,7 @@ export interface GoalStatus {
   achievedKg: number | null
   achieved: boolean
   remainingKg: number | null
+  /** The lifts' estimated maxes added up, once every lift has one. */
   estimatedTotalKg: number | null
   windowStart: LocalDate | null
   evidence: string[]
@@ -179,8 +214,7 @@ export function goalStatus(args: {
   sets: readonly AnalyticsSet[]
   baselines: readonly BaselineLike[]
   standards: AthleteStandards
-  series: ReadonlyMap<string, SeriesPoint[]>
-  canonicalKeyOf: (lift: LiftGroup) => string[]
+  now: (lift: LiftGroup) => LiftNow | null
   asOf: LocalDate
 }): GoalStatus {
   const { goal, standards, asOf } = args
@@ -190,19 +224,8 @@ export function goalStatus(args: {
     const mine = singles
       .filter((q) => q.lift === lift)
       .sort((a, b) => b.kg - a.kg || (a.setId ?? '').localeCompare(b.setId ?? ''))
-    let est: number | null = null
-    let ev: string | null = null
-    for (const key of args.canonicalKeyOf(lift)) {
-      for (const p of args.series.get(key) ?? []) {
-        if (start && dayNumber(p.localDate) < dayNumber(start)) continue
-        if (dayNumber(p.localDate) > dayNumber(asOf)) continue
-        if (p.e1rm !== null && (est === null || p.e1rm > est)) {
-          est = p.e1rm
-          ev = p.e1rmSetId
-        }
-      }
-    }
-    return { lift, best: mine[0] ?? null, estimatedKg: est, estimateEvidence: ev }
+    const now = args.now(lift)
+    return { lift, best: mine[0] ?? null, estimatedKg: now?.kg ?? null, estimateEvidence: now?.setId ?? null }
   })
   const rollingTotalKg = lines.every((l) => l.best)
     ? lines.reduce((t, l) => t + l.best!.kg, 0)
@@ -225,9 +248,7 @@ export function goalStatus(args: {
       sameDayTotal = { kg, localDate: d, setIds: goal.lifts.map((l) => m.get(l)!.setId!) }
   }
   const achievedKg = goal.window.kind === 'same-day' ? (sameDayTotal?.kg ?? null) : rollingTotalKg
-  const estimatedTotalKg = lines.every((l) => l.estimatedKg !== null || l.best)
-    ? lines.reduce((t, l) => t + Math.max(l.estimatedKg ?? 0, l.best?.kg ?? 0), 0)
-    : null
+  const estimatedTotalKg = lines.every((l) => l.estimatedKg !== null) ? lines.reduce((t, l) => t + l.estimatedKg!, 0) : null
   return {
     goalId: goal.id,
     kind: goal.kind,

@@ -88,11 +88,19 @@ export const ProfileSchema = z.object({
 })
 export type Profile = z.infer<typeof ProfileSchema>
 
-export const GoalSchema = z.object({
+const goalMeta = {
   ...meta,
   ...soft,
-  kind: z.enum(['total', 'lift', 'bodyweight']),
   title: ShortText,
+  status: z.enum(['active', 'achieved', 'archived']),
+  priority: z.number().int().min(0).max(100),
+  /** The day to reach it by, if the athlete set one. */
+  targetDate: LocalDateSchema.nullable(),
+}
+/** A weight to lift. Reached only by a real, confirmed single. */
+export const StrengthGoalSchema = z.object({
+  ...goalMeta,
+  kind: z.enum(['total', 'lift', 'bodyweight']),
   lifts: z.array(LiftGroupSchema).max(3),
   targetKg: MassKgSchema.max(2000),
   entered: EnteredMassSchema,
@@ -104,11 +112,17 @@ export const GoalSchema = z.object({
   minVerification: z.enum(['none', 'self-confirmed', 'witnessed', 'video']),
   includeBaselines: z.boolean(),
   independent: z.boolean(),
-  status: z.enum(['active', 'achieved', 'archived']),
-  priority: z.number().int().min(0).max(100),
-  targetDate: LocalDateSchema.nullable(),
 })
+export type StrengthGoalRecord = z.infer<typeof StrengthGoalSchema>
+
+/** Weekly habits. They raise a target in the plan and are judged week by week. */
+export const MuscleGoalSchema = z.object({ ...goalMeta, kind: z.literal('muscle'), region: z.enum(BODY_REGIONS), setsPerWeek: z.number().int().min(2).max(30) })
+export const TendonGoalSchema = z.object({ ...goalMeta, kind: z.literal('tendon'), lift: LiftGroupSchema, daysPerWeek: z.number().int().min(1).max(3) })
+export const ConsistencyGoalSchema = z.object({ ...goalMeta, kind: z.literal('consistency'), daysPerWeek: z.number().int().min(1).max(7) })
+
+export const GoalSchema = z.discriminatedUnion('kind', [StrengthGoalSchema, MuscleGoalSchema, TendonGoalSchema, ConsistencyGoalSchema])
 export type Goal = z.infer<typeof GoalSchema>
+export const isStrengthGoal = (g: Goal): g is StrengthGoalRecord => g.kind === 'total' || g.kind === 'lift' || g.kind === 'bodyweight'
 
 export const BaselineSchema = z.object({
   ...meta,

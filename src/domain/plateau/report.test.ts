@@ -14,8 +14,8 @@ function flat(weeks = 12, opts: { rir?: number | null; heavy?: boolean; noise?: 
     return {
       sessionId: `s${String(i).padStart(3, '0')}`,
       localDate: addDays(AS_OF, -daysAgo),
-      e1rm: Math.round(e * 10) / 10,
-      e1rmSetId: `x${i}`,
+      estimate: Math.round(e * 10) / 10,
+      estimateSetId: `x${i}`,
       topLoad: opts.heavy ? 132 : 115,
       topSetId: `x${i}`,
       avgRir: opts.rir === undefined ? 2 : opts.rir,
@@ -94,7 +94,7 @@ describe('plateau diagnosis and interventions', () => {
   })
 
   it('progressing or deload: nothing to diagnose', () => {
-    const rising = flat().map((p, i) => ({ ...p, e1rm: 140 + i * 0.6 }))
+    const rising = flat().map((p, i) => ({ ...p, estimate: 140 + i * 0.6 }))
     const r = plateauReport(rising, base())
     expect(r.analysis.status).toBe('progressing')
     expect(r.hypotheses).toEqual([])
@@ -124,7 +124,7 @@ describe('plateau diagnosis and interventions', () => {
 describe('causes and options follow the evidence', () => {
   const text = (h: { for: { text: string }[] } | undefined) => h?.for.map((e) => e.text).join(' ') ?? ''
   const cause = (r: ReturnType<typeof plateauReport>, id: string) => r.hypotheses.find((h) => h.id === id)
-  const falling = (rir = 2, heavy = true) => flat(12, { rir, noise: 0.8, heavy }).map((p, i) => (i < 16 ? p : { ...p, e1rm: p.e1rm! - 9, topLoad: p.topLoad! - 7 }))
+  const falling = (rir = 2, heavy = true) => flat(12, { rir, noise: 0.8, heavy }).map((p, i) => (i < 16 ? p : { ...p, estimate: p.estimate! - 9, topLoad: p.topLoad! - 7 }))
 
   it('enough hard work that stopped paying off: something new, not more of the same weight', () => {
     const r = plateauReport(flat(12, { heavy: true }), base({ others: [{ lift: 'squat', status: 'progressing' }, { lift: 'deadlift', status: 'progressing' }] }))

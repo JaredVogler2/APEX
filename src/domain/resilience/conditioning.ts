@@ -11,12 +11,17 @@ import { estimateItem } from '../timing/timeModel'
 import { defaultPrescription } from '../session/drafts'
 import type { TissueExposure } from './exposure'
 import { checkExercise, type SafetyConstraints } from './safety'
+import { targetsTissue } from './targets'
 
 export const LIFT_TISSUES: Record<'bench' | 'squat' | 'deadlift', readonly TissueId[]> = {
   bench: ['distal-triceps', 'pec-tendon', 'rotator-cuff'],
   squat: ['patellar-tendon', 'quadriceps-tendon', 'adductor-tendons'],
   deadlift: ['proximal-hamstring', 'wrist-finger-flexors'],
 }
+
+/** Lifts whose tendons an exercise targets. */
+export const tendonLiftsOf = (ex: CatalogExercise | undefined): ('bench' | 'squat' | 'deadlift')[] =>
+  (['bench', 'squat', 'deadlift'] as const).filter((lift) => LIFT_TISSUES[lift].some((t) => targetsTissue(ex, t)))
 
 export interface ConditioningSuggestion {
   exercise: CatalogExercise

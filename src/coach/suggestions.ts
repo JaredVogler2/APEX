@@ -26,7 +26,7 @@ export interface Suggestion {
   /** One-tap coach action (runs only when tapped) and its button label. */
   intent: IntentCall | null
   action: string | null
-  route: 'resilience' | 'plan' | 'progress' | 'lab' | null
+  route: 'resilience' | 'plan' | 'progress' | 'goals' | 'lab' | null
   expiresAt: number
 }
 
@@ -211,7 +211,7 @@ export function localSuggestions(input: SuggestionInput): Suggestion[] {
       body: 'Set your next target when you are ready.',
       intent: null,
       action: null,
-      route: 'progress',
+      route: 'goals',
       expiresAt: now + 30 * DAY,
     })
 

@@ -7,11 +7,11 @@ import { Icon } from '../../ui/Icon'
 const TREND_WEEKS = 3
 
 /** Whether the log is still too short for APEX to say much: what it learns next is the useful thing to show. */
-export const isStarting = (d: Dashboard) => !(d.lifts.every((l) => l.latestE1rm !== null) && d.lifts.some((l) => l.trend.status === 'ok'))
+export const isStarting = (d: Dashboard) => !(d.lifts.every((l) => l.now?.from === 'log') && d.lifts.some((l) => l.trend.status === 'ok'))
 
 /** What APEX learns in the first weeks, and what the athlete gets for it. */
 export function FirstWeeks({ dash }: { dash: Dashboard }) {
-  const lifts = dash.lifts.filter((l) => l.latestE1rm !== null).length
+  const lifts = dash.lifts.filter((l) => l.now?.from === 'log').length
   const weeks = Math.min(TREND_WEEKS, dash.weeks.filter((w) => w.sessions > 0).length)
   const steps = [
     { done: dash.totalSessions > 0, title: 'Your first workout', text: 'Start light. APEX sets the next weights from what you log.' },

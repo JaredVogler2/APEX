@@ -8,7 +8,6 @@ import { useTrainingFocusPrompt } from '../../app/useTrainingFocus'
 import { getActiveSession } from '../../data/repositories/sessions'
 import { SETTINGS } from '../../data/settings'
 import type { Dashboard, LiftSummary } from '../../domain/analytics/dashboard'
-import { estimatedTotalSeries } from '../../domain/strength/estimatedTotalSeries'
 import {
   addDays,
   formatLocalDate,
@@ -20,16 +19,14 @@ import { fromKg, type MassUnit } from '../../domain/units/mass'
 import styles from './Home.module.css'
 import { BrandLockup } from '../../ui/Brand'
 import { Button } from '../../ui/Button'
-import { BarChart, Ring, Sparkline } from '../../ui/charts'
+import { BarChart, Ring } from '../../ui/charts'
 import { cx } from '../../ui/cx'
 import { Icon, type IconName } from '../../ui/Icon'
-import { Badge, Banner, Skeleton } from '../../ui/primitives'
-import { ExerciseThumbnail } from '../exercises/ExerciseTechnique'
+import { Banner, Skeleton } from '../../ui/primitives'
 import { HomeResilienceCard } from '../resilience/HomeResilienceCard'
 import { FirstWeeks, isStarting } from './FirstWeeks'
 import { TodayLoading } from './TodayShell'
 
-const GOAL_EXERCISE = { bench: 'bench-press', squat: 'back-squat', deadlift: 'deadlift' } as const
 const LIFT_NAME = { bench: 'Bench', squat: 'Squat', deadlift: 'Deadlift' } as const
 
 // The planner loads just after Home renders so the first paint stays light.
@@ -53,20 +50,10 @@ export function Home() {
   const focus = useTrainingFocusPrompt(today)
   const exportOverdue = mode === 'real' && (!lastExportAt || now - lastExportAt > 14 * 86_400_000)
 
-  const liftGoals =
-    dash?.goals.filter((goal) => goal.kind === 'lift' && goal.lines.length === 1) ?? []
-  const primaryGoal = liftGoals.find((goal) => goal.lines[0]!.lift === 'bench') ?? liftGoals[0]
-  const totalGoal = dash?.goals.find((g) => g.kind === 'total')
   const weeks = dash ? lastWeeks(dash, today) : []
   // Tiles full of dashes tell a new athlete nothing; they come with the first numbers.
-  const empty = !!dash && dash.totalSessions === 0 && dash.lifts.every((l) => l.latestE1rm === null)
+  const empty = !!dash && dash.totalSessions === 0 && dash.lifts.every((l) => !l.now)
   const unknownEffort = weeks.reduce((total, week) => total + week.unknown, 0)
-  const est = dash
-    ? estimatedTotalSeries(
-        dash.lifts.map((lift) => lift.points),
-        dash.asOf,
-      )
-    : []
 
   return (
     <div className="mx-auto max-w-5xl px-4 pb-5 sm:px-6 lg:px-8">
@@ -92,11 +79,6 @@ export function Home() {
       <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-[1.15fr_1fr]">
         <div className="space-y-4">
           {dash && isStarting(dash) ? <FirstWeeks dash={dash} /> : null}
-          {dash === undefined ? (
-            <Skeleton className="h-36 w-full" />
-          ) : (
-            <PrimaryGoalCard dash={dash} unit={unit} goal={primaryGoal} />
-          )}
           {empty ? null : (
             <div className="grid grid-cols-3 gap-2.5">
               {dash === undefined
@@ -106,65 +88,17 @@ export function Home() {
                       key={l.lift}
                       lift={l}
                       unit={unit}
-                      highlight={l.lift === primaryGoal?.lines[0]?.lift}
+                      highlight={dash.goals.some((g) => g.kind === 'lift' && g.lines[0]?.lift === l.lift)}
                       dash={dash}
                     />
                   ))}
             </div>
           )}
-          {dash && totalGoal ? (
-            <section className="card p-4" aria-labelledby="total-h">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <h2 id="total-h" className="text-[14px] font-semibold text-text-2">
-                    Total <span className="font-normal text-text-3">(S + B + D)</span>
-                  </h2>
-                  <p className="num mt-0.5 text-[34px] font-bold leading-none">
-                    {totalGoal.achievedKg !== null
-                      ? `${fmt(totalGoal.achievedKg, unit)} ${unit}`
-                      : '—'}
-                  </p>
-                  <p className="mt-1 text-[13px] text-text-2">
-                    Goal {fmt(totalGoal.targetKg, unit)} {unit}
-                    {totalGoal.estimatedTotalKg !== null
-                      ? ` · est. ${fmt(totalGoal.estimatedTotalKg, unit)} ${unit}`
-                      : ''}
-                  </p>
-                </div>
-                {totalGoal.achievedKg !== null ? (
-                  <Badge tone={totalGoal.achieved ? 'good' : 'accent'}>
-                    {totalGoal.achieved ? <Icon name="check" size={13} strokeWidth={3} /> : null}
-                    {Math.round((totalGoal.achievedKg / totalGoal.targetKg) * 100)}%
-                  </Badge>
-                ) : null}
-              </div>
-              {est.length >= 2 ? (
-                <div className="mt-3">
-                  <Sparkline
-                    points={est.map((v) => fromKg(v, unit))}
-                    dashed
-                    ariaLabel={`Estimated total over the last ${est.length} weeks, from ${fmt(est[0]!, unit)} to ${fmt(est[est.length - 1]!, unit)} ${unit}`}
-                  />
-                  <p className="mt-1 text-[12px] text-text-3">
-                    The dashed line shows {est.length} weekly estimates. Each sums the best
-                    estimated max for each lift in the preceding 12 weeks.
-                  </p>
-                </div>
-              ) : (
-                <p className="mt-3 text-[13px] text-text-2">
-                  {totalGoal.achievedKg === null
-                    ? 'Your total needs qualifying singles under your goal rules. '
-                    : ''}
-                  A trend appears after a few weeks of logging all three lifts.
-                </p>
-              )}
-            </section>
-          ) : null}
+          <HomeResilienceCard />
         </div>
 
         <div className="space-y-4">
           {!dash ? <Skeleton className="h-24 w-full" /> : empty ? null : <StatsStrip dash={dash} unit={unit} />}
-          <HomeResilienceCard />
           {dash && dash.weeks.length ? (
             <section className="card p-4" aria-labelledby="load-h">
               <div className="flex items-baseline justify-between">
@@ -194,25 +128,27 @@ export function Home() {
               </div>
             </section>
           ) : null}
-          {exportOverdue ? (
-            <Banner
-              tone="warn"
-              title={lastExportAt ? 'Back up your training' : 'Make your first backup'}
-              action={
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => navigate({ name: 'settings-section', section: 'data' })}
-                >
-                  Back up now
-                </Button>
-              }
-            >
-              Download a backup to keep a copy of your training records outside this browser.
-            </Banner>
-          ) : null}
         </div>
       </div>
+      {exportOverdue ? (
+        <div className="mt-4">
+          <Banner
+            tone="warn"
+            title={lastExportAt ? 'Back up your training' : 'Make your first backup'}
+            action={
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => navigate({ name: 'settings-section', section: 'data' })}
+              >
+                Back up now
+              </Button>
+            }
+          >
+            Download a backup to keep a copy of your training records outside this browser.
+          </Banner>
+        </div>
+      ) : null}
     </div>
   )
 }
@@ -234,102 +170,6 @@ function lastWeeks(
   return out
 }
 
-function PrimaryGoalCard({
-  dash,
-  unit,
-  goal,
-}: {
-  dash: Dashboard
-  unit: MassUnit
-  goal: Dashboard['goals'][number] | undefined
-}) {
-  if (!goal) {
-    if (dash.goals.length) return null
-    return (
-      <section className="card p-4">
-        <p className="text-[15px] text-text-2">
-          Set a goal to track progress here.{' '}
-          <Link
-            to={{ name: 'settings-section', section: 'goals' }}
-            className="font-semibold text-accent-ink underline"
-          >
-            Add a goal
-          </Link>
-        </p>
-      </section>
-    )
-  }
-  const { best: record, lift } = goal.lines[0]!
-  const label = lift === 'bench' ? 'Bench press' : LIFT_NAME[lift]
-  const singleLabel = record?.baselineId
-    ? 'Self-reported single'
-    : record?.verification === 'none'
-      ? 'Best logged single'
-      : 'Best confirmed single'
-  const best = record?.kg ?? null
-  const estimate = dash.lifts.find((item) => item.lift === lift)?.latestE1rm ?? null
-  const pct = best !== null ? best / goal.targetKg : 0
-  const estPct = estimate !== null ? Math.min(1, estimate / goal.targetKg) : null
-  return (
-    <section className="card overflow-hidden" aria-labelledby="pg-h">
-      <div className="flex items-center gap-2.5 border-b border-line bg-surface-2/60 px-3.5 py-3 sm:gap-3 sm:px-4">
-        <ExerciseThumbnail id={GOAL_EXERCISE[lift]} />
-        <div className="min-w-0 flex-1">
-          <h2 id="pg-h" className="text-[20px] font-bold leading-tight">
-            {label}
-          </h2>
-        </div>
-        <Badge tone="accent">
-          {fmt(goal.targetKg, unit)} {unit} goal
-        </Badge>
-      </div>
-      <div className="p-4">
-        <div className="flex items-end justify-between gap-3">
-          <span className="text-[14px] text-text-2">{singleLabel}</span>
-          <span className="num text-[24px] font-bold leading-none">
-            {best !== null ? `${fmt(best, unit)} ${unit}` : '—'}
-            {best !== null ? (
-              <span className="ml-1.5 text-[14px] font-semibold text-accent-ink">
-                {Math.round(pct * 100)}%
-              </span>
-            ) : null}
-          </span>
-        </div>
-        <div
-          className="relative mt-2 h-3 w-full overflow-hidden rounded-full bg-surface-3"
-          role="progressbar"
-          aria-label={`${singleLabel} toward ${label.toLowerCase()} goal`}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={Math.round(Math.min(1, pct) * 100)}
-        >
-          <div
-            className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-accent to-accent-bright"
-            style={{ width: `${Math.min(1, pct) * 100}%` }}
-          />
-          {estPct !== null ? (
-            <div
-              className="absolute inset-y-0 w-[3px] rounded-full bg-text-2"
-              style={{ left: `calc(${estPct * 100}% - 1.5px)` }}
-              title="Estimated max"
-            />
-          ) : null}
-        </div>
-        <p className="mt-2 text-[13px] text-text-2">
-          {estimate !== null ? (
-            <>
-              Estimated max {fmt(estimate, unit)} {unit}{' '}
-              <span className="text-text-3">(vertical marker)</span>
-            </>
-          ) : (
-            `Log ${label.toLowerCase()} sets to see an estimated max.`
-          )}
-        </p>
-      </div>
-    </section>
-  )
-}
-
 function LiftTile({
   lift,
   unit,
@@ -348,9 +188,13 @@ function LiftTile({
   const best = goalLine?.best?.kg ?? null
   const target = lift.targetKg
   const actualPct = best !== null && target ? best / target : null
-  const estPct = lift.latestE1rm !== null && target ? lift.latestE1rm / target : null
-  const shown = best ?? lift.latestE1rm
+  const estimate = lift.now?.kg ?? null
+  const estPct = estimate !== null && target ? estimate / target : null
+  const shown = best ?? estimate
   const shownPct = actualPct ?? estPct
+  const slope = lift.trend.status === 'ok' ? lift.trend.slopePerWeek : null
+  const change = slope === null ? null : fmt(Math.abs(slope), unit, 1)
+  const weekly = slope === null ? null : change === '0' ? '↔ steady' : `${slope > 0 ? '▲' : '▼'} ${change} ${unit}/wk`
   const bestKind = goalLine?.best?.baselineId
     ? 'self-reported single'
     : goalLine?.best?.verification === 'none'
@@ -360,7 +204,7 @@ function LiftTile({
     <Link
       to={{ name: 'lift', key: lift.lift }}
       className={cx('card flex min-w-0 flex-col gap-2 p-3', highlight && 'glow')}
-      aria-label={`${LIFT_NAME[lift.lift]}: ${best !== null ? `best ${bestKind} ${fmt(best, unit)} ${unit}` : lift.latestE1rm !== null ? `estimated max ${fmt(lift.latestE1rm, unit)} ${unit}` : 'no data yet'}${target ? `, target ${fmt(target, unit)}` : ''}`}
+      aria-label={`${LIFT_NAME[lift.lift]}: ${best !== null ? `best ${bestKind} ${fmt(best, unit)} ${unit}` : estimate !== null ? `estimated max ${fmt(estimate, unit)} ${unit}` : 'no data yet'}${target ? `, target ${fmt(target, unit)}` : ''}${slope !== null ? `, ${change === '0' ? 'steady' : `${slope > 0 ? 'up' : 'down'} ${change} ${unit} a week`}` : ''}`}
     >
       <span className="text-[14px] font-semibold">{LIFT_NAME[lift.lift]}</span>
       {/* On very narrow phones the ring wraps under the number instead of overflowing. */}
@@ -391,17 +235,15 @@ function LiftTile({
           </span>
         </Ring>
       </div>
-      <span className="truncate text-[11px] text-text-3">
-        {target
-          ? `${lift.targetBasis === 'goal' ? 'Goal' : 'Target'} ${fmt(target, unit)}`
-          : 'No target'}
+      <span className="num text-[11px] text-text-3">
+        <span className="block truncate">{target ? `${lift.targetBasis === 'goal' ? 'Goal' : 'Target'} ${fmt(target, unit)}` : 'No target'}</span>
+        <span className="block truncate">{weekly ?? 'Trend after 4 workouts'}</span>
       </span>
     </Link>
   )
 }
 
 function StatsStrip({ dash, unit }: { dash: Dashboard; unit: MassUnit }) {
-  const bench = dash.lifts.find((l) => l.lift === 'bench')!
   const items: { icon: IconName; label: string; to: Route; value: string; sub?: ReactNode }[] = [
     {
       icon: 'scale',
@@ -416,16 +258,6 @@ function StatsStrip({ dash, unit }: { dash: Dashboard; unit: MassUnit }) {
               ? 'needs 7 days of history'
               : 'trend after 3 entries'
             : 'not logged',
-    },
-    {
-      icon: 'trendingUp',
-      label: 'Bench estimate',
-      to: { name: 'lift', key: 'bench' },
-      value: bench.latestE1rm !== null ? `${fmt(bench.latestE1rm, unit)} ${unit}` : '—',
-      sub:
-        bench.trend.status === 'ok' && bench.trend.slopePerWeek !== null
-          ? `${bench.trend.slopePerWeek === 0 ? '↔' : bench.trend.slopePerWeek > 0 ? '▲' : '▼'} ${fmt(Math.abs(bench.trend.slopePerWeek), unit, 1)}/wk trend`
-          : 'needs 4+ sessions',
     },
     {
       icon: 'calendarDays',

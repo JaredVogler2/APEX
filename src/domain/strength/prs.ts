@@ -97,6 +97,6 @@ export function detectPRs(
 export const PR_LABEL: Record<PRKind, string> = {
   single: 'Heaviest single',
   weight: 'Heaviest weight',
-  e1rm: 'Best estimated max',
+  e1rm: 'Best estimated max from reps alone',
   'reps-at-weight': 'Most reps at this weight',
 }

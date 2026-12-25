@@ -13,7 +13,7 @@ import type { SideGap } from '../strength/sideBalance'
 import { inWords } from '../words'
 import { directExercise } from './balance'
 import type { MeasureSources } from './changes'
-import { coverScore, weekTargets, type RegionTargets } from './coverage'
+import { coverRules, coverScore, type RegionTargets } from './coverage'
 import { applyEdits, describeEdit, type PlanEdit } from './edits'
 import { workSets } from './fit'
 import { planSession, type PlannedSlot, type PlannerInput, type SessionPlan } from './generate'
@@ -190,7 +190,8 @@ const MAJOR = BODY_REGIONS.filter((r) => REGION_INFO[r].tier === 'major')
 /** More work for a muscle the plan leaves short, or why there is nothing to suggest. */
 export function muscleFix(region: BodyRegionId, c: PlanContext): { fix: SuggestedEdit; because?: undefined } | { fix: null; because: NoFix } {
   const planned = c.week.sets(region)
-  const targets = weekTargets(c.week.muscles, { raise: c.input.moreFor })
+  const rules = coverRules(c.week.muscles, { raise: c.input.moreFor })
+  const { targets } = rules
   const target = Math.round(targets[region])
   const short = target - planned
   if (planned >= target * SHORT) return { fix: null, because: 'enough' }
@@ -200,7 +201,7 @@ export function muscleFix(region: BodyRegionId, c: PlanContext): { fix: Suggeste
   const has = c.week.days.filter((d) => d.slots.some((s) => s.exerciseId === ex.id)).length
   const most = Math.min(3, c.input.template.days.length)
   const once = Math.min(most, Math.max(1, has + Math.ceil(short / 3) - (has ? 1 : 0)))
-  const score = (w: PlannedWeek) => coverScore(w.muscles, { targets, raise: c.input.moreFor })
+  const score = (w: PlannedWeek) => coverScore(w.muscles, rules)
   interface Version { edit: PlanEdit; week: PlannedWeek; sets: number; gain: number }
   // The version that leaves the whole week best covered wins; an earlier, smaller one when it is close.
   const bestOf = (edits: readonly (PlanEdit & { sets: number })[]): Version | null => {
@@ -375,8 +376,9 @@ export function liftFix(w: LiftComparison, c: PlanContext): { fix: SuggestedEdit
   const { days, id: templateId } = c.input.template
   const daysWith = (pred: (id: string) => boolean) => days.filter((d) => d.slots.some((s) => pred(s.exerciseId))).map((d) => d.key)
   const lifts = daysWith((id) => liftFamily(id) === w.lift)
-  const targets = weekTargets(c.week.muscles, { raise: c.input.moreFor })
-  const score = (week: PlannedWeek) => coverScore(week.muscles, { targets, raise: c.input.moreFor })
+  const rules = coverRules(c.week.muscles, { raise: c.input.moreFor })
+  const { targets } = rules
+  const score = (week: PlannedWeek) => coverScore(week.muscles, rules)
   const options = w.train.flatMap((id) => c.input.pool.find((e) => e.id === id && canTrain(e, c.input)) ?? [])
 
   /** Ways to train an exercise more, the one that changes least first. */

@@ -130,6 +130,28 @@ before the next. Status here is updated as stages land.
   phone and desktop layouts (289 passed, 1 skipped by design). The workout was looked at on four phone
   sizes and desktop, in light and dark; Home and the plan on phone and desktop.
 
+### 8. Goals up front, with odds and one number per lift ✅
+- **Five kinds of goals:** a total, one lift, a muscle, tendons, or training days. They show on Home and
+  Progress and have a page of their own, with one page per goal. "General strength" at setup now creates
+  a weekly goal.
+- **Before saving**, the sheet shows the odds of a date and three dates to choose from, or what changes in
+  the week: which exercise comes in, on which day, and which muscle loses sets for it.
+- **The plan serves goals first.** Main lifts and the weekly tendon work of every lift are never given up
+  for one. When a goal doesn't fit, the app says how much does and how many minutes would hold the rest.
+- **Dates come with odds.** One forecast weighs your own trend against what lifters of your level usually
+  gain. A date that passed or is out of reach moves in one tap.
+- **One estimated max per lift** on every screen, in the plan and for the coach. It counts the reps you
+  had left.
+- **The coach** answers from the same goal rows as the screens. See ADR 0024 and ADR 0025.
+- Fixed: estimated maxes read 3 to 7% too low; up to three bench numbers at once; lifts that improve
+  slowly were called a plateau far too often; line-chart labels of about 6 px on phones.
+- Tests run on 2026-12-25: lint, typecheck, secret scan, 1,049 unit tests, and the whole browser suite on
+  phone and desktop layouts: 300 passed, 1 skipped by design, 1 failed. The failure was the test's own
+  timing: the contrast check read a button halfway through its colour fade (reproduced by slowing the
+  fade; no fault once it has settled). The check now waits for fades and passed 12 of 12 repeats. Goals,
+  Home, Progress and the lift page were looked at on phone and desktop, in light and dark. The estimate,
+  the forecast and the stall check were measured on simulated lifters; the numbers are in SCIENCE.md.
+
 ## Public fitness site and product review (2026-12-06)
 
 The [JaredVogler.com launch route](https://jaredvogler.com/apex-fitness) opens the production APEX project. [The product review](PRODUCT_REVIEW.md) tracks findings, changes, graphics, and storage behavior across the main journeys.

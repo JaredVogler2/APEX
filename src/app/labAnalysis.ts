@@ -34,7 +34,7 @@ export function analysisFor(
     points: lift.points.map((p) => ({
       sessionId: p.sessionId,
       localDate: p.localDate,
-      e1rm: p.e1rm,
+      e1rm: p.estimate,
       key: p.key,
     })),
     baseline: { start: exp.baselineStart, end: exp.baselineEnd },

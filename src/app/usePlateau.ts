@@ -113,8 +113,7 @@ export function plateauState(
     sticking: dash.sticking,
     lifts: dash.lifts.map((l) => ({
       lift: l.lift,
-      latestE1rm: l.latestE1rm,
-      bestE1rm84d: l.bestE1rm84d,
+      currentKg: l.now?.kg ?? null,
       targetKg: l.targetKg,
       targetBasis: l.targetBasis,
     })),

@@ -5,6 +5,7 @@
 import type { PlanContext } from '../planner/fixes'
 import { workSets } from '../planner/fit'
 import { recommendedTemplate, SESSION_MINUTES, type Level, type LiftKey, type ProgramTemplate } from '../planner/templates'
+import { placeTendonWork } from '../planner/tendonWeek'
 import { plannedWeek, type PlannedWeek } from '../planner/week'
 
 /** Long enough for every written plan. */
@@ -28,7 +29,8 @@ export function liftRoom(c: PlanContext): LiftRoom[] {
 
 /** The athlete's plan as it would be with longer workouts. */
 export function withMinutes(c: PlanContext, minutes: number): PlanContext {
-  const input = { ...c.input, budgetMin: minutes }
+  const longer = { ...c.input, budgetMin: minutes }
+  const input = longer.tendon ? placeTendonWork(longer, minutes) : longer
   return { ...c, input, usualMin: minutes, week: plannedWeek(input, minutes) }
 }
 

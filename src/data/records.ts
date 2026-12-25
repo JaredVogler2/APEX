@@ -10,6 +10,7 @@ export type {
   Equipment,
   ExercisePref,
   Goal,
+  StrengthGoalRecord,
   Profile,
   Readiness,
   Restriction,

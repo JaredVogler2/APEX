@@ -10,6 +10,7 @@ import { plateauOnPlan, plateauState } from '../app/usePlateau'
 import { resilienceState } from '../app/useResilience'
 import { limiterAnswer } from '../app/useLimiters'
 import { todayFrom } from '../app/useToday'
+import { goalViews } from '../app/useGoals'
 import { loadDashboardInput } from '../data/analyticsInput'
 import type { ApexDB } from '../data/db'
 import { loadRecentWork } from '../data/recentWork'
@@ -19,7 +20,7 @@ import { listCustomExercises, listPrefs } from '../data/repositories/exercises'
 import { listInterventions } from '../data/repositories/interventions'
 import { listPlanEdits } from '../data/repositories/planEdits'
 import { readFueling } from '../data/repositories/fueling'
-import { getProfile, listBaselines } from '../data/repositories/profile'
+import { getProfile, listBaselines, listGoals } from '../data/repositories/profile'
 import { listPrograms } from '../data/repositories/programs'
 import { readFeelings } from '../data/repositories/readiness'
 import { listExperiments } from '../data/repositories/experiments'
@@ -78,6 +79,7 @@ export async function buildCoachEnv(
     equipment,
     programs,
     baselines,
+    goals,
     interventions,
     symptoms,
     restrictions,
@@ -97,6 +99,7 @@ export async function buildCoachEnv(
     listEquipment(db),
     listPrograms(db),
     listBaselines(db),
+    listGoals(db),
     listInterventions(db),
     listSymptoms(db),
     listRestrictions(db),
@@ -151,6 +154,7 @@ export async function buildCoachEnv(
           interventions,
           planEdits,
           prefs,
+          goals,
           goalFocus,
           closedGoalFocuses: focuses.filter((focus) => focus.status === 'closed'),
           strengthBenchmarks,
@@ -176,6 +180,7 @@ export async function buildCoachEnv(
     resilience,
     plateau,
     planner,
+    goals: profile ? goalViews({ profile, dash: dashboard, plateau: judged, goals, planner, tz: opts.tz }) : [],
     limiters:
       profile && planner
         ? (share) => limiterAnswer({ profile, dash: dashboard, resilience, plateau: judged, planner, weightGoal: fueling.goal?.mode ?? null, hidden, now: opts.now }, share)

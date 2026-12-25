@@ -105,7 +105,7 @@ export function diagnose(input: DiagnosisInput): Hypothesis[] {
   // insufficient data calls for gathering evidence rather than guessing at causes.
   if (a.status !== 'plateau' && a.status !== 'regression') return []
   const end = dayNumber(input.asOf)
-  const recentPts = input.points.filter((p) => p.e1rm !== null && end - dayNumber(p.localDate) <= 28 && dayNumber(p.localDate) <= end && !isLighterWeek(input.lighterWeeks, weekStart(p.localDate)))
+  const recentPts = input.points.filter((p) => p.estimate !== null && end - dayNumber(p.localDate) <= 28 && dayNumber(p.localDate) <= end && !isLighterWeek(input.lighterWeeks, weekStart(p.localDate)))
   const recentIds = recentPts.map((p) => p.sessionId)
   // The last four full weeks, lighter ones left out. A week without the lift counts as zero.
   const ordinary = [1, 2, 3, 4].map((k) => addDays(weekStart(input.asOf), -7 * k)).filter((start) => !isLighterWeek(input.lighterWeeks, start))
@@ -117,13 +117,14 @@ export function diagnose(input: DiagnosisInput): Hypothesis[] {
   const perWeek = ordinary.length ? total((w) => w.days) / ordinary.length : null
   const rirs = recentPts.flatMap((p) => (p.topRir !== null ? [p.topRir] : []))
   const topRir = rirs.length ? rirs.reduce((x, y) => x + y, 0) / rirs.length : null
-  const ref = median(input.points.filter((p) => p.e1rm !== null).map((p) => p.e1rm!))
+  const ref = median(input.points.filter((p) => p.estimate !== null).map((p) => p.estimate!))
   // A lift that goes down is compared with itself at the time. Otherwise the drop alone makes its sets look light.
   const down = a.status === 'regression'
-  const isHeavy = (max: number | null) => (p: SeriesInput) => max !== null && p.topLoad !== null && p.topLoad >= 0.85 * max
+  // Five reps with two left are 81% of a max; anything lighter is no heavy work.
+  const isHeavy = (max: number | null) => (p: SeriesInput) => max !== null && p.topLoad !== null && p.topLoad >= 0.8 * max
   const heavy = recentPts.filter(isHeavy(down ? (a.metrics.recentMedian ?? ref) : ref)).length
   const heavyShare = recentPts.length ? heavy / recentPts.length : null
-  const earlier = input.points.filter((p) => p.e1rm !== null && end - dayNumber(p.localDate) > 28 && end - dayNumber(p.localDate) <= 84)
+  const earlier = input.points.filter((p) => p.estimate !== null && end - dayNumber(p.localDate) > 28 && end - dayNumber(p.localDate) <= 84)
   // What was the same while the lift still went up explains a stall better than a drop.
   const alwaysLight = down && earlier.length >= 2 && earlier.filter(isHeavy(a.metrics.baselineMedian ?? ref)).length / earlier.length < 0.25
   const level = a.metrics.recentMedian ?? a.metrics.baselineMedian ?? ref ?? null
@@ -182,7 +183,7 @@ export function diagnose(input: DiagnosisInput): Hypothesis[] {
 
   // Specificity
   if (heavyShare !== null && recentPts.length >= 2) {
-    if (heavyShare < 0.25) hs.spec.for.push({ text: `${heavy} of ${recentPts.length} recent sessions had a top set at 85%+ of your usual max${alwaysLight ? ', as before the drop' : ''}.`, weight: alwaysLight ? 1 : 2, sessionIds: recentIds })
+    if (heavyShare < 0.25) hs.spec.for.push({ text: `${heavy} of ${recentPts.length} recent sessions had a top set at 80%+ of your usual max${alwaysLight ? ', as before the drop' : ''}.`, weight: alwaysLight ? 1 : 2, sessionIds: recentIds })
     else if (heavyShare >= 0.5) hs.spec.against.push({ text: `${heavy} of ${recentPts.length} recent sessions included heavy top sets.`, weight: 2 })
   } else hs.spec.missing.push('Recent sessions with this lift.')
 

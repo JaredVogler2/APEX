@@ -22,7 +22,8 @@ export function Sheet({
   title?: ReactNode
   children: ReactNode
   footer?: ReactNode
-  size?: 'auto' | 'tall' | 'full'
+  /** 'steady' keeps one height while its content changes, so nothing moves under the finger. */
+  size?: 'auto' | 'tall' | 'steady' | 'full'
   dismissible?: boolean
   labelledBy?: string
   /** On wide screens, open as a right-hand side panel instead of a centered dialog. */
@@ -75,6 +76,7 @@ export function Sheet({
           className={cx(
             'safe-bottom flex flex-col rounded-t-[28px] border border-line bg-surface shadow-2xl sm:rounded-[28px]',
             size === 'tall' && 'max-h-[88dvh] min-h-[60dvh]',
+            size === 'steady' && 'h-[88dvh] sm:h-[42rem] sm:max-h-[92dvh]',
             size === 'full' && 'h-[94dvh]',
             size === 'auto' && 'max-h-[92dvh]',
             side && 'lg:h-full lg:max-h-none lg:rounded-none lg:rounded-l-[28px]',

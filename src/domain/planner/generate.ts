@@ -29,7 +29,7 @@ import { checkExercise, soreArea, type SafetyConstraints } from '../resilience/s
 import type { PlannedSetLike } from '../session/state'
 import { estimateSession, type TimeBreakdown, type TimedItem, type TimeModelOptions } from '../timing/timeModel'
 import { addBalanceWork, chooseExtraWork, MAX_EXERCISES } from './balance'
-import { coverScore, weekTargets, withPlanned, type RegionTargets } from './coverage'
+import { coverRules, coverScore, withPlanned, type RegionTargets } from './coverage'
 import { fitToTime, type Trim } from './fit'
 import { schemeAfterSwap } from './edits'
 import type { LastSetQuery } from './history'
@@ -96,6 +96,8 @@ export interface PlannerInput {
   tendon?: TendonPlan
   /** Weekly sets for muscles the athlete has a goal for. */
   moreFor?: Partial<RegionTargets>
+  /** Extra work for those muscles only: the athlete turned evening out the week off. */
+  goalsOnly?: boolean
   /** Muscles the athlete doesn't want extra work for. */
   leaveAsIs?: ReadonlySet<BodyRegionId>
   /** Competition lifts trained hard in the last 48 hours (fatigue across days). */
@@ -381,7 +383,7 @@ function planDay(input: PlannerInput, others?: MuscleSets): SessionPlan {
   const estimate = (xs: readonly PlannedSlot[]) => estimateSession(xs.map((s) => itemOf(byId(s.exerciseId)!, s.prescription)), input.timeModel)
   const around = input.week && restOfWeek(input.week, day.key)
   const rest = others ?? around?.muscles
-  const rules = rest && { targets: weekTargets(withPlanned(rest, slots, byId), { raise: input.moreFor }), raise: input.moreFor }
+  const rules = rest && coverRules(withPlanned(rest, slots, byId), { raise: input.moreFor })
   const fit = fitToTime<PlannedSlot, TimeBreakdown>({
     slots: inOrder(slots),
     budgetSec,

@@ -34,6 +34,8 @@ export interface WeekMetrics {
   hardSetsByLift: Record<'squat' | 'bench' | 'deadlift' | 'other', number>
   /** All work sets of each lift and its variations, how many have no logged effort, and in how many workouts. */
   liftWork: Record<'squat' | 'bench' | 'deadlift', { sets: number; unrated: number; days: number }>
+  /** Days with targeted work for each lift's tendons. */
+  tendonDays: Record<'squat' | 'bench' | 'deadlift', number>
   muscleSets: MuscleSets
   volumeByKey: Record<string, number>
   intensity: {
@@ -62,8 +64,10 @@ export function weeklyMetrics(
   sets: readonly AnalyticsSet[],
   muscles: (exerciseId: string) => MuscleInfo | undefined,
   refMax: (key: string, date: LocalDate) => number | null,
+  tendons: (exerciseId: string) => readonly (keyof WeekMetrics['tendonDays'])[] = () => [],
 ): WeekMetrics[] {
-  const weeks = new Map<string, WeekMetrics & { _sessions: Set<string>; _days: Record<keyof WeekMetrics['liftWork'], Set<string>>; _rir: number[] }>()
+  type Days = Record<keyof WeekMetrics['liftWork'], Set<string>>
+  const weeks = new Map<string, WeekMetrics & { _sessions: Set<string>; _days: Days; _tendons: Days; _rir: number[] }>()
   for (const s of sets) {
     if (!WORK.has(s.setType) || !s.completed) continue
     const wk = isoWeekKey(s.localDate)
@@ -79,12 +83,14 @@ export function weeklyMetrics(
         effortUnknown: 0,
         hardSetsByLift: { squat: 0, bench: 0, deadlift: 0, other: 0 },
         liftWork: { squat: { sets: 0, unrated: 0, days: 0 }, bench: { sets: 0, unrated: 0, days: 0 }, deadlift: { sets: 0, unrated: 0, days: 0 } },
+        tendonDays: { squat: 0, bench: 0, deadlift: 0 },
         muscleSets: {},
         volumeByKey: {},
         intensity: { lt70: 0, from70to80: 0, from80to90: 0, gte90: 0, unknown: 0 },
         avgRir: null,
         _sessions: new Set(),
         _days: { squat: new Set(), bench: new Set(), deadlift: new Set() },
+        _tendons: { squat: new Set(), bench: new Set(), deadlift: new Set() },
         _rir: [],
       }
       weeks.set(wk, w)
@@ -108,6 +114,7 @@ export function weeklyMetrics(
     if (rir !== null) w._rir.push(rir)
     const m = muscles(s.exerciseId)
     if (m) countMuscleSet(w.muscleSets, m, s.side)
+    for (const l of tendons(s.exerciseId)) w.tendonDays[l] = w._tendons[l].add(s.localDate).size
     if (s.loadMeaningful && s.loadKg !== null && s.reps !== null) {
       w.volumeByKey[s.key] = (w.volumeByKey[s.key] ?? 0) + s.loadKg * s.reps
       const ref = refMax(s.key, s.localDate)
@@ -121,7 +128,7 @@ export function weeklyMetrics(
     }
   }
   return [...weeks.values()]
-    .map(({ _sessions, _days: _, _rir, ...w }) => ({
+    .map(({ _sessions, _days: _, _tendons: __, _rir, ...w }) => ({
       ...w,
       sessions: _sessions.size,
       avgRir: _rir.length ? _rir.reduce((a, b) => a + b, 0) / _rir.length : null,
