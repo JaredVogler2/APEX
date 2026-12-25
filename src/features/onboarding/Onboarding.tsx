@@ -10,6 +10,7 @@ import {
 } from '../../data/repositories/profile'
 import type { LiftGroup, LiftStandards } from '../../data/records'
 import { PRESET_LABEL, type PresetId } from '../../domain/equipment/presets'
+import { recommendedTemplate, templateById, TEMPLATES } from '../../domain/planner/templates'
 import { currentTimeZone, isLocalDate, localDateOf } from '../../domain/time/time'
 import { formatMass, toKg, type EnteredMass, type MassUnit } from '../../domain/units/mass'
 import { Button } from '../../ui/Button'
@@ -67,6 +68,8 @@ export function Onboarding() {
     deadlift: { weight: '', reps: '', performedOn: '' },
   })
   const [preset, setPreset] = useState<PresetId | null>('commercial-lb')
+  /** The athlete's own pick; null follows the suggestion as answers change. */
+  const [planPick, setPlanPick] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -125,6 +128,9 @@ export function Onboarding() {
     )
   })
 
+  const suggested = recommendedTemplate(experience === 'new' ? 'novice' : experience, days)
+  const weeklyPlan = (planPick && templateById(planPick)) || suggested.template
+
   function buildInput(): OnboardingInput {
     const entered = (v: number): EnteredMass => ({ value: v, unit })
     const apex = goalPreset === 'apex'
@@ -167,6 +173,7 @@ export function Onboarding() {
         ]
       }),
       equipmentPreset: preset,
+      weeklyPlan: { templateId: weeklyPlan.id },
     }
   }
 
@@ -533,6 +540,7 @@ export function Onboarding() {
                       : 'Custom targets'
                 }
               />
+              <Summary label="Weekly plan" value={weeklyPlan.name} />
               <Summary label="Session length" value={`${minutes} minutes, all-inclusive`} />
               <Summary
                 label="Body weight"
@@ -552,6 +560,17 @@ export function Onboarding() {
               />
               <Summary label="Equipment" value={preset ? PRESET_LABEL[preset] : 'Set up later'} />
             </ul>
+            <WeeklyPlanChoice
+              plan={weeklyPlan}
+              suggestedId={suggested.template.id}
+              note={weeklyPlan.id === suggested.template.id ? suggested.note : null}
+              why={
+                experience === 'unknown'
+                  ? 'Suggested because you skipped experience: it starts simple and moves up as you do.'
+                  : `Suggested for ${days ?? 3} days a week at your experience.`
+              }
+              onPick={setPlanPick}
+            />
             <div className="mt-4">
               <Banner tone="info" title="Keep your data safe">
                 Data lives in this browser. Browsers can clear site data (for example after weeks
@@ -676,6 +695,70 @@ function Group({ label, hint, children }: { label: string; hint?: string; childr
       <div className="flex flex-wrap gap-2">{children}</div>
       {hint ? <p className="mt-1.5 text-[13px] text-text-2">{hint}</p> : null}
     </fieldset>
+  )
+}
+
+/** The plan training starts with: every day listed, and one tap to pick another. */
+function WeeklyPlanChoice({
+  plan,
+  suggestedId,
+  note,
+  why,
+  onPick,
+}: {
+  plan: (typeof TEMPLATES)[number]
+  suggestedId: string
+  note: string | null
+  why: string
+  onPick: (id: string | null) => void
+}) {
+  return (
+    <section className="card mt-4 p-4" aria-label="Your weekly plan">
+      <h2 className="text-[17px] font-bold">{plan.name}</h2>
+      <p className="mt-0.5 text-[14px] text-text-2">
+        {plan.id === suggestedId ? (note ?? why) : plan.description}
+      </p>
+      <ol className="mt-3 space-y-1.5">
+        {plan.days.map((day, i) => (
+          <li key={day.key} className="flex gap-3 text-[15px]">
+            <span className="num w-12 shrink-0 text-text-2">Day {i + 1}</span>
+            <span className="font-semibold">{day.label}</span>
+          </li>
+        ))}
+      </ol>
+      <p className="mt-3 text-[13px] text-text-2">
+        Three building weeks, then a lighter one. Miss a day and the plan picks up where you left
+        off.
+      </p>
+      <details className="mt-2 border-t border-line pt-1">
+        <summary className="flex min-h-11 cursor-pointer items-center text-[15px] font-semibold text-accent-ink">
+          Choose a different plan
+        </summary>
+        <div role="radiogroup" aria-label="Weekly plan" className="space-y-2 pt-1">
+          {TEMPLATES.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="radio"
+              aria-checked={t.id === plan.id}
+              onClick={() => onPick(t.id === suggestedId ? null : t.id)}
+              className={cx(
+                'min-h-11 w-full rounded-2xl border p-3 text-left',
+                t.id === plan.id ? 'border-[var(--accent-bright)] bg-accent-soft' : 'border-line',
+              )}
+            >
+              <span className="block font-semibold">
+                {t.name}
+                {t.id === suggestedId ? (
+                  <span className="font-normal text-text-2"> · suggested</span>
+                ) : null}
+              </span>
+              <span className="block text-[13px] text-text-2">{t.description}</span>
+            </button>
+          ))}
+        </div>
+      </details>
+    </section>
   )
 }
 

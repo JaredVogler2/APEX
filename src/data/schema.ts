@@ -247,6 +247,8 @@ export const SessionSchema = z.object({
   kind: z.enum(['freeform', 'repeat', 'template', 'generated']),
   title: ShortText,
   programId: IdSchema.nullable(),
+  /** Day of the weekly plan (for example "A"), so the plan can continue from it. */
+  dayKey: z.string().max(40).nullable().optional(),
   planEstimateSec: z.number().int().min(0).max(36000).nullable(),
   startedAt: EpochSchema,
   endedAt: EpochSchema.nullable(),
@@ -616,7 +618,7 @@ export const ProgramSchema = z.object({
   ...soft,
   templateId: z.string().max(40),
   name: ShortText,
-  daysPerWeek: z.number().int().min(2).max(4),
+  daysPerWeek: z.number().int().min(2).max(6),
   minutesPerSession: z.number().int().min(15).max(180),
   startedOn: LocalDateSchema,
   status: z.enum(['active', 'superseded', 'archived']),

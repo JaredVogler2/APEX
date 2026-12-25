@@ -4,6 +4,21 @@ Resume instructions for a fresh session: read `CLAUDE.md`, this file, then the n
 prompt in `prompts/`. Run `npx -y npm@11.6.2 ci` (npm 10 cannot install this lockfile — see
 ADR 0010), then `npm run verify` and `npm run e2e`.
 
+## Usability and coaching overhaul (started 2026-12-25)
+
+Nine recommendations from a full product review, built in stages. Each stage is tested and committed
+before the next. Status here is updated as stages land.
+
+### 1. The planner progresses, and everyone starts with a plan ✅
+- Fixed: following the plan used to lower the weights every week; beginner plans never added weight;
+  onboarding never started a weekly plan; Foundations (3 days) dropped a day because two days shared
+  a name; planks were planned as "8–12 reps at a chosen weight". See ADR 0017.
+- New: plans for 2, 5 and 6 days and a 4-day beginner plan; progression for accessories, holds and
+  each side of one-sided exercises; lighter restarts after a break; sets logged by the coach now
+  count toward the next target.
+- Tests: 8-week simulations of every template with three logging styles, a 15,000-combination check
+  that no weight drops without a reason, and an onboarding-to-session-five run on a real database.
+
 ## Public fitness site and product review (2026-12-06)
 
 The [JaredVogler.com launch route](https://jaredvogler.com/apex-fitness) opens the production APEX project. [The product review](PRODUCT_REVIEW.md) tracks findings, changes, graphics, and storage behavior across the main journeys.

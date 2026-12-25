@@ -6,11 +6,14 @@
  *  - Four-week blocks: three build weeks, then a lighter review week (fewer sets, more reserve).
  *  - Strategies stay fixed for a block (no switching day to day): linear and double progression
  *    for novices, top set + back-offs for intermediates, daily undulation for advanced lifters.
+ *  - There is a plan for every number of days from 2 to 6. More days spread similar hard work over
+ *    shorter sessions; they do not add heavy lifting. First-year lifters stop at 4 days, because
+ *    tendons adapt more slowly than muscle.
  */
 export type LiftKey = 'bench' | 'squat' | 'deadlift'
 export type Strategy = 'linear' | 'double-progression' | 'top-set-backoff' | 'undulating'
 export type Level = 'novice' | 'intermediate' | 'advanced'
-export type SchemeKey = 'heavy' | 'medium' | 'volume' | 'light' | 'technique' | 'accessory'
+export type SchemeKey = 'heavy' | 'medium' | 'volume' | 'range' | 'light' | 'technique' | 'accessory'
 export type Role = 'main' | 'secondary' | 'accessory' | 'resilience'
 
 export interface Scheme {
@@ -26,9 +29,11 @@ export const SCHEMES: Record<SchemeKey, Scheme> = {
   heavy: { label: 'Heavy: top triple, back-offs', top: { reps: 3, rir: 2 }, backoff: { sets: 3, reps: 3, pct: 0.9 } },
   medium: { label: 'Medium: top set of 5, back-offs', top: { reps: 5, rir: 2 }, backoff: { sets: 2, reps: 5, pct: 0.9 } },
   volume: { label: 'Volume: 4 × 6', straight: { sets: 4, reps: 6, rir: 2 } },
+  range: { label: 'Range: 3 × 6–8', straight: { sets: 3, reps: 6, repsMax: 8, rir: 2 } },
   light: { label: 'Light: 3 × 5, easy', straight: { sets: 3, reps: 5, rir: 3 } },
   technique: { label: 'Technique: 3 × 3, crisp', straight: { sets: 3, reps: 3, rir: 4 } },
-  accessory: { label: 'Accessory: 3 × 8–12', straight: { sets: 3, reps: 8, repsMax: 12, rir: 2 } },
+  /** Accessories use the exercise's own rep range (see prescribe.ts); 8–12 is the common case. */
+  accessory: { label: 'Accessory: 3 sets', straight: { sets: 3, reps: 8, repsMax: 12, rir: 2 } },
 }
 
 export interface SlotSpec {
@@ -44,6 +49,8 @@ export interface DaySpec {
   key: string
   label: string
   slots: SlotSpec[]
+  /** Names this day had before; older workouts carry only a title. */
+  legacyLabels?: readonly string[]
 }
 
 export interface ProgramTemplate {
@@ -51,7 +58,7 @@ export interface ProgramTemplate {
   name: string
   level: Level
   strategy: Strategy
-  daysPerWeek: 2 | 3 | 4
+  daysPerWeek: 2 | 3 | 4 | 5 | 6
   description: string
   days: DaySpec[]
 }
@@ -69,9 +76,9 @@ export const TEMPLATES: ProgramTemplate[] = [
     daysPerWeek: 3,
     description: 'Three full-body days. Add a small amount of weight when sets go smoothly with reps to spare.',
     days: [
-      { key: 'A', label: 'Squat + bench', slots: [M('back-squat', 'squat', 'light'), M('bench-press', 'bench', 'light'), A('chest-supported-row', 2), A('plank')] },
+      { key: 'A', label: 'Squat + bench 1', legacyLabels: ['Squat + bench'], slots: [M('back-squat', 'squat', 'light'), M('bench-press', 'bench', 'light'), A('chest-supported-row', 2), A('plank')] },
       { key: 'B', label: 'Deadlift + bench', slots: [M('deadlift', 'deadlift', 'light'), M('bench-press', 'bench', 'light'), A('lat-pulldown', 2), A('face-pull')] },
-      { key: 'C', label: 'Squat + bench', slots: [M('back-squat', 'squat', 'light'), M('bench-press', 'bench', 'light'), A('db-row', 2), A('db-curl')] },
+      { key: 'C', label: 'Squat + bench 2', legacyLabels: ['Squat + bench'], slots: [M('back-squat', 'squat', 'light'), M('bench-press', 'bench', 'light'), A('db-row', 2), A('db-curl')] },
     ],
   },
   {
@@ -82,8 +89,34 @@ export const TEMPLATES: ProgramTemplate[] = [
     daysPerWeek: 2,
     description: 'Two full-body days with rep ranges: add reps first, then weight.',
     days: [
-      { key: 'A', label: 'Squat + bench', slots: [M('back-squat', 'squat', 'volume'), M('bench-press', 'bench', 'volume'), A('chest-supported-row', 2), A('plank')] },
-      { key: 'B', label: 'Deadlift + bench', slots: [M('deadlift', 'deadlift', 'light'), M('bench-press', 'bench', 'volume'), A('lat-pulldown', 2), A('face-pull')] },
+      { key: 'A', label: 'Squat + bench', slots: [M('back-squat', 'squat', 'range'), M('bench-press', 'bench', 'range'), A('chest-supported-row', 2), A('plank')] },
+      { key: 'B', label: 'Deadlift + bench', slots: [M('deadlift', 'deadlift', 'light'), M('bench-press', 'bench', 'range'), A('lat-pulldown', 2), A('face-pull')] },
+    ],
+  },
+  {
+    id: 'novice-4',
+    name: 'Foundations (4 days)',
+    level: 'novice',
+    strategy: 'linear',
+    daysPerWeek: 4,
+    description: 'Two upper-body and two lower-body days. Shorter lifting per day, with small weight jumps when sets go smoothly.',
+    days: [
+      { key: 'U1', label: 'Bench + rows', slots: [M('bench-press', 'bench', 'light'), A('chest-supported-row', 2), A('db-shoulder-press'), A('lateral-raise')] },
+      { key: 'L1', label: 'Squat + hamstrings', slots: [M('back-squat', 'squat', 'light'), A('leg-curl', 2), A('standing-calf-raise'), A('plank')] },
+      { key: 'U2', label: 'Bench + pulldowns', slots: [M('bench-press', 'bench', 'light'), A('lat-pulldown', 2), A('triceps-pushdown'), A('face-pull')] },
+      { key: 'L2', label: 'Deadlift + squat', slots: [M('deadlift', 'deadlift', 'light'), M('back-squat', 'squat', 'light'), A('db-curl'), A('standing-calf-raise')] },
+    ],
+  },
+  {
+    id: 'apex-2',
+    name: 'APEX 1,000 (2 days)',
+    level: 'intermediate',
+    strategy: 'top-set-backoff',
+    daysPerWeek: 2,
+    description: 'Two full days: bench twice, squat and deadlift once each — top set plus back-offs, RIR-based.',
+    days: [
+      { key: 'A', label: 'Bench heavy + squat', slots: [M('bench-press', 'bench', 'heavy'), S('back-squat', 'squat', 'medium'), A('chest-supported-row', 2), A('lateral-raise')] },
+      { key: 'B', label: 'Deadlift + bench volume', slots: [M('deadlift', 'deadlift', 'heavy'), S('paused-bench', 'bench', 'volume'), A('lat-pulldown', 2), A('standing-calf-raise')] },
     ],
   },
   {
@@ -114,6 +147,37 @@ export const TEMPLATES: ProgramTemplate[] = [
     ],
   },
   {
+    id: 'apex-5',
+    name: 'APEX 1,000 (5 days)',
+    level: 'intermediate',
+    strategy: 'top-set-backoff',
+    daysPerWeek: 5,
+    description: 'Three bench days and two lower days. Similar heavy work to four days, with more room for back, arms and shoulders.',
+    days: [
+      { key: 'D1', label: 'Bench heavy', slots: [M('bench-press', 'bench', 'heavy'), A('chest-supported-row', 2), A('lateral-raise'), A('triceps-pushdown')] },
+      { key: 'D2', label: 'Squat heavy', slots: [M('back-squat', 'squat', 'heavy'), S('romanian-deadlift', 'deadlift', 'light'), A('leg-curl', 2), A('standing-calf-raise')] },
+      { key: 'D3', label: 'Bench medium + back', slots: [M('bench-press', 'bench', 'medium'), A('barbell-row', 2), A('db-shoulder-press'), A('face-pull')] },
+      { key: 'D4', label: 'Deadlift heavy + squat light', slots: [M('deadlift', 'deadlift', 'heavy'), S('paused-squat', 'squat', 'light'), A('back-extension', 2), A('ab-rollout')] },
+      { key: 'D5', label: 'Bench volume + arms', slots: [M('bench-press', 'bench', 'volume'), A('lat-pulldown', 2), A('db-curl'), A('lateral-raise')] },
+    ],
+  },
+  {
+    id: 'apex-6',
+    name: 'APEX 1,000 (6 days)',
+    level: 'intermediate',
+    strategy: 'top-set-backoff',
+    daysPerWeek: 6,
+    description: 'One main lift a day in shorter sessions: bench three times, squat twice, deadlift once. Suits people who like training often.',
+    days: [
+      { key: 'D1', label: 'Bench heavy', slots: [M('bench-press', 'bench', 'heavy'), A('chest-supported-row', 2), A('lateral-raise'), A('triceps-pushdown')] },
+      { key: 'D2', label: 'Squat heavy', slots: [M('back-squat', 'squat', 'heavy'), A('leg-curl', 2), A('standing-calf-raise'), A('plank')] },
+      { key: 'D3', label: 'Bench medium + back', slots: [M('bench-press', 'bench', 'medium'), A('barbell-row', 2), A('face-pull'), A('db-curl')] },
+      { key: 'D4', label: 'Deadlift heavy', slots: [M('deadlift', 'deadlift', 'heavy'), A('back-extension', 2), A('hip-abduction-machine'), A('ab-rollout')] },
+      { key: 'D5', label: 'Bench volume + shoulders', slots: [M('bench-press', 'bench', 'volume'), A('lat-pulldown', 2), A('db-shoulder-press'), A('lateral-raise')] },
+      { key: 'D6', label: 'Squat volume', slots: [M('back-squat', 'squat', 'volume'), A('romanian-deadlift', 2), A('seated-calf-raise'), A('farmer-carry')] },
+    ],
+  },
+  {
     id: 'advanced-4',
     name: 'Undulating (4 days)',
     level: 'advanced',
@@ -133,12 +197,25 @@ export function templateById(id: string): ProgramTemplate | undefined {
   return TEMPLATES.find((t) => t.id === id)
 }
 
+/** The plan APEX recommends for an athlete, and why it differs from the days they asked for. */
+export function recommendedTemplate(level: Level | 'unknown', daysPerWeek: number | null): { template: ProgramTemplate; note: string | null } {
+  const novice = level === 'novice' || level === 'unknown'
+  const wanted = daysPerWeek ?? 3
+  const most = novice ? 4 : 6
+  const days = Math.min(most, Math.max(2, wanted))
+  const template = templateById(novice ? `novice-${days}` : level === 'advanced' && days === 4 ? 'advanced-4' : `apex-${days}`)!
+  const note =
+    novice && wanted > most
+      ? `You chose ${wanted} days. Foundations stops at ${most}: in the first year, muscle gets stronger faster than tendons, and the extra days help more as rest.`
+      : daysPerWeek === 1
+        ? 'You chose 1 day. The plan has 2 days and simply continues where you left off, so each week you do the next one.'
+        : null
+  return { template, note }
+}
+
 /** Sensible default template for an athlete. */
 export function defaultTemplate(level: Level | 'unknown', daysPerWeek: number | null): ProgramTemplate {
-  const days = daysPerWeek === 2 ? 2 : daysPerWeek !== null && daysPerWeek >= 4 ? 4 : 3
-  if (level === 'novice' || level === 'unknown') return templateById(days === 2 ? 'novice-2' : 'novice-3')!
-  if (level === 'advanced' && days === 4) return templateById('advanced-4')!
-  return templateById(days === 4 ? 'apex-4' : 'apex-3')!
+  return recommendedTemplate(level, daysPerWeek).template
 }
 
 export type Phase = 'build' | 'review'

@@ -102,6 +102,7 @@ export interface StartSessionInput {
   timeBudgetMin: number
   slots: SlotDraft[]
   programId?: string | null
+  dayKey?: string | null
   planEstimateSec?: number | null
   readinessId?: string | null
 }
@@ -128,6 +129,7 @@ export async function startSession(ctx: RepoCtx, input: StartSessionInput): Prom
       kind: input.kind,
       title: input.title.slice(0, 200) || 'Workout',
       programId: input.programId ?? null,
+      dayKey: input.dayKey ?? null,
       // Per-rep timing can produce fractions. Session records store whole seconds.
       planEstimateSec: input.planEstimateSec == null ? null : Math.round(input.planEstimateSec),
       startedAt: now,

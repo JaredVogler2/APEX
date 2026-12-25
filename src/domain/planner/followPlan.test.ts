@@ -1,0 +1,104 @@
+import { describe, expect, it } from 'vitest'
+import { SimAthlete, type EffortLogging } from '../../test/athlete'
+import { followPlan, plannedLoads, type Followed } from '../../test/followPlan'
+import { TEMPLATES } from './templates'
+
+const LB = 0.45359237
+const lb = (kg: number) => Math.round((kg / LB) * 10) / 10
+/** True one-rep maxes in kg for two made-up lifters. */
+const TRAINED = { 'bench-press': 235 * LB, 'back-squat': 340 * LB, deadlift: 410 * LB, 'chest-supported-row': 40, 'lat-pulldown': 80, 'db-row': 45, 'leg-curl': 60, 'triceps-pushdown': 40, 'overhead-triceps-extension': 35, 'face-pull': 30, 'lateral-raise': 12, 'db-curl': 18, 'standing-calf-raise': 110, 'back-extension': 40, 'leg-press': 220 }
+const BEGINNER = { 'bench-press': 125 * LB, 'back-squat': 165 * LB, deadlift: 205 * LB, 'chest-supported-row': 20, 'lat-pulldown': 45, 'db-row': 25, 'leg-curl': 35, 'triceps-pushdown': 22, 'overhead-triceps-extension': 18, 'face-pull': 18, 'lateral-raise': 7, 'db-curl': 10, 'standing-calf-raise': 60, 'back-extension': 15, 'leg-press': 110 }
+/** Beginners gain faster than trained lifters; both rates are deliberately modest. */
+const lifter = (level: string, logging: EffortLogging = 'honest') =>
+  new SimAthlete(level === 'novice' ? { maxKg: BEGINNER, weeklyGain: 0.015, logging } : { maxKg: TRAINED, weeklyGain: 0.005, logging })
+const MAIN = ['bench-press', 'back-squat', 'deadlift'] as const
+/** Every lighter target must say why in one of these words. */
+const EXPLAINED = /Review week|Low readiness|Missed reps|harder than planned|hold|restriction|since you/i
+
+/** Like with like: the same exercise done the same way (heavy with heavy, technique with technique). */
+function drops(f: Followed) {
+  const out: string[] = []
+  for (const id of new Set(f.sessions.flatMap((s) => s.plan.slots.map((x) => x.exerciseId)))) {
+    const kinds = new Set(plannedLoads(f, id).map((x) => x.kind))
+    for (const kind of kinds) {
+      const xs = plannedLoads(f, id).filter((x) => x.kind === kind)
+      for (let i = 1; i < xs.length; i++)
+        if (xs[i]!.kg < xs[i - 1]!.kg - 0.01 && !EXPLAINED.test(xs[i]!.why))
+          out.push(`${id} ${kind}: ${lb(xs[i - 1]!.kg)} → ${lb(xs[i]!.kg)} lb in week ${xs[i]!.week + 1} — "${xs[i]!.why}"`)
+    }
+  }
+  return out
+}
+
+const missRate = (f: Followed) => {
+  const top = f.log.filter((s) => MAIN.includes(s.exerciseId as never) && (s.setType === 'top' || s.setType === 'working'))
+  return top.filter((s) => !s.completed).length / Math.max(1, top.length)
+}
+
+describe('following a plan for 8 weeks', () => {
+  const styles: EffortLogging[] = ['honest', 'blank', 'overrates']
+
+  for (const t of TEMPLATES) {
+    describe(t.name, () => {
+      it.each(styles)('no weight ever drops without a stated reason (reps left: %s)', (logging) => {
+        const f = followPlan({ templateId: t.id, athlete: lifter(t.level, logging) })
+        expect(drops(f)).toEqual([])
+      })
+
+      it.each(styles)('main lifts go up as the athlete gets stronger, and stay doable (reps left: %s)', (logging) => {
+        const f = followPlan({ templateId: t.id, athlete: lifter(t.level, logging), weeks: 8 })
+        for (const id of MAIN) {
+          const byKind = new Map<string, ReturnType<typeof plannedLoads>>()
+          for (const x of plannedLoads(f, id).filter((p) => p.phase === 'build')) byKind.set(x.kind, [...(byKind.get(x.kind) ?? []), x])
+          const best = [...byKind.values()].sort((a, b) => b.length - a.length)[0]
+          expect(best, `${id} is planned with a weight`).toBeDefined()
+          expect(best!.at(-1)!.kg, `${id}: ${best!.map((x) => lb(x.kg)).join(' → ')}`).toBeGreaterThan(best![0]!.kg)
+        }
+        // Progress never outruns the athlete: missed top sets stay rare.
+        expect(missRate(f)).toBeLessThan(0.1)
+      })
+
+      it('visits every day in order and trains all three lifts every week', () => {
+        const f = followPlan({ templateId: t.id, athlete: lifter(t.level), weeks: 4 })
+        const keys = t.days.map((d) => d.key)
+        expect(f.sessions.map((s) => s.plan.dayKey)).toEqual(f.sessions.map((_, i) => keys[i % keys.length]))
+        for (let w = 0; w < 4; w++) {
+          const lifts = new Set(f.sessions.filter((s) => s.week === w).flatMap((s) => s.plan.slots.flatMap((x) => (x.lift ? [x.lift] : []))))
+          expect([...lifts].sort(), `week ${w + 1}`).toEqual(['bench', 'deadlift', 'squat'])
+        }
+      })
+    })
+  }
+
+  it('a lifter who is not getting stronger holds steady instead of sliding down', () => {
+    const f = followPlan({ templateId: 'apex-3', athlete: new SimAthlete({ maxKg: TRAINED, weeklyGain: 0 }), weeks: 8 })
+    for (const [id, reps] of [['bench-press', 3], ['deadlift', 3]] as const) {
+      const xs = plannedLoads(f, id).filter((x) => x.phase === 'build' && x.reps === reps)
+      expect(xs.at(-1)!.kg, xs.map((x) => lb(x.kg)).join(' → ')).toBeGreaterThanOrEqual(xs[0]!.kg - 0.01)
+    }
+  })
+
+  it('a missed day continues the sequence instead of repeating or skipping work', () => {
+    const f = followPlan({ templateId: 'novice-3', athlete: new SimAthlete({ maxKg: BEGINNER }), weeks: 4, skip: (n) => n === 4 || n === 7 })
+    expect(f.sessions.map((s) => s.plan.dayKey).join('')).toBe('ABCABCABCA')
+  })
+
+  it('a rough day is lighter and does not pull later sessions down', () => {
+    const steady = followPlan({ templateId: 'apex-3', athlete: new SimAthlete({ maxKg: TRAINED }), weeks: 6 })
+    const rough = followPlan({ templateId: 'apex-3', athlete: new SimAthlete({ maxKg: TRAINED }), weeks: 6, readiness: (n) => (n === 3 ? 'low' : 'normal') })
+    const a = plannedLoads(steady, 'bench-press').filter((x) => x.kind === 'heavy').at(-1)!.kg
+    const b = plannedLoads(rough, 'bench-press').filter((x) => x.kind === 'heavy').at(-1)!.kg
+    expect(b).toBeGreaterThanOrEqual(a * 0.97)
+  })
+
+  it('holds and carries are planned in seconds, never as reps with a weight to choose', () => {
+    for (const t of TEMPLATES) {
+      const f = followPlan({ templateId: t.id, athlete: lifter(t.level), weeks: 1, minutes: 75 })
+      for (const s of f.sessions)
+        for (const slot of s.plan.slots.filter((x) => x.exerciseId === 'plank' || x.exerciseId.endsWith('-carry'))) {
+          expect(slot.prescription.every((p) => p.setType === 'timed' && p.targetDurationSec !== null && p.targetReps === null)).toBe(true)
+          expect(slot.rationale).not.toMatch(/Choose a weight/)
+        }
+    }
+  })
+})

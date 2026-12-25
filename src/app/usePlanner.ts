@@ -28,15 +28,15 @@ import type { ResilienceState } from './useResilience'
 import { getExercise } from '../domain/catalog/catalog'
 import { comparableKey } from '../domain/lifts/comparable'
 import { planSession, type PlannerInput, type SessionPlan } from '../domain/planner/generate'
-import type { LastSet } from '../domain/planner/progression'
+import { trainingHistory } from '../domain/planner/history'
+import { COMPETITION } from '../domain/planner/prescribe'
 import {
   defaultTemplate,
   templateById,
   type LiftKey,
   type ProgramTemplate,
 } from '../domain/planner/templates'
-import { weekReview, type WeekReview } from '../domain/planner/weekly'
-import { estimate1rm } from '../domain/strength/e1rm'
+import { nextPlanDay, weekReview, type WeekReview } from '../domain/planner/weekly'
 import { trainingFocusDose } from '../domain/strength/focusReview'
 import { goalPriorities, weaknessEvidenceIsFresh, type GoalPriority } from '../domain/strength/goalPriorities'
 import { investigateWeaknesses, type WeaknessInvestigation } from '../domain/strength/weaknessInvestigation'
@@ -228,53 +228,21 @@ export function plannerState(
   const completed = new Set(
     recent.sessions.filter((s) => s.status === 'completed').map((s) => s.id),
   )
-  const workSets = recent.sets.filter(
-    (s) =>
-      completed.has(s.sessionId) && s.setType !== 'warmup' && s.loadKg !== null && s.reps !== null,
-  )
   const keyFor = (exerciseId: string) => {
     const ex = getExercise(exerciseId)
     if (!ex) return null
     const st = ex.liftGroup ? standardFor(ex.liftGroup, profile.liftStandards) : null
     return comparableKey(ex, { exerciseId, equipmentId: null, standard: st })
   }
-  const comparable = (exerciseId: string) => {
-    const ex = getExercise(exerciseId)
-    const key = keyFor(exerciseId)
-    return ex && key
-      ? workSets
-          .filter(
-            (s) => s.exerciseId === exerciseId && (!ex.liftGroup || comparableKey(ex, s) === key),
-          )
-          .sort((a, b) => b.completedAt - a.completedAt)
-      : []
-  }
-  const lastSet = (exerciseId: string, reps: number): LastSet | null => {
-    const s = comparable(exerciseId).find(
-      (x) => Math.abs((x.reps ?? 0) - reps) <= 1 || (x.planned?.targetReps ?? -1) === reps,
-    )
-    return s
-      ? {
-          loadKg: s.loadKg!,
-          reps: s.reps!,
-          rir: s.rir ?? (s.rpe !== null ? 10 - s.rpe : null),
-          missed:
-            !s.completed ||
-            (s.failedReps ?? 0) > 0 ||
-            (s.planned?.targetReps != null && s.reps! < s.planned.targetReps),
-        }
-      : null
-  }
-  const exerciseE1rm = (exerciseId: string) => {
-    const cutoff = dayNumber(dash.asOf) - 56
-    let best: number | null = null
-    for (const s of comparable(exerciseId)) {
-      if (dayNumber(s.localDate) < cutoff) continue
-      const e = estimate1rm(s.loadKg!, s.reps!, 'epley', 15)
-      if (e !== null && (best === null || e > best)) best = e
-    }
-    return best
-  }
+  // Competition lifts compare only sets done to the athlete's own standard (touch-and-go vs paused).
+  const history = trainingHistory(
+    recent.sets.filter((s) => completed.has(s.sessionId)),
+    dash.asOf,
+    (s) => {
+      const ex = getExercise(s.exerciseId)
+      return !ex?.liftGroup || comparableKey(ex, s as SetLog) === keyFor(s.exerciseId)
+    },
+  )
   const latestBaseline = (lift: LiftKey) => {
     const b = baselines
       .filter((x) => x.liftGroup === lift)
@@ -284,16 +252,22 @@ export function plannerState(
   const lifts: PlannerInput['lifts'] = {}
   for (const l of dash.lifts)
     lifts[l.lift] = {
+      // Counts reps in reserve; the estimates shown as records in Progress stay as they are.
       e1rmKg:
-        l.latestE1rm !== null && l.bestE1rm84d !== null
+        history.estimateKg(COMPETITION[l.lift]) ??
+        (l.latestE1rm !== null && l.bestE1rm84d !== null
           ? Math.min(l.latestE1rm, l.bestE1rm84d)
-          : (l.latestE1rm ?? l.bestE1rm84d),
+          : (l.latestE1rm ?? l.bestE1rm84d)),
       baseline: latestBaseline(l.lift),
     }
   const recentHeavyLifts = dash.lifts
     .filter((l) => l.points.some((p) => dayNumber(dash.asOf) - dayNumber(p.localDate) <= 1))
     .map((l) => l.lift)
-  const dayKey = opts.dayKey ?? review?.nextDay.key ?? template.days[0]!.key
+  // Without a weekly plan, still move through the suggested days instead of repeating the first one.
+  const dayKey =
+    opts.dayKey ??
+    review?.nextDay.key ??
+    nextPlanDay(template, recent.sessions.filter((s) => s.programId === null)).key
   const activeGoalFocus =
     goalFocus?.status === 'active' &&
     goalFocus.startedOn <= dash.asOf &&
@@ -335,8 +309,7 @@ export function plannerState(
     constraints: res.constraints,
     exposure: res.exposure,
     lifts,
-    lastSet,
-    exerciseE1rm,
+    ...history.plannerFields,
     incrementKg: (id) => {
       const ex = getExercise(id)
       const inc = ex?.increments?.[unit] ?? (unit === 'lb' ? 5 : 2.5)

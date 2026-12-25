@@ -4,13 +4,16 @@
  * version), shown with before/after, and applied only after the athlete accepts — once, in a
  * repository transaction with an audit entry. A rejected or stale proposal changes nothing.
  */
+import { clipReason } from '../app/startPlan'
 import { getActiveProgram, startProgram } from '../data/repositories/programs'
 import { acceptIntervention } from '../data/repositories/interventions'
+import { getProfile, standardFor } from '../data/repositories/profile'
 import { getActiveSession, logSet, startSession } from '../data/repositories/sessions'
 import { z } from 'zod'
 import type { RepoCtx } from '../data/repo'
 import type { PlannedSet } from '../data/records'
 import { PlannedSetSchema } from '../data/schema'
+import { getExercise } from '../domain/catalog/catalog'
 import { checkExercise } from '../domain/resilience/safety'
 import type { SessionPlan } from '../domain/planner/generate'
 import { templateById } from '../domain/planner/templates'
@@ -263,7 +266,7 @@ export function buildWorkout(
       role: s.role,
       summary: describePrescription(s.prescription as PlannedSet[], env.unit),
       prescription: s.prescription as PlannedSet[],
-      rationale: s.rationale.slice(0, 200),
+      rationale: clipReason(s.rationale),
       ...(s.focusId ? { focusId: s.focusId, focusTrial: s.focusTrial } : {}),
     })),
     leftOut: plan.trimmed
@@ -419,6 +422,7 @@ export async function applyProposal(ctx: RepoCtx, p: Proposal): Promise<ApplyRes
         title: p.title,
         timeBudgetMin: Math.round(p.minutes),
         programId: p.programId,
+        dayKey: p.dayKey,
         planEstimateSec: p.estimateSec,
         slots: p.slots.map((x) => ({
           exerciseId: x.exerciseId,
@@ -441,6 +445,8 @@ export async function applyProposal(ctx: RepoCtx, p: Proposal): Promise<ApplyRes
       const slot = (await ctx.db.slots.where('sessionId').equals(p.sessionId).toArray()).find(
         (s) => s.exerciseId === p.exerciseId && s.deletedAt === null && s.status !== 'skipped',
       )
+      const lift = getExercise(p.exerciseId)?.liftGroup
+      const standards = lift ? (await getProfile(ctx.db))?.liftStandards : undefined
       await logSet(ctx, {
         opId: p.id, // idempotent: a repeated accept can never log the set twice
         sessionId: p.sessionId,
@@ -455,6 +461,8 @@ export async function applyProposal(ctx: RepoCtx, p: Proposal): Promise<ApplyRes
         durationMeasured: false,
         rir: p.rir,
         rpe: null,
+        // Same standard the workout screen records, so the planner can compare this set.
+        standard: lift && standards ? standardFor(lift, standards) : null,
         restAfterSec: null,
       })
       return { proposal: done({ status: 'accepted' }) }

@@ -17,6 +17,16 @@ export function getExercise(id: string): CatalogExercise | undefined {
   return byId.get(id) ?? custom.get(id)
 }
 
+/** The competition lift an exercise is a version of (paused bench → bench), or null. */
+export function liftFamily(id: string): 'squat' | 'bench' | 'deadlift' | null {
+  let ex = getExercise(id)
+  for (let hops = 0; ex && hops < 5; hops++) {
+    if (ex.liftGroup) return ex.liftGroup
+    ex = ex.variationOf ? getExercise(ex.variationOf) : undefined
+  }
+  return null
+}
+
 export function exerciseName(id: string): string {
   return getExercise(id)?.name ?? 'Unknown exercise'
 }

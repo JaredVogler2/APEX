@@ -15,6 +15,7 @@ import {
   GoalSchema,
   ProfileSchema,
 } from '../schema'
+import { programRecord } from './programs'
 
 export const PROFILE_ID = 'primary'
 
@@ -51,6 +52,8 @@ export interface OnboardingInput {
     performedOn: string | null
   }[]
   equipmentPreset: PresetId | null
+  /** Weekly plan to start with; null or absent starts without one. */
+  weeklyPlan?: { templateId: string } | null
 }
 
 export async function getProfile(db: ApexDB): Promise<Profile | undefined> {
@@ -101,7 +104,7 @@ export function starterGoals(
   return goals
 }
 
-/** Writes profile, goals, baselines, body mass and equipment atomically. */
+/** Writes profile, goals, baselines, body mass, equipment and the weekly plan atomically. */
 export async function completeOnboarding(ctx: RepoCtx, input: OnboardingInput): Promise<Profile> {
   const { db } = ctx
   const s = stamp(ctx.clock)
@@ -179,7 +182,11 @@ export async function completeOnboarding(ctx: RepoCtx, input: OnboardingInput): 
       )
     : []
 
-  return tx(ctx, [db.profiles, db.goals, db.baselines, db.bodyMetrics, db.equipment], async () => {
+  const program = input.weeklyPlan
+    ? programRecord(ctx, { templateId: input.weeklyPlan.templateId, minutesPerSession: input.sessionMinutes }, null)
+    : null
+
+  return tx(ctx, [db.profiles, db.goals, db.baselines, db.bodyMetrics, db.equipment, db.programs], async () => {
     const existing = await db.profiles.get(PROFILE_ID)
     if (existing?.onboardingCompletedAt)
       throw new RepoError('state', 'Onboarding is already complete.')
@@ -188,11 +195,12 @@ export async function completeOnboarding(ctx: RepoCtx, input: OnboardingInput): 
     if (baselines.length) await db.baselines.bulkAdd(baselines)
     if (body) await db.bodyMetrics.add(body)
     if (equipment.length) await db.equipment.bulkAdd(equipment)
+    if (program) await db.programs.add(program)
     await writeAudit(ctx, {
       entity: 'profile',
       entityId: PROFILE_ID,
       action: 'create',
-      summary: `Onboarding: ${goals.length} goals, ${baselines.length} baselines, ${equipment.length} equipment items`,
+      summary: `Onboarding: ${goals.length} goals, ${baselines.length} baselines, ${equipment.length} equipment items${program ? `, weekly plan ${program.name}` : ''}`,
     })
     return profile
   })

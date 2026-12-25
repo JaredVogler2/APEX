@@ -76,6 +76,7 @@ count), `collarsKg`, `dumbbellKg[]`, `stack` (min/max/step, add-on weights), `ca
 ### `sessions`
 `status` (`in-progress`/`completed`/`abandoned`), `kind` (`freeform`/`repeat`/`template`/
 `generated`), `title`, `planSnapshot?` (planned items + time estimate at start), `programId?`,
+`dayKey?` (day of the weekly plan; older sessions are matched by title),
 `startedAt`, `endedAt?`, `tz`, `localDate`, `timeBudgetMin`, `pauses[]` (start/end),
 `restTimer?` (`startedAt`, `durationSec`, `deadlineAt`, `afterSetId`) — the timer is an absolute
 deadline so reloads, background throttling and screen lock cannot drift it — `activeSlotId?`,
@@ -130,10 +131,11 @@ category; individually deletable; included in exports (user-controlled), exclude
 
 ### `programs` (v5, stage 07)
 `templateId` (code-defined template: days, slot specs, schemes, progression policy), `name`,
-`daysPerWeek`, `minutesPerSession`, `startedOn` (week index and 4-week block phase derive from
+`daysPerWeek` (2–6), `minutesPerSession`, `startedOn` (week index and 4-week block phase derive from
 it), `status` (`active`/`superseded`/`archived`), `version`, `parentId?` (previous version),
 `createdBy` (`user`/`planner`/`coach-proposal`), `changeNote?`. Sessions started from a plan
-carry `programId`, the day label as `title` and `planEstimateSec` for planned-vs-actual.
+carry `programId`, `dayKey`, the day label as `title` and `planEstimateSec` for planned-vs-actual.
+Onboarding creates version 1 in the same transaction as the profile.
 
 ### `interventions` (v4, stage 06)
 Plateau changes and planned deloads: `liftKey` (`bench`/`squat`/`deadlift`/`all`), `kind`

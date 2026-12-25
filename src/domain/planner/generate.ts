@@ -19,13 +19,12 @@ import type { CatalogExercise } from '../catalog/types'
 import { suggestConditioning } from '../resilience/conditioning'
 import type { TissueExposure } from '../resilience/exposure'
 import { checkExercise, type SafetyConstraints } from '../resilience/safety'
-import { defaultPrescription, defaultRest, expandUnilateral } from '../session/drafts'
 import type { PlannedSetLike } from '../session/state'
-import { loadForReps } from '../strength/e1rm'
 import { estimateSession, type TimeBreakdown, type TimedItem, type TimeModelOptions } from '../timing/timeModel'
-import { warmupRamp } from '../warmup/warmup'
-import { topTarget, type LastSet } from './progression'
-import { blockPhase, SCHEMES, type LiftKey, type Phase, type ProgramTemplate, type Role, type Scheme, type SchemeKey, type SlotSpec } from './templates'
+import type { LastSetQuery } from './history'
+import { buildSlot, supportWork, type Work } from './prescribe'
+import type { LastHold, LastSet, LoadChange } from './progression'
+import { blockPhase, SCHEMES, type LiftKey, type Phase, type ProgramTemplate, type Role, type SchemeKey, type SlotSpec } from './templates'
 
 export interface PlannerInput {
   template: ProgramTemplate
@@ -37,8 +36,12 @@ export interface PlannerInput {
   constraints: SafetyConstraints
   exposure: ReadonlyMap<TissueId, TissueExposure>
   lifts: Partial<Record<LiftKey, { e1rmKg: number | null; baseline: { loadKg: number; reps: number } | null }>>
-  /** Last comparable top/working set of an exercise at about `reps` reps. */
-  lastSet: (exerciseId: string, reps: number) => LastSet | null
+  /** Last comparable top/working set of an exercise at about `reps` reps (see history.ts). */
+  lastSet: (exerciseId: string, reps: number, query?: LastSetQuery) => LastSet | null
+  /** Last timed hold or carry of an exercise. */
+  lastHold?: (exerciseId: string) => LastHold | null
+  /** Days since the exercise (or its competition lift) was last trained. */
+  daysSinceTrained?: (exerciseId: string) => number | null
   /** Estimated max for any exercise with logged history (accessories, variations). */
   exerciseE1rm: (exerciseId: string) => number | null
   incrementKg: (exerciseId: string) => number
@@ -75,6 +78,10 @@ export interface PlannedSlot {
   optional: boolean
   prescription: PlannedSetLike[]
   rationale: string
+  /** Main target compared with last time, for a glanceable "up / same / down". */
+  change?: LoadChange
+  /** Last comparable load (kg), when there is one. */
+  lastLoadKg?: number
   lift?: LiftKey
   scheme?: SchemeKey
   substitutedFor?: string
@@ -110,19 +117,6 @@ function itemOf(ex: CatalogExercise, sets: readonly PlannedSetLike[]): TimedItem
     secPerRep: ex.typical.secPerRep,
     sets: sets.map((s) => ({ reps: s.targetReps ?? ex.typical.repRange[0], durationSec: s.targetDurationSec, restSec: s.restSec, tempo: s.tempo })),
   }
-}
-
-interface Work {
-  spec: SlotSpec & { priority: 1 | 2 | 3 | 4 }
-  ex: CatalogExercise
-  scheme: Scheme
-  rationale: string[]
-  substitutedFor?: string
-  hold: boolean
-  maxLoadKg: number | null
-  backoffDelta: number
-  extra: ('heavy-single' | 'technique')[]
-  incrementFactor: number
 }
 
 export function planSession(input: PlannerInput): SessionPlan {
@@ -227,7 +221,8 @@ export function planSession(input: PlannerInput): SessionPlan {
   for (const s of suggestions) {
     if (used.has(s.exercise.id)) continue
     used.add(s.exercise.id)
-    slots.push({ exerciseId: s.exercise.id, role: 'resilience', priority: 4, optional: true, prescription: defaultPrescription(s.exercise, { sets: 2, role: 'resilience' }) as PlannedSetLike[], rationale: s.reason })
+    const work = supportWork(s.exercise, input, phase, { sets: 2, role: 'resilience', hold: false, maxLoadKg: null })
+    slots.push({ exerciseId: s.exercise.id, role: 'resilience', priority: 4, optional: true, ...work, rationale: `${s.reason}. ${work.rationale}`.trim() })
   }
 
   // Fit the time budget: optional work first, never rests.
@@ -344,12 +339,8 @@ function applyGoalFocus(input: PlannerInput, plan: SessionPlan, originalAccessor
     plan.phase === 'review' || maintenance ? 1 : input.goalFocus?.setsPerSession ?? 2,
     sourceSlot.prescription.filter((set) => set.side !== 'left').length,
   )
-  const prescription = existing && ex.tracking !== 'time'
-    ? existing.prescription
-    : defaultPrescription(ex, { sets, role: 'accessory' }).map((set) => ({
-        ...set,
-        targetRir: ex.tracking === 'reps' ? 3 : null,
-      }))
+  const work = supportWork(ex, input, plan.phase, { sets, role: 'accessory', hold: false, maxLoadKg: null, rir: 3 })
+  const prescription = existing && ex.tracking !== 'time' ? existing.prescription : work.prescription
   const rationale = automatic
     ? maintenance
       ? `${label} for ${region.label}. Keep the work light until your follow-up.`
@@ -357,7 +348,7 @@ function applyGoalFocus(input: PlannerInput, plan: SessionPlan, originalAccessor
     : `${label} for ${region.label}. Log the same exercise and setup to compare at your review.`
   const replacement: PlannedSlot = existing
     ? { ...existing, prescription, rationale: `${rationale} ${existing.rationale}`.trim() }
-    : { exerciseId: ex.id, role: 'accessory', priority: 3, optional: true, prescription, rationale }
+    : { exerciseId: ex.id, role: 'accessory', priority: 3, optional: true, ...work, rationale: `${rationale} ${work.rationale}`.trim() }
   const slots = [...plan.slots]
   if (input.goalFocus?.focusId && input.goalFocus.focusTrial !== undefined) {
     replacement.focusId = input.goalFocus.focusId
@@ -382,71 +373,4 @@ function applyGoalFocus(input: PlannerInput, plan: SessionPlan, originalAccessor
 function lastReducible(p: readonly PlannedSetLike[]): number {
   for (let i = p.length - 1; i >= 0; i--) if (p[i]!.setType === 'backoff' || p[i]!.setType === 'working') return i
   return -1
-}
-
-function buildSlot(w: Work, input: PlannerInput, phase: Phase): PlannedSlot {
-  const { ex, spec, scheme } = w
-  const inc = Math.max(0.5, input.incrementKg(ex.id) * w.incrementFactor)
-  const roundDown = (kg: number) => Math.floor(kg / inc + 1e-9) * inc
-  const rest = defaultRest(ex, spec.role === 'main' ? 'main' : spec.role === 'secondary' ? 'secondary' : 'accessory')
-  const rationale: string[] = [...w.rationale]
-  if (w.substitutedFor) rationale.push(`Instead of ${input.pool.find((e) => e.id === w.substitutedFor)?.name ?? w.substitutedFor}.`)
-
-  if (spec.role === 'resilience' || ex.category === 'resilience') {
-    return { exerciseId: ex.id, role: 'resilience', priority: spec.priority, optional: spec.priority >= 3, prescription: defaultPrescription(ex, { sets: 2, role: 'resilience' }) as PlannedSetLike[], rationale: rationale.join(' ') || 'Tendon and stability work.' }
-  }
-
-  // The competition lift itself uses the lift's estimate and baseline whatever its role today.
-  const COMPETITION: Record<LiftKey, string> = { bench: 'bench-press', squat: 'back-squat', deadlift: 'deadlift' }
-  const liftState = spec.lift && COMPETITION[spec.lift] === ex.id ? input.lifts[spec.lift] : undefined
-  const e1rm = liftState?.e1rmKg ?? input.exerciseE1rm(ex.id)
-  const reps = scheme.top?.reps ?? scheme.straight!.reps
-  const target = topTarget({
-    strategy: input.template.strategy,
-    scheme,
-    e1rmKg: e1rm,
-    baseline: liftState?.baseline ?? null,
-    last: input.lastSet(ex.id, reps),
-    incrementKg: inc,
-    hold: w.hold,
-    maxLoadKg: w.maxLoadKg,
-    readinessLow: input.readiness === 'low',
-    phase,
-  })
-  rationale.push(...target.reasons)
-  const sets: PlannedSetLike[] = []
-  const base = { targetDurationSec: null, tempo: ex.resilience?.tempo ?? null, side: 'both' as const }
-  const load = target.loadKg
-  // Warm-ups before main work when the load is known.
-  if (spec.role === 'main' && load !== null && load > 0) {
-    for (const wu of warmupRamp({ working: load, bar: input.barKg(ex.id), round: roundDown, workingReps: reps, heavy: reps <= 3 })) {
-      sets.push({ ...base, setType: 'warmup', targetReps: wu.reps, targetRepsMax: null, targetLoadKg: wu.load, targetRir: null, restSec: wu.restSec })
-    }
-  }
-  const lighter = (n: number) => (phase === 'review' ? Math.max(1, Math.round(n * 0.6)) : n)
-  if (scheme.top) {
-    sets.push({ ...base, setType: 'top', targetReps: scheme.top.reps, targetRepsMax: null, targetLoadKg: load, targetRir: target.rir, restSec: rest })
-    if (w.extra.includes('heavy-single') && e1rm !== null) sets.push({ ...base, setType: 'top', targetReps: 1, targetRepsMax: null, targetLoadKg: roundDown(Math.min(loadForReps(e1rm, 1, 2), (load ?? 0) * 1.08)), targetRir: 2, restSec: rest })
-    const n = Math.max(1, lighter(scheme.backoff!.sets) + w.backoffDelta)
-    for (let i = 0; i < n; i++) sets.push({ ...base, setType: 'backoff', targetReps: scheme.backoff!.reps, targetRepsMax: null, targetLoadKg: load !== null ? roundDown(load * scheme.backoff!.pct) : null, targetRir: target.rir + 1, restSec: rest })
-  } else {
-    const st = scheme.straight!
-    const n = Math.max(1, lighter(st.sets) + (spec.role === 'main' ? w.backoffDelta : 0))
-    for (let i = 0; i < n; i++) sets.push({ ...base, setType: 'working', targetReps: st.reps, targetRepsMax: st.repsMax ?? null, targetLoadKg: load, targetRir: target.rir, restSec: rest })
-  }
-  if (w.extra.includes('technique') && load !== null) {
-    for (let i = 0; i < 2; i++) sets.push({ ...base, setType: 'working', targetReps: 3, targetRepsMax: null, targetLoadKg: roundDown(load * 0.8), targetRir: 4, restSec: Math.round(rest * 0.6) })
-  }
-  const final = ex.laterality === 'unilateral' ? expandUnilateral(sets) : sets
-  return {
-    exerciseId: ex.id,
-    role: spec.role,
-    priority: spec.priority,
-    optional: spec.priority >= 3,
-    prescription: final,
-    rationale: rationale.join(' '),
-    ...(spec.lift ? { lift: spec.lift } : {}),
-    scheme: spec.scheme,
-    ...(w.substitutedFor ? { substitutedFor: w.substitutedFor } : {}),
-  }
 }

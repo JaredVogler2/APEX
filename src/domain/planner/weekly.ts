@@ -15,6 +15,8 @@ export interface ProgramSessionLike {
   id: string
   programId: string | null
   title: string
+  /** Day of the plan this workout came from; workouts from before this was stored have only a title. */
+  dayKey?: string | null
   localDate: LocalDate
   status: 'in-progress' | 'completed' | 'abandoned'
   startedAt: number
@@ -38,22 +40,44 @@ export interface WeekReview {
   message: string
 }
 
-const dayOf = (t: ProgramTemplate, title: string) => t.days.find((d) => d.label === title) ?? null
+/**
+ * The plan day of each session, oldest first. Older sessions stored only a title, and two days
+ * could share one; the day that comes next in the sequence wins.
+ */
+function planDays(t: ProgramTemplate, sessions: readonly ProgramSessionLike[]): { session: ProgramSessionLike; index: number }[] {
+  let prev = -1
+  return sessions.flatMap((session) => {
+    let index = session.dayKey ? t.days.findIndex((d) => d.key === session.dayKey) : -1
+    if (index === -1) {
+      const matches = t.days.flatMap((d, i) => (d.label === session.title || d.legacyLabels?.includes(session.title) ? [i] : []))
+      index = matches.find((i) => i > prev) ?? matches[0] ?? -1
+    }
+    if (index === -1) return []
+    prev = index
+    return [{ session, index }]
+  })
+}
+
+const completedInOrder = (sessions: readonly ProgramSessionLike[]) =>
+  sessions
+    .filter((s) => s.deletedAt === null && s.status === 'completed')
+    .sort((a, b) => a.startedAt - b.startedAt || a.id.localeCompare(b.id))
+
+/** The day after the last one completed. Never skips ahead because a day was missed. */
+export function nextPlanDay(template: ProgramTemplate, sessions: readonly ProgramSessionLike[]): DaySpec {
+  const last = planDays(template, completedInOrder(sessions)).at(-1)
+  return template.days[last ? (last.index + 1) % template.days.length : 0]!
+}
 
 export function weekReview(template: ProgramTemplate, program: ProgramLike, sessions: readonly ProgramSessionLike[], asOf: LocalDate): WeekReview {
-  const mine = sessions
-    .filter((s) => s.deletedAt === null && s.programId === program.id && s.status === 'completed')
-    .sort((a, b) => a.startedAt - b.startedAt || a.id.localeCompare(b.id))
+  const mine = completedInOrder(sessions.filter((s) => s.programId === program.id))
   const weekIndex = Math.max(0, Math.floor((dayNumber(asOf) - dayNumber(program.startedOn)) / 7))
   const { phase, blockWeek } = blockPhase(weekIndex)
   const ws = weekStart(asOf)
   const thisWeek = mine.filter((s) => dayNumber(s.localDate) >= dayNumber(ws))
-  // Continue from the last completed day; never skip ahead because a day was missed.
-  const last = mine[mine.length - 1]
-  const lastIdx = last ? template.days.findIndex((d) => d.key === dayOf(template, last.title)?.key) : -1
-  const nextIdx = lastIdx === -1 ? 0 : (lastIdx + 1) % template.days.length
-  const nextDay = template.days[nextIdx]!
-  const doneKeys = new Set(thisWeek.map((s) => dayOf(template, s.title)?.key).filter((k): k is string => !!k))
+  const nextDay = nextPlanDay(template, mine)
+  const weekIds = new Set(thisWeek.map((s) => s.id))
+  const doneKeys = new Set(planDays(template, mine).filter((x) => weekIds.has(x.session.id)).map((x) => template.days[x.index]!.key))
   const days = template.days.map((d) => ({ key: d.key, label: d.label, status: (doneKeys.has(d.key) ? 'done' : d.key === nextDay.key ? 'next' : 'later') as 'done' | 'next' | 'later' }))
   const target = template.daysPerWeek
   const done = Math.min(target, thisWeek.length)

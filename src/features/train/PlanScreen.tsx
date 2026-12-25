@@ -2,17 +2,17 @@ import { useState } from 'react'
 import { useDb, useProfile, useSetting } from '../../app/db-context'
 import { back, Link, navigate } from '../../app/router'
 import { useEnergyBodyMass } from '../../app/useEnergyBodyMass'
+import { startPlannedSession } from '../../app/startPlan'
 import { usePlanner } from '../../app/usePlanner'
 import { RepoError } from '../../data/errors'
 import { startProgram } from '../../data/repositories/programs'
-import { getActiveSession, startSession } from '../../data/repositories/sessions'
-import type { PlannedSet } from '../../data/records'
+import { getActiveSession } from '../../data/repositories/sessions'
 import { SETTINGS } from '../../data/settings'
 import { REGION_INFO } from '../../domain/body/muscleBalance'
 import { getExercise } from '../../domain/catalog/catalog'
 import { estimatePlanEnergy, formatEnergyRange } from '../../domain/energy/workout'
 import type { PlannedSlot } from '../../domain/planner/generate'
-import { TEMPLATES } from '../../domain/planner/templates'
+import { recommendedTemplate, TEMPLATES } from '../../domain/planner/templates'
 import type { PlannedSetLike } from '../../domain/session/state'
 import { formatLocalDate } from '../../domain/time/time'
 import { formatMass, fromKg, type MassUnit } from '../../domain/units/mass'
@@ -108,6 +108,22 @@ export function PlanScreen({ initialBudgetMin }: { initialBudgetMin: number | un
     }
   }
 
+  async function savePlan(templateId: string, minutes: number) {
+    setBusy(true)
+    try {
+      await startProgram(ctx(), { templateId, minutesPerSession: minutes, changeNote: program ? 'Changed by the athlete' : null })
+      setSetup(false)
+      setDayKey(null)
+      setBudget(null)
+      if (initialBudgetMin !== undefined) navigate({ name: 'plan' }, { replace: true })
+      toast({ message: program ? 'Plan updated. The previous version is kept in history.' : 'Plan started.', tone: 'good' })
+    } catch (e) {
+      toast({ message: e instanceof RepoError ? e.userMessage : 'Could not save.', tone: 'bad' })
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function start() {
     setBusy(true)
     try {
@@ -115,22 +131,7 @@ export function PlanScreen({ initialBudgetMin }: { initialBudgetMin: number | un
         toast({ message: 'Finish or end the current workout first.', tone: 'warn' })
         return
       }
-      const s = await startSession(ctx(), {
-        kind: 'generated',
-        title: plan.title,
-        timeBudgetMin: Math.round(budgetMin),
-        programId: program?.id ?? null,
-        planEstimateSec: est.total,
-        slots: plan.slots.map((x) => ({
-          exerciseId: x.exerciseId,
-          equipmentId: null,
-          role: x.role,
-          prescription: x.prescription as PlannedSet[],
-          supersetGroup: null,
-          ...(x.rationale ? { rationale: x.rationale.slice(0, 200) } : {}),
-          ...(x.focusId ? { focusId: x.focusId, focusTrial: x.focusTrial } : {}),
-        })),
-      })
+      const s = await startPlannedSession(ctx(), plan, { programId: program?.id ?? null, budgetMin })
       navigate({ name: 'session', id: s.id })
     } catch (e) {
       toast({ message: e instanceof RepoError ? e.userMessage : 'Could not start.', tone: 'bad' })
@@ -198,9 +199,12 @@ export function PlanScreen({ initialBudgetMin }: { initialBudgetMin: number | un
             {review ? <p className="text-[13px] text-text-2" data-testid="week-message">{review.message}</p> : null}
           </>
         ) : (
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-[14px] text-text-2">No weekly plan yet — this session uses <span className="font-semibold text-text">{template.name}</span>.</p>
-            <Button size="sm" variant="primary" onClick={() => setSetup(true)}>Set up plan</Button>
+          <div className="space-y-2">
+            <p className="text-[14px] text-text-2">No weekly plan yet. This session uses <span className="font-semibold text-text">{template.name}</span>. With a weekly plan, APEX also schedules lighter weeks and tracks your training days.</p>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="primary" loading={busy} onClick={() => void savePlan(template.id, profile?.sessionMinutes ?? 50)}>Use this as my weekly plan</Button>
+              <Button size="sm" variant="secondary" onClick={() => setSetup(true)}>Compare plans</Button>
+            </div>
           </div>
         )}
       </Card>
@@ -367,34 +371,43 @@ export function PlanScreen({ initialBudgetMin }: { initialBudgetMin: number | un
       ) : null}
 
       <ExerciseGuideSheet exercise={guide ? getExercise(guide) : undefined} onClose={() => setGuide(null)} />
-      <ProgramSheet open={setup} onClose={() => setSetup(false)} currentId={program?.templateId ?? null} minutes={program?.minutesPerSession ?? profile?.sessionMinutes ?? 50} onStart={async (templateId, minutes) => {
-        try {
-          await startProgram(ctx(), { templateId, minutesPerSession: minutes, changeNote: program ? 'Changed by the athlete' : null })
-          setSetup(false)
-          setDayKey(null)
-          setBudget(null)
-          if (initialBudgetMin !== undefined) navigate({ name: 'plan' }, { replace: true })
-          toast({ message: program ? 'Plan updated. The previous version is kept in history.' : 'Plan started.', tone: 'good' })
-        } catch (e) {
-          toast({ message: e instanceof RepoError ? e.userMessage : 'Could not save.', tone: 'bad' })
-        }
-      }} history={state.programs} />
+      {setup ? (
+        <ProgramSheet
+          open
+          onClose={() => setSetup(false)}
+          currentId={program?.templateId ?? null}
+          recommended={recommendedTemplate(profile?.experience === 'new' ? 'novice' : (profile?.experience ?? 'unknown'), profile?.trainingDaysPerWeek ?? null)}
+          minutes={program?.minutesPerSession ?? profile?.sessionMinutes ?? 50}
+          onStart={savePlan}
+          history={state.programs}
+        />
+      ) : null}
     </div>
   )
 }
 
-function ProgramSheet({ open, onClose, currentId, minutes, onStart, history }: { open: boolean; onClose: () => void; currentId: string | null; minutes: number; onStart: (templateId: string, minutes: number) => void; history: { id: string; name: string; version: number; status: string; startedOn: string }[] }) {
-  const [pick, setPick] = useState<string>(currentId ?? 'apex-3')
+function ProgramSheet({ open, onClose, currentId, recommended, minutes, onStart, history }: {
+  open: boolean
+  onClose: () => void
+  currentId: string | null
+  recommended: ReturnType<typeof recommendedTemplate>
+  minutes: number
+  onStart: (templateId: string, minutes: number) => Promise<void>
+  history: { id: string; name: string; version: number; status: string; startedOn: string }[]
+}) {
+  const best = recommended.template.id
+  const [pick, setPick] = useState<string>(currentId ?? best)
   const [mins, setMins] = useState<number | null>(minutes)
   return (
-    <Sheet open={open} onClose={onClose} title="Weekly plan" size="tall" footer={<Button variant="primary" block size="lg" onClick={() => onStart(pick, mins ?? 50)}>{currentId ? 'Save as new version' : 'Start plan'}</Button>}>
+    <Sheet open={open} onClose={onClose} title="Weekly plan" size="tall" footer={<Button variant="primary" block size="lg" onClick={() => void onStart(pick, mins ?? 50)}>{currentId ? 'Save as new version' : 'Start plan'}</Button>}>
       <div className="space-y-3 pb-2">
+        {recommended.note ? <Banner tone="info">{recommended.note}</Banner> : null}
         <div role="radiogroup" aria-label="Program" className="space-y-2">
-          {TEMPLATES.map((t) => (
+          {[...TEMPLATES].sort((a, b) => Number(b.id === best) - Number(a.id === best)).map((t) => (
             <button key={t.id} type="button" role="radio" aria-checked={pick === t.id} onClick={() => setPick(t.id)} className={cx('w-full rounded-2xl border p-3 text-left', pick === t.id ? 'border-[var(--accent-bright)] bg-accent-soft' : 'border-line')}>
               <span className="flex items-center justify-between gap-2">
                 <span className="font-semibold">{t.name}</span>
-                <Badge>{t.level}</Badge>
+                <span className="flex gap-1">{t.id === best ? <Badge tone="good">Suggested for you</Badge> : null}<Badge>{t.level}</Badge></span>
               </span>
               <span className="mt-0.5 block text-[13px] text-text-2">{t.description}</span>
               <span className="mt-1 block text-[12px] text-text-3">{t.days.map((d) => d.label).join(' · ')}</span>
