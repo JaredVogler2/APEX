@@ -7,7 +7,7 @@
  *    every weight a little each session.
  *  - Blank is not zero. When reps left were not logged but every planned rep was done, the set is
  *    assumed to have gone as planned. Progression then asks for two clean sessions, not one.
- *  - Deliberately light sessions (review week, low readiness) are not mistaken for lost strength.
+ *  - Deliberately light sessions (lighter week, low readiness) are not mistaken for lost strength.
  *  - Back-offs, drop sets and warm-ups never set the next target.
  */
 import { getExercise, liftFamily } from '../catalog/catalog'
@@ -41,7 +41,7 @@ export interface LoggedWork {
 
 export interface LastSetQuery {
   repsMax?: number | null
-  /** The effort this kind of set normally asks for (review week and low readiness not included). */
+  /** The effort this kind of set normally asks for (lighter week and low readiness not included). */
   rir?: number
   side?: 'left' | 'right'
 }
@@ -164,7 +164,7 @@ export function lastWork(sets: readonly LoggedWork[], reps: number, asOf: LocalD
 
 function anchorFrom(comparable: readonly LoggedWork[], q: LastSetQuery): LastSet | null {
   const anchors = bySession(comparable).map(anchorOf)
-  // A session planned at a different effort (a review week, a run-down day, a technique day) is not
+  // A session planned at a different effort (a lighter week, a run-down day, a technique day) is not
   // evidence about this kind of set. Unplanned sets always count.
   const sameEffort = (a: SessionAnchor) => q.rir === undefined || a.plannedRir === null || Math.abs(a.plannedRir - q.rir) < 0.75
   const idx = anchors.findIndex(sameEffort)
@@ -191,6 +191,7 @@ function anchorFrom(comparable: readonly LoggedWork[], q: LastSetQuery): LastSet
     cleanLoadKg: last.cleanLoadKg,
     cleanSessions: streak((a) => !a.missed),
     missedSessions: streak((a) => a.missed),
+    harderSessions: streak((a) => a.rir !== null && a.rir < (q.rir ?? a.plannedRir ?? 0)),
     localDate: last.localDate,
     ...(lighterSessionWasHard ? { lighterSessionWasHard } : {}),
   }

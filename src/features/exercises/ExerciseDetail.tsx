@@ -92,7 +92,7 @@ export function ExerciseDetail({ id }: { id: string }) {
 
   return (
     <div className="mx-auto max-w-xl px-4 pb-12">
-      <header className="safe-top pt-4">
+      <header className="safe-top">
         <BackButton label="Exercises" onClick={() => back({ name: 'exercises' })} />
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">

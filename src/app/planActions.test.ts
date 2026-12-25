@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { activeEdits, declinedKeys, listPlanEdits } from '../data/repositories/planEdits'
+import { getActiveProgram } from '../data/repositories/programs'
 import { changeToday, getSetting } from '../data/repositories/settings'
 import { NOTHING_CHOSEN, SETTINGS } from '../data/settings'
 import { exerciseName, getExercise } from '../domain/catalog/catalog'
@@ -7,7 +8,7 @@ import { applyEdits } from '../domain/planner/edits'
 import { templateById } from '../domain/planner/templates'
 import { localDateOf } from '../domain/time/time'
 import { onboardedDb } from '../test/fixtures'
-import { changeEveryWeek, changeForToday, keepEveryWeek, putBack, settleBalance, withTodayEdits, type PlanView } from './planActions'
+import { changeEveryWeek, changeForToday, keepEveryWeek, putBack, settleBalance, startPlan, withTodayEdits, type PlanView } from './planActions'
 import { newestChoice, todayFrom } from './useToday'
 
 const apex4 = templateById('apex-4')!
@@ -41,10 +42,10 @@ describe('changes for today', () => {
     await changeToday(ctx, () => ({ budgetMin: 30, readiness: 'low' }))
     const stored = await getSetting(db, SETTINGS.today)
     expect(todayFrom(stored, '2026-11-02')).toMatchObject({ budgetMin: 30, readiness: 'low' })
-    expect(todayFrom(stored, '2026-11-03')).toEqual({ dayKey: null, budgetMin: null, readiness: 'normal', edits: [] })
+    expect(todayFrom(stored, '2026-11-03')).toEqual({ dayKey: null, budgetMin: null, readiness: null, edits: [] })
     clock.advance(86_400_000)
     await changeToday(ctx, () => ({ budgetMin: 40 }))
-    expect(await getSetting(db, SETTINGS.today)).toMatchObject({ date: '2026-11-03', budgetMin: 40, readiness: 'normal' })
+    expect(await getSetting(db, SETTINGS.today)).toMatchObject({ date: '2026-11-03', budgetMin: 40, readiness: null })
   })
 
   it('a tap shows at once, and gives way to what was saved', () => {
@@ -113,6 +114,29 @@ describe('changes for every week', () => {
     expect(activeEdits(await listPlanEdits(db))).toEqual([])
     await undo()
     expect(activeEdits(await listPlanEdits(db))).toHaveLength(1)
+  })
+})
+
+describe('another weekly plan', () => {
+  it('drops the day and changes picked for today with the plan they were for; undo brings back both', async () => {
+    const { db, ctx } = await onboardedDb()
+    await startPlan(ctx, { templateId: 'apex-4', minutesPerSession: 50 })
+    await changeToday(ctx, () => ({ dayKey: 'L1', budgetMin: 30, readiness: 'low' }))
+    await changeForToday(ctx, view({ plan: { dayKey: 'L1' } }), [{ kind: 'add', exerciseId: 'lateral-raise', sets: 2 }])
+    const undo = await startPlan(ctx, { templateId: 'apex-3', minutesPerSession: 60 })
+    // How the athlete feels has nothing to do with the plan.
+    expect(await getSetting(db, SETTINGS.today)).toMatchObject({ dayKey: null, budgetMin: null, readiness: 'low', edits: [] })
+    await undo()
+    expect(await getActiveProgram(db)).toMatchObject({ templateId: 'apex-4', minutesPerSession: 50 })
+    expect(await getSetting(db, SETTINGS.today)).toMatchObject({ dayKey: 'L1', budgetMin: 30, readiness: 'low', edits: [{ exerciseId: 'lateral-raise' }] })
+  })
+
+  it('other minutes for the same plan keep the day and its changes', async () => {
+    const { db, ctx } = await onboardedDb()
+    await startPlan(ctx, { templateId: 'apex-4', minutesPerSession: 50 })
+    await changeToday(ctx, () => ({ dayKey: 'L1', budgetMin: 30 }))
+    await startPlan(ctx, { templateId: 'apex-4', minutesPerSession: 60 })
+    expect(await getSetting(db, SETTINGS.today)).toMatchObject({ dayKey: 'L1', budgetMin: null })
   })
 })
 

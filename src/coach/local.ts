@@ -9,9 +9,11 @@ import { finalizeAnswer } from './answer'
 import type { CoachEnv } from './env'
 import { EvidenceRegistry } from './evidence'
 import { resolveIntent, type IntentCall } from './intents'
-import { buildIntervention, buildWorkout, ProposalError, ProposalStore } from './proposals'
+import { buildFromLimiter, buildIntervention, buildWorkout, ProposalError, ProposalStore } from './proposals'
 import { runTool, toolCategory, TOOL_NAMES, type ToolName } from './tools'
+import type { Limiter, LimiterAnswer } from '../domain/insights/limiters'
 import { planSession } from '../domain/planner/generate'
+import { LIFT_NAMES } from '../domain/strength/goalPaths'
 import { composeWeaknessReview, type WeaknessPacket } from './weakness'
 
 type Point = CoachAnswer['points'][number]
@@ -299,9 +301,7 @@ export async function localAnswer(call: IntentCall, env: CoachEnv): Promise<Loca
     case 'explain-exposure': {
       const data = await read('get_tendon_exposure')
       const areas = (data?.areas as Row[] | undefined) ?? []
-      const notable = areas.filter(
-        (a) => !['In usual range', 'No recent data'].includes(a.status as string),
-      )
+      const notable = areas.filter((a) => a.differsFromUsual)
       const points = (notable.length ? notable : areas.slice(0, 3)).slice(0, 6).map((a): Point => ({
         type: 'observation',
         text: `${a.area as string}: ${a.status as string} (${a.last7DaysUnits as number} units in 7 days${a.baselineWeeklyUnits !== null ? ` vs ~${a.baselineWeeklyUnits as number} usual` : ''}).`,
@@ -316,15 +316,34 @@ export async function localAnswer(call: IntentCall, env: CoachEnv): Promise<Loca
       })
     }
     case 'full-review': {
-      // Cross-data review on this device: the most important finding from each area, ranked.
+      // The ranked answer with its one change first, then a line on what else matters.
       const points: Point[] = []
-      const plateaus = ((await read('detect_plateaus'))?.lifts as Row[] | undefined) ?? []
-      for (const r of plateaus.filter((x) => x.status === 'plateau' || x.status === 'regression'))
-        points.push({
-          type: 'observation',
-          text: `${r.headline as string}`,
-          evidence: [r.ref as string, ...(r.recentPoints as string[]).slice(-2)],
-        })
+      const ranked = await read('get_limiters')
+      const [top, ...rest] = (ranked?.findings as Row[] | undefined) ?? []
+      const state = ranked?.state as LimiterAnswer['state'] | undefined
+      const good = (ranked?.goingWell as LimiterAnswer['good'] | undefined) ?? []
+      if (top) {
+        const evidence = [top.ref as string]
+        const cause = top.likelyCause as Limiter['cause']
+        const change = top.suggestedChange as Row | null
+        points.push({ type: 'observation', text: top.why as string, evidence })
+        if (cause) points.push({ type: 'hypothesis', text: `${cause.title}: ${sentence(lowerFirst(cause.facts[0] ?? ''))}`, evidence })
+        if (change)
+          points.push({
+            type: 'recommendation',
+            text: [change.title as string, change.detail as string, (change.test as string | null) ?? ''].filter(Boolean).map(sentence).join(' '),
+            evidence,
+          })
+        const item = local.limiters?.(ALL).items[0]
+        if (item)
+          try {
+            const p = buildFromLimiter(local, item)
+            if (p) proposals.add(p)
+          } catch (e) {
+            if (!(e instanceof ProposalError)) throw e
+          }
+      }
+      for (const r of rest.slice(0, 2)) points.push({ type: 'observation', text: `Also worth a look: ${lowerFirst(sentence(r.title as string))} ${r.why as string}`, evidence: [r.ref as string] })
       const goals = ((await read('get_goal_status'))?.goals as Row[] | undefined) ?? []
       for (const g of goals.filter((x) => !x.achieved).slice(0, 2))
         points.push({
@@ -332,51 +351,9 @@ export async function localAnswer(call: IntentCall, env: CoachEnv): Promise<Loca
           text: `${g.title as string}: ${g.remaining ? `${g.remaining as string} to go` : 'no confirmed result yet'}${g.estimatedTotalFromEstimates ? ` (estimates: ${g.estimatedTotalFromEstimates as string})` : ''}.`,
           evidence: [g.ref as string],
         })
-      const work = await read('get_muscle_workload')
-      const regions = ((work?.regions as Row[] | undefined) ?? []).filter(
-        (r) => r.status === 'red' || r.weakSpotHypothesis,
-      )
-      for (const r of regions.slice(0, 2))
-        points.push({
-          type: 'hypothesis',
-          text: sentence(
-            `${(r.name as string | undefined) ?? String(r.region)} — ${lowerFirst((r.reasons as string[])[0] ?? 'below its typical range')}`,
-          ),
-          evidence: [r.ref as string],
-        })
       const tendon = ((await read('get_tendon_exposure'))?.areas as Row[] | undefined) ?? []
-      for (const a of tendon
-        .filter((x) => !['In usual range', 'No recent data'].includes(x.status as string))
-        .slice(0, 2))
-        points.push({
-          type: 'uncertainty',
-          text: `${a.area as string}: ${a.status as string} this week.`,
-          evidence: [a.ref as string],
-        })
-      const top = plateaus.find(
-        (x) =>
-          (x.status === 'plateau' || x.status === 'regression') && (x.safeOptions as Row[]).length,
-      )
-      if (top) {
-        const o = (top.safeOptions as Row[])[0]!
-        points.push({
-          type: 'recommendation',
-          text: `${top.lift as string}: ${o.title as string}. Test: ${o.test as string}.`,
-          evidence: [top.ref as string],
-        })
-        try {
-          proposals.add(
-            buildIntervention(local, {
-              lift: top.lift as 'bench' | 'squat' | 'deadlift',
-              kind: o.kind as string,
-              reason: 'Top-ranked safe option from the on-device review.',
-            }),
-          )
-        } catch (e) {
-          if (!(e instanceof ProposalError)) throw e
-        }
-      }
-      const findings = points.length
+      const area = tendon.find((x) => x.differsFromUsual)
+      if (area) points.push({ type: 'uncertainty', text: `${area.area as string}: ${area.status as string}.`, evidence: [area.ref as string] })
       const program = await read('get_program')
       const week = program?.thisWeek as Row | null | undefined
       if (week)
@@ -386,11 +363,16 @@ export async function localAnswer(call: IntentCall, env: CoachEnv): Promise<Loca
           evidence: program?.active ? [(program.active as Row).ref as string] : [],
         })
       return answer({
-        headline: points.length
-          ? `${findings} thing${findings === 1 ? '' : 's'} stand out across your training.`
-          : 'Nothing stands out — training looks on track.',
-        summary:
-          'On-device review of trends, plateaus, workload, tendon load, goals and your plan.',
+        headline: top
+          ? sentence(top.title as string)
+          : state === 'trying'
+            ? 'A change for your stalled lifts is already running. Give it time.'
+            : state === 'on-track'
+              ? 'Nothing is holding you back right now. Keep going.'
+              : 'There isn’t enough logged yet to say what holds you back.',
+        summary: top
+          ? `${top.whyThisComesHere as string}${state === 'improve' && good.length ? ' Your lifts are still going up, so this is about getting more out of your training.' : ''}`
+          : good.map((g) => sentence(`${LIFT_NAMES[g.lift]}: ${lowerFirst(g.text)}`)).join(' '),
         points: points.slice(0, 8),
       })
     }

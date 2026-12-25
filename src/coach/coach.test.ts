@@ -122,6 +122,7 @@ describe('coach tools', () => {
       ['compare_blocks', { weeks: 4 }],
       ['get_exercise_supports', { lift: 'bench' }],
       ['get_weakness_investigation', {}],
+      ['get_limiters', {}],
     ] as const) {
       const r = await runTool(name, input, TOOL_NAMES, env, ctx)
       expect(r.ok, `${name}: ${r.error}`).toBe(true)
@@ -282,7 +283,7 @@ describe('coach agent loop', () => {
     const hidden = await runTool('get_weakness_investigation', scope, TOOL_NAMES, blocked, ctx)
     expect(safe.result?.data).toEqual(hidden.result?.data)
     const check = (safe.result?.data as WeaknessPacket).nextCheck
-    expect(check?.title).toContain('bench press baseline')
+    expect(check?.title).toBe('Note where a hard bench press slows down')
     expect(safe.result?.evidence.some((entry) => entry.id === check?.ref)).toBe(true)
     const local = await localAnswer(call, training)
     expect(local.answer.kind).toBe('insufficient-data')
@@ -531,7 +532,11 @@ describe('coach agent loop', () => {
 
   it('“Review everything” works without a question, across areas, on device and with AI', async () => {
     const local = await localAnswer({ id: 'full-review', params: {} }, env)
-    expect(local.answer.headline).toMatch(/stand out|on track/)
+    // The first finding of the ranked answer, and the one change that goes with it.
+    const [top] = env.limiters!({ recovery: true, profile: true, nutrition: true }).items
+    expect(local.answer.headline).toBe(top!.title.replace(/\.?$/, '.'))
+    expect(local.answer.points.filter((p) => p.type === 'recommendation')).toHaveLength(1)
+    expect(local.proposals).toHaveLength(1)
     expect(local.answer.points.length).toBeGreaterThan(0)
     for (const p of local.answer.points)
       for (const id of p.evidence) expect(local.evidence.some((e) => e.id === id)).toBe(true)

@@ -67,6 +67,27 @@ before the next. Status here is updated as stages land.
   same time; it waited 7 s for a 7 MB offline copy. That wait is now 25 s everywhere, and the test passed
   6 of 6 on its own.
 
+### 5. One answer to "what's holding me back?" ✅
+- **Progress** opens with one finding: its numbers, the likely cause and one change that fits the
+  athlete's week, with Try it, Not now and Undo. The order is fixed and shown: pain, missed workouts,
+  workouts too short, lifts that stalled together, one stalled lift, a lift or muscle behind the
+  others, then smaller gaps. The coach's full review and "For you" use the same answer. See ADR 0021.
+- Detailed screens stay one tap away in a row at the top of Progress. **Weak links** has its own screen.
+- Fixed: accepting "a lighter week", "less volume for a week", "one more back-off" or "spread the sets"
+  changed nothing in the workouts for some or all plans; "smaller jumps" could add more weight than
+  usual; back-offs shown as 3 reps in reserve were really 5–6; flat lifts still read "Progressing";
+  a falling lift was explained with too little work.
+- Fixed: changing only the minutes restarted the training block; readiness answers were never saved; a
+  painful knee or hamstring didn't rule out some deadlift variations; a main lift replaced for pain kept
+  its heavy sets on an isolation exercise.
+- Fixed (privacy): the coach's training tools could send text about pain or readiness to the AI provider
+  without consent for recovery data. One filter now covers every tool.
+- Fixed (offline): about 3 in 100 first visits left the open page outside the offline copy, so the next
+  screen failed without signal until a reload. A dropped connection no longer restarts the whole download.
+- Tests run on 2026-12-25: 870 unit tests, lint, types, secret scan, build; the full Playwright suite on
+  phone and desktop (238 passed, 1 skipped by design, 3 tests with old expectations or a moved link),
+  then the affected specs again on both; all offline tests 30 times each on both layouts (300 passed).
+
 ## Public fitness site and product review (2026-12-06)
 
 The [JaredVogler.com launch route](https://jaredvogler.com/apex-fitness) opens the production APEX project. [The product review](PRODUCT_REVIEW.md) tracks findings, changes, graphics, and storage behavior across the main journeys.

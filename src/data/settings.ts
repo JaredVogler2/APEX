@@ -29,7 +29,8 @@ const todaySchema = z.object({
   dayKey: z.string().min(1).max(8).nullable(),
   /** Null = the usual session length. */
   budgetMin: z.number().int().min(15).max(180).nullable(),
-  readiness: z.enum(['low', 'normal']),
+  /** How the athlete feels today. Null until they say so. Low makes the workout lighter. */
+  readiness: z.enum(['good', 'normal', 'low']).nullable(),
   edits: z
     .array(
       z.object({
@@ -48,7 +49,9 @@ const todaySchema = z.object({
 export type TodayChoice = z.infer<typeof todaySchema>
 /** The choices themselves. */
 export type Today = Omit<TodayChoice, 'date' | 'rev'>
-export const NOTHING_CHOSEN: Today = { dayKey: null, budgetMin: null, readiness: 'normal', edits: [] }
+export const NOTHING_CHOSEN: Today = { dayKey: null, budgetMin: null, readiness: null, edits: [] }
+/** The planner only needs to know whether to go easier. */
+export const planReadiness = (r: Today['readiness']): 'low' | 'normal' => (r === 'low' ? 'low' : 'normal')
 
 export interface SettingDef<T> {
   readonly key: string

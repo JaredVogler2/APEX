@@ -123,6 +123,19 @@ describe('planner — inputs and safety', () => {
     expect(u.slots).toEqual([])
   })
 
+  it('a replacement is trained in its own rep range, never with the heavy sets of the lift it stands in for', () => {
+    for (const region of ['elbow', 'knee', 'shoulder', 'lower-back', 'hip'] as const)
+      for (const t of TEMPLATES)
+        for (const d of t.days) {
+          const p = planSession(base({ template: t, dayKey: d.key, constraints: evaluateSafety([SY(region, 8, { quality: 'sharp' })], [], AS_OF) }))
+          for (const s of p.slots.filter((x) => x.substitutedFor)) {
+            const ex = getExercise(s.exerciseId)!
+            const reps = s.prescription.flatMap((x) => (x.setType !== 'warmup' && x.targetReps !== null ? [x.targetReps] : []))
+            if (ex.category !== 'competition' && ex.category !== 'variation') expect(Math.min(...reps, 99), `${t.id} ${d.key} ${s.exerciseId} for ${s.substitutedFor}`).toBeGreaterThanOrEqual(Math.min(ex.typical.repRange[0], 5))
+          }
+        }
+  })
+
   it('a hold (no-progression restriction) never increases load, even after an easy session', () => {
     const hold = evaluateSafety([], [{ id: 'r', regions: [], exerciseIds: ['back-squat'], patterns: [], rule: 'no-progression', maxLoadKg: null, startsOn: '2026-11-01', reviewOn: null, active: true, origin: 'clinician', deletedAt: null }], AS_OF)
     expect(checkExercise(getExercise('back-squat')!, hold).mode).toBe('hold')
@@ -295,7 +308,7 @@ describe('planner — suggested goal work', () => {
   })
 })
 
-describe('planner — progression, plateau changes and review weeks', () => {
+describe('planner — progression, plateau changes and lighter weeks', () => {
   it('progress: linear adds the smallest jump after a smooth session; a miss holds', () => {
     const tpl = templateById('novice-3')!
     const smooth = planSession(base({ template: tpl, lastSet: (id) => (id === 'bench-press' ? { loadKg: 80, reps: 5, rir: 3, missed: false } : null) }))
@@ -335,21 +348,34 @@ describe('planner — progression, plateau changes and review weeks', () => {
       expect(count(after, 'resilience'), d.key).toBeGreaterThanOrEqual(count(before, 'resilience'))
       expect(after.slots.some((s) => s.exerciseId === 'close-grip-bench'), d.key).toBe(hadSecondary)
     }
-    // A plan with no secondary bench slot anywhere gets the variation once a week, on the first bench day.
-    const t = TEMPLATES.find((x) => x.days.some((d) => d.slots.some((s) => s.lift === 'bench')) && !x.days.some((d) => d.slots.some((s) => s.role === 'secondary' && s.lift === 'bench')))
-    if (t) {
-      const benchDays = t.days.filter((d) => d.slots.some((s) => s.lift === 'bench'))
-      const withVar = benchDays.filter((d) => planSession(base({ template: t, dayKey: d.key, budgetMin: 75, interventions: iv })).slots.some((s) => s.exerciseId === 'close-grip-bench'))
-      expect(withVar.map((d) => d.key)).toEqual([benchDays[0]!.key])
+  })
+
+  it('in a plan without a second bench exercise, a variation takes over the lightest bench day, set for set', () => {
+    const iv = [{ liftKey: 'bench', kind: 'variation', exerciseId: 'close-grip-bench' }]
+    // Foundations trains the bench the same way every day; five days have heavy, medium and volume.
+    for (const [id, day] of [['novice-3', 'C'], ['novice-2', 'B'], ['novice-4', 'U2'], ['apex-5', 'D5'], ['apex-6', 'D5']] as const) {
+      const template = templateById(id)!
+      for (const d of template.days.filter((x) => x.slots.some((s) => s.lift === 'bench'))) {
+        const plan = (interventions: typeof iv) => planSession(base({ template, dayKey: d.key, budgetMin: 75, interventions })).slots.filter((s) => s.lift === 'bench')
+        const [before, after] = [plan([]), plan(iv)]
+        expect(after.map((s) => s.exerciseId), `${id} ${d.key}`).toEqual([d.key === day ? 'close-grip-bench' : 'bench-press'])
+        expect(after[0]!.prescription.filter((s) => s.setType !== 'warmup').length, `${id} ${d.key}`).toBe(before[0]!.prescription.filter((s) => s.setType !== 'warmup').length)
+      }
     }
   })
 
-  it('review week: fewer sets, more reserve', () => {
+  it('a squat trained once a week keeps its day; a variation is added to it', () => {
+    const template = { ...templateById('apex-2')!, days: templateById('apex-2')!.days.map((d) => ({ ...d, slots: d.slots.map((s) => (s.exerciseId === 'back-squat' ? { ...s, role: 'main' as const } : s)) })) }
+    const p = planSession(base({ template, dayKey: 'A', budgetMin: 90, interventions: [{ liftKey: 'squat', kind: 'variation', exerciseId: 'paused-squat' }] }))
+    expect(p.slots.filter((s) => s.lift === 'squat').map((s) => s.exerciseId)).toEqual(['back-squat', 'paused-squat'])
+  })
+
+  it('lighter week: fewer sets, more reserve', () => {
     const build = planSession(base({ budgetMin: 75, weekIndex: 0 }))
     const review = planSession(base({ budgetMin: 75, weekIndex: 3 }))
     expect(review.phase).toBe('review')
     expect(review.slots[0]!.prescription.filter((x) => x.setType === 'backoff').length).toBeLessThan(build.slots[0]!.prescription.filter((x) => x.setType === 'backoff').length)
-    expect(review.notes.join(' ')).toMatch(/review week/)
+    expect(review.notes.join(' ')).toMatch(/Lighter week/)
   })
 })
 

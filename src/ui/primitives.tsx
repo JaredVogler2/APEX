@@ -55,7 +55,7 @@ export function PageHeader({
   back?: ReactNode
 }) {
   return (
-    <header className="safe-top pb-2 pt-4">
+    <header className="safe-top pb-2">
       {back}
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">

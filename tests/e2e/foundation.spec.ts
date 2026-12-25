@@ -122,6 +122,21 @@ test.describe('foundation', () => {
     await expect(page.getByRole('button', { name: /Data & backup.*Last full export today/ })).toBeVisible()
   })
 
+  test('a page that loaded past the offline copy is taken back in and works without signal', async ({ page, context }) => {
+    await onboardSkipping(page)
+    await page.reload()
+    await offlineReady(page)
+    // A forced reload skips the offline copy, like a page that loads just as the copy becomes ready.
+    const devtools = await context.newCDPSession(page)
+    await devtools.send('Page.reload', { ignoreCache: true })
+    await expect(page.getByRole('heading', { name: "Today's training", level: 1 })).toBeVisible()
+    await offlineReady(page)
+    await context.setOffline(true)
+    await page.getByRole('link', { name: 'Progress', exact: true }).filter({ visible: true }).click()
+    await expect(page.getByRole('heading', { name: 'Progress', level: 1 })).toBeVisible()
+    await context.setOffline(false)
+  })
+
   test('settings reports when the browser blocks offline storage', async ({ page }) => {
     await page.addInitScript(() => {
       Object.defineProperty(navigator, 'serviceWorker', {

@@ -14,6 +14,7 @@
  *   7. Add work for muscles the rest of the week leaves short (see balance.ts).
  * Pure: the same inputs always give the same plan (ties broken by priority, then exercise id).
  */
+import { getExercise, liftFamily } from '../catalog/catalog'
 import { REGION_INFO, type BodyRegionId } from '../body/muscleBalance'
 import type { TissueId } from '../body/regions'
 import { equipmentAvailable, TYPICAL_GYM, type Inventory } from '../catalog/graph'
@@ -27,8 +28,9 @@ import { estimateSession, type TimeBreakdown, type TimedItem, type TimeModelOpti
 import { addBalanceWork, chooseExtraWork } from './balance'
 import { coverScore, weekTargets, withPlanned, type RegionTargets } from './coverage'
 import { fitToTime, type Trim } from './fit'
+import { schemeAfterSwap } from './edits'
 import type { LastSetQuery } from './history'
-import { buildSlot, supportWork, type Work } from './prescribe'
+import { buildSlot, COMPETITION, supportWork, type Work } from './prescribe'
 import type { LastHold, LastSet, LoadChange } from './progression'
 import { swapOptions } from './swapOptions'
 import { restOfWeek, type WeekContext } from './week'
@@ -140,6 +142,36 @@ export interface SessionPlan {
   goalWork?: GoalWorkState
 }
 
+/** The plan day that could take on some sets of a lift: the one furthest from the days that train it. */
+export function extraLiftDay(template: ProgramTemplate, lift: LiftKey): string | null {
+  const n = template.days.length
+  const has = template.days.flatMap((d, i) => (d.slots.some((s) => s.lift === lift) ? [i] : []))
+  const away = (i: number) => Math.min(...has.map((h) => Math.min(Math.abs(i - h), n - Math.abs(i - h))))
+  if (!has.length) return null
+  return template.days.reduce<{ key: string; away: number } | null>((best, d, i) => (away(i) > (best?.away ?? 0) ? { key: d.key, away: away(i) } : best), null)?.key ?? null
+}
+
+/** Heaviest first. */
+const HEAVY_FIRST: readonly SchemeKey[] = ['heavy', 'medium', 'range', 'light', 'volume', 'technique']
+
+/**
+ * The slot a new variation of a lift takes over: another variation first, then any second exercise
+ * for it, then the lightest of several days with the lift itself.
+ */
+function variationPlace(template: ProgramTemplate, lift: string): { dayKey: string; exerciseId: string } | null {
+  const slots = template.days.flatMap((d) => d.slots.flatMap((s) => (s.lift === lift ? [{ dayKey: d.key, ...s }] : [])))
+  const seconds = slots.filter((s) => s.role === 'secondary')
+  const mains = slots.filter((s) => s.role === 'main')
+  const lightest = mains.length > 1 ? mains.reduce((a, s) => (HEAVY_FIRST.indexOf(s.scheme) >= HEAVY_FIRST.indexOf(a.scheme) ? s : a)) : null
+  return seconds.find((s) => getExercise(s.exerciseId)?.category === 'variation' && liftFamily(s.exerciseId) === lift) ?? seconds[0] ?? lightest
+}
+
+/** Up to two days that train a lift, as far apart as they go. */
+function twoDaysOf(template: ProgramTemplate, lift: string): string[] {
+  const days = template.days.filter((d) => d.slots.some((s) => s.lift === lift)).map((d) => d.key)
+  return days.length > 2 ? [days[0]!, days[Math.ceil(days.length / 2)]!] : days
+}
+
 const exName = (pool: readonly CatalogExercise[], id: string) => pool.find((e) => e.id === id)?.name ?? id
 
 function itemOf(ex: CatalogExercise, sets: readonly PlannedSetLike[]): TimedItem {
@@ -157,7 +189,9 @@ function itemOf(ex: CatalogExercise, sets: readonly PlannedSetLike[]): TimedItem
 export function planSession(input: PlannerInput, others?: MuscleSets): SessionPlan {
   const { template, pool, constraints } = input
   const day = template.days.find((d) => d.key === input.dayKey) ?? template.days[0]!
-  const { phase, blockWeek } = blockPhase(input.weekIndex)
+  const { phase: scheduled, blockWeek } = blockPhase(input.weekIndex)
+  const askedLighter = input.interventions.some((i) => i.kind === 'deload')
+  const phase: Phase = askedLighter ? 'review' : scheduled
   const budgetSec = Math.round(input.budgetMin * 60)
   const warnings: string[] = []
   const notes: string[] = []
@@ -169,30 +203,33 @@ export function planSession(input: PlannerInput, others?: MuscleSets): SessionPl
     warnings.push("Training is paused because urgent symptoms were reported. Get medical help; APEX won't plan sessions until a calm check-in.")
     return empty(true)
   }
-  if (phase === 'review') notes.push(`Block week ${blockWeek}: lighter review week — fewer sets and more reps in reserve.`)
+  if (phase === 'review') notes.push(`${askedLighter ? 'Lighter week, as you asked' : 'Lighter week, the last of four'}: fewer sets and more reps in reserve.`)
   if (input.readiness === 'low') notes.push('Low readiness: loads about 5% lighter, one more rep in reserve and one fewer back-off set.')
 
   // Specs: the day plus accepted plateau changes.
   const specs: (SlotSpec & { from?: 'plateau' })[] = day.slots.map((s) => ({ ...s }))
   const active = input.interventions
   for (const iv of active) {
+    if (iv.kind === 'redistribute-frequency' && extraLiftDay(template, iv.liftKey as LiftKey) === day.key) {
+      const lift = iv.liftKey as LiftKey
+      specs.splice(specs.findLastIndex((s) => s.role === 'main' || s.role === 'secondary') + 1, 0, { exerciseId: COMPETITION[lift], role: 'secondary', scheme: 'light', sets: 2, priority: 2, lift, from: 'plateau' })
+      notes.push(`Accepted change: some of your ${lift} sets are done here, so they are fresher.`)
+    }
     if (iv.kind === 'variation' && iv.exerciseId) {
-      // A variation replaces the lift's existing secondary work. Only when the plan has no
-      // secondary slot for the lift on any day is it added — once a week, on the first day that
-      // trains the lift — so it never stacks extra volume onto every day and crowds out tendon work.
-      const sec = specs.find((s) => s.role === 'secondary' && s.lift === iv.liftKey)
-      const planHasSecondary = template.days.some((d) => d.slots.some((s) => s.role === 'secondary' && s.lift === iv.liftKey))
+      // One session a week: it takes over the lift's own second exercise, sets and all. Only when no
+      // day has one is it added, on the first day that trains the lift, so it never crowds out the rest.
+      const place = variationPlace(template, iv.liftKey)
       const firstDay = template.days.find((d) => d.slots.some((s) => s.lift === iv.liftKey))
+      const sec = place?.dayKey === day.key ? specs.find((s) => s.exerciseId === place.exerciseId) : undefined
       if (sec) {
         sec.exerciseId = iv.exerciseId
-        sec.scheme = 'volume'
         sec.from = 'plateau'
         notes.push(`Accepted change: ${exName(pool, iv.exerciseId)} for ${iv.liftKey}.`)
-      } else if (!planHasSecondary && firstDay?.key === day.key) {
+      } else if (!place && firstDay?.key === day.key) {
         specs.push({ exerciseId: iv.exerciseId, role: 'secondary', scheme: 'volume', priority: 2, lift: iv.liftKey as LiftKey, from: 'plateau' })
         notes.push(`Accepted change: ${exName(pool, iv.exerciseId)} for ${iv.liftKey}.`)
       }
-    } else if (iv.kind === 'accessory' && iv.exerciseId && specs.some((s) => s.lift === iv.liftKey)) {
+    } else if (iv.kind === 'accessory' && iv.exerciseId && twoDaysOf(template, iv.liftKey).includes(day.key)) {
       specs.push({ exerciseId: iv.exerciseId, role: 'accessory', scheme: 'accessory', priority: 2, from: 'plateau' })
       notes.push(`Accepted change: ${exName(pool, iv.exerciseId)} added.`)
     }
@@ -201,6 +238,9 @@ export function planSession(input: PlannerInput, others?: MuscleSets): SessionPl
   // Resolve exercises with safety, equipment and preference precedence; one of each per session.
   const works: Work[] = []
   const used = new Set<string>()
+  // The day's first work for a lift: its main slot, or its second slot in a plan where it has no other.
+  const led = new Set<LiftKey>()
+  const hasMain = (lift: LiftKey) => template.days.some((d) => d.slots.some((s) => s.role === 'main' && s.lift === lift))
   const wanted = pool.filter((e) => !input.avoid?.has(e.id) && !input.skip?.has(e.id))
   const inventory = input.inventory?.kinds.size ? input.inventory : TYPICAL_GYM
   for (const spec of specs) {
@@ -225,14 +265,15 @@ export function planSession(input: PlannerInput, others?: MuscleSets): SessionPl
     if (used.has(ex.id)) continue
     used.add(ex.id)
     const c2 = checkExercise(ex, constraints)
-    const ivFor = spec.lift ? active.filter((i) => i.liftKey === spec.lift) : []
-    const isFirstMainOfLift = spec.role === 'main' && !works.some((w) => w.spec.role === 'main' && w.spec.lift === spec.lift)
-    let schemeKey = spec.scheme
+    const ivFor = spec.lift ? active.filter((i) => i.liftKey === spec.lift || i.liftKey === 'all') : []
+    const leads = !!spec.lift && !led.has(spec.lift) && spec.from !== 'plateau' && (spec.role === 'main' || (spec.role === 'secondary' && !hasMain(spec.lift)))
+    if (leads) led.add(spec.lift!)
+    let schemeKey = substitutedFor ? schemeAfterSwap(ex, spec) : spec.scheme
     if (spec.role === 'secondary' && spec.lift && input.recentHeavyLifts?.includes(spec.lift) && schemeKey !== 'technique') {
       schemeKey = 'light'
       notes.push(`${ex.name}: kept light — ${spec.lift} was trained hard in the last two days.`)
     }
-    if (isFirstMainOfLift && ivFor.some((i) => i.kind === 'rep-range-lower') && (schemeKey === 'medium' || schemeKey === 'volume')) schemeKey = 'heavy'
+    if (leads && ivFor.some((i) => i.kind === 'rep-range-lower') && (schemeKey === 'medium' || schemeKey === 'volume')) schemeKey = 'heavy'
     works.push({
       spec: { ...spec, exerciseId: ex.id, scheme: schemeKey },
       ex,
@@ -242,8 +283,11 @@ export function planSession(input: PlannerInput, others?: MuscleSets): SessionPl
       ...(spec.from ? { from: spec.from } : {}),
       hold: c2.mode === 'hold' || ivFor.some((i) => i.kind === 'hold-load' || i.kind === 'recovery-focus'),
       maxLoadKg: c2.maxLoadKg,
-      backoffDelta: (isFirstMainOfLift && ivFor.some((i) => i.kind === 'add-backoff') ? 1 : 0) - (input.readiness === 'low' ? 1 : 0),
-      extra: isFirstMainOfLift ? [...(ivFor.some((i) => i.kind === 'heavy-single') ? (['heavy-single'] as const) : []), ...(ivFor.some((i) => i.kind === 'technique-practice') ? (['technique'] as const) : [])] : [],
+      moreSets:
+        (leads && ivFor.some((i) => i.kind === 'add-backoff') ? 1 : 0) -
+        (leads && ivFor.some((i) => i.kind === 'redistribute-frequency') && extraLiftDay(template, spec.lift!) !== null ? 1 : 0),
+      ...(ivFor.some((i) => i.kind === 'reduce-volume') ? { fewerSets: true } : {}),
+      extra: leads ? [...(ivFor.some((i) => i.kind === 'heavy-single') ? (['heavy-single'] as const) : []), ...(ivFor.some((i) => i.kind === 'technique-practice') ? (['technique'] as const) : [])] : [],
       incrementFactor: ivFor.some((i) => i.kind === 'smaller-increments') ? 0.5 : 1,
     })
   }

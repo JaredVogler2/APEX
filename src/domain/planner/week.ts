@@ -55,6 +55,7 @@ const ordinary = (input: PlannerInput, dayKey: string, budgetMin: number): Plann
   recentHeavyLifts: [],
   exposure: new Map(),
   week: undefined,
+  interventions: input.interventions.filter((i) => i.kind !== 'deload' && i.kind !== 'reduce-volume'),
   ...(input.goalFocus ? { goalFocus: { ...input.goalFocus, weeklyDoseReached: false } } : {}),
   ...(input.autoGoalWork ? { autoGoalWork: { ...input.autoGoalWork, weeklyDoseReached: false } } : {}),
 })

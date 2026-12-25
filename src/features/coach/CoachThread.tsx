@@ -45,7 +45,7 @@ export function CoachThread({ id }: { id: string }) {
 
   return (
     <div className="mx-auto max-w-2xl px-4 pb-40">
-      <header className="safe-top pt-4">
+      <header className="safe-top">
         <BackButton label="Coach" onClick={() => back({ name: 'coach' })} />
         <div className="flex items-start justify-between gap-2">
           <h1 className="text-[24px] font-bold leading-tight">{thread.title}</h1>

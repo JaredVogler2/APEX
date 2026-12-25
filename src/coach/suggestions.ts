@@ -1,12 +1,13 @@
 /**
  * Proactive local suggestions. Pure and on-device: they are computed from local data on launch and
- * whenever records change (after a set or session, a plateau change, a check-in, a review week),
+ * whenever records change (after a set or session, a new limiter, a check-in, a lighter week),
  * and never start a paid request — acting on one is an explicit tap. IDs embed the state that
  * produced them, so a changed situation yields a new suggestion and stale ones disappear.
  */
 import type { PlateauState } from '../app/usePlateau'
 import type { ResilienceState } from '../app/useResilience'
 import type { Dashboard } from '../domain/analytics/dashboard'
+import type { LimiterAnswer } from '../domain/insights/limiters'
 import { REGION_LABEL } from '../domain/body/regions'
 import type { WeekReview } from '../domain/planner/weekly'
 import { summarizeAreas } from '../domain/resilience/groups'
@@ -14,7 +15,7 @@ import { isoWeekKey } from '../domain/time/time'
 import type { IntentCall } from './intents'
 
 export type SuggestionKind =
-  'safety' | 'checkin' | 'plateau' | 'tendon' | 'review' | 'block' | 'goal' | 'experiment'
+  'safety' | 'checkin' | 'plateau' | 'limiter' | 'tendon' | 'review' | 'block' | 'goal' | 'experiment'
 
 export interface Suggestion {
   id: string
@@ -33,6 +34,8 @@ export interface SuggestionInput {
   now: number
   dashboard: Dashboard
   plateau: PlateauState | null
+  /** The ranked answer to “what is holding me back?”. Without one, stalled lifts are listed one by one. */
+  answer?: LimiterAnswer | null
   resilience: ResilienceState
   review: WeekReview | null
   lastSession: { id: string; title: string; endedAt: number | null; status: string } | null
@@ -98,7 +101,24 @@ export function localSuggestions(input: SuggestionInput): Suggestion[] {
     })
   }
 
-  for (const r of input.plateau?.reports ?? []) {
+  // Pain that stops training is above already.
+  const top = input.answer?.items.find((x) => x.kind !== 'stop')
+  if (top) {
+    const lift = top.kind === 'lift' ? top.lifts[0] : undefined
+    out.push({
+      id: `answer:${top.key}`,
+      kind: lift ? 'plateau' : 'limiter',
+      priority: 70,
+      title: top.title,
+      body: top.cause && lift ? `${top.why} Most likely: ${top.cause.title.charAt(0).toLowerCase()}${top.cause.title.slice(1)}.` : top.why,
+      intent: lift ? { id: 'why-plateau', params: { lift } } : null,
+      action: lift ? 'Investigate' : null,
+      route: top.kind === 'pain' ? 'resilience' : 'progress',
+      expiresAt: now + 14 * DAY,
+    })
+  }
+
+  for (const r of input.answer ? [] : (input.plateau?.reports ?? [])) {
     const a = r.analysis
     if (a.status !== 'plateau' && a.status !== 'regression') continue
     out.push({
@@ -174,8 +194,8 @@ export function localSuggestions(input: SuggestionInput): Suggestion[] {
       id: `block:${input.review.weekStart}`,
       kind: 'block',
       priority: 50,
-      title: 'Review week',
-      body: 'Lighter loads this week to consolidate before the next block.',
+      title: 'Lighter week',
+      body: 'Fewer sets and lighter weights this week, so you start the next three fresh.',
       intent: null,
       action: null,
       route: 'plan',

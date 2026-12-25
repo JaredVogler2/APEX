@@ -3,6 +3,7 @@
  * tool implementations; `tools.ts` checks at compile time that its table matches this list.
  */
 export const TOOL_NAMES = [
+  'get_limiters',
   'get_lift_history',
   'get_session_summary',
   'get_strength_trends',

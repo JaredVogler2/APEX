@@ -6,8 +6,9 @@ import type { Consent } from '../ai/consent'
 import { inventoryOf } from '../app/useCatalog'
 import { loadFocusReviewSamples } from '../app/useTrainingFocus'
 import { plannerState, RECENT_DAYS } from '../app/usePlanner'
-import { plateauState } from '../app/usePlateau'
+import { plateauOnPlan, plateauState } from '../app/usePlateau'
 import { resilienceState } from '../app/useResilience'
+import { limiterAnswer } from '../app/useLimiters'
 import { todayFrom } from '../app/useToday'
 import { loadDashboardInput } from '../data/analyticsInput'
 import type { ApexDB } from '../data/db'
@@ -19,13 +20,14 @@ import { listPlanEdits } from '../data/repositories/planEdits'
 import { readFueling } from '../data/repositories/fueling'
 import { getProfile, listBaselines } from '../data/repositories/profile'
 import { listPrograms } from '../data/repositories/programs'
+import { readFeelings } from '../data/repositories/readiness'
 import { listExperiments } from '../data/repositories/experiments'
 import { getActiveSession } from '../data/repositories/sessions'
 import { getSetting } from '../data/repositories/settings'
 import { listTrainingFocuses } from '../data/repositories/trainingFocus'
 import { listRestrictions, listSymptoms } from '../data/repositories/symptoms'
 import type { SessionRecord, SetLog } from '../data/records'
-import { SETTINGS } from '../data/settings'
+import { planReadiness, SETTINGS } from '../data/settings'
 import type { Dashboard } from '../domain/analytics/dashboard'
 import { allExercises, setCustomExercises } from '../domain/catalog/catalog'
 import type { CatalogExercise } from '../domain/catalog/types'
@@ -87,6 +89,7 @@ export async function buildCoachEnv(
     planEdits,
     prefs,
     storedToday,
+    hidden,
   ] = await Promise.all([
     getProfile(db),
     listEquipment(db),
@@ -104,18 +107,20 @@ export async function buildCoachEnv(
     listPlanEdits(db),
     listPrefs(db),
     getSetting(db, SETTINGS.today),
+    getSetting(db, SETTINGS.suggestionsHidden),
   ])
   // The coach talks about the workout the athlete sees: their minutes, their day, their changes.
   const today = todayFrom(storedToday, asOf)
   const goalFocus = focuses.find((focus) => focus.status !== 'closed')
   const reviewDue = !!goalFocus && asOf >= goalFocus.reviewOn
-  const [sets70, sessions7, sets84, sessions84, focusSamples, fueling] = await Promise.all([
+  const [sets70, sessions7, sets84, sessions84, focusSamples, fueling, feelings] = await Promise.all([
     db.sets.where('localDate').aboveOrEqual(addDays(asOf, -70)).toArray(),
     db.sessions.where('localDate').aboveOrEqual(addDays(asOf, -7)).toArray(),
     db.sets.where('localDate').aboveOrEqual(addDays(asOf, -RECENT_DAYS)).toArray(),
     db.sessions.where('localDate').aboveOrEqual(addDays(asOf, -RECENT_DAYS)).toArray(),
     goalFocus ? loadFocusReviewSamples(db, goalFocus, asOf, reviewDue) : null,
     readFueling(db, asOf),
+    readFeelings(db, asOf),
   ])
   const focusInput = goalFocus && focusSamples ? { focus: goalFocus, asOf, ...focusSamples } : null
   const resilience = resilienceState(
@@ -123,7 +128,7 @@ export async function buildCoachEnv(
     asOf,
   )
   const unit = profile?.unitSystem ?? 'lb'
-  const plateau = plateauState(dashboard, resilience, interventions, unit)
+  const judged = plateauState(dashboard, resilience, interventions, unit, { programs, profile, planEdits, prefs, inventory: inventoryOf(equipment), feelings })
   const exercises = allExercises()
   const program = programs.find((p) => p.status === 'active') ?? null
   const programSessions = program
@@ -156,9 +161,11 @@ export async function buildCoachEnv(
           },
           programSessions,
         },
-        { dayKey: today.dayKey, budgetMin: today.budgetMin, readiness: today.readiness, todayEdits: today.edits },
+        { dayKey: today.dayKey, budgetMin: today.budgetMin, readiness: planReadiness(today.readiness), todayEdits: today.edits },
       )
     : null
+  // Options the athlete's own week has room for, as on the plateau screen.
+  const plateau = planner ? plateauOnPlan(judged, planner) : judged
   return {
     now: opts.now,
     asOf,
@@ -170,6 +177,10 @@ export async function buildCoachEnv(
     resilience,
     plateau,
     planner,
+    limiters:
+      profile && planner
+        ? (share) => limiterAnswer({ profile, dash: dashboard, resilience, plateau: judged, planner, weightGoal: fueling.goal?.mode ?? null, hidden, now: opts.now }, share)
+        : null,
     strengthBenchmarks,
     weaknessHistory: focuses,
     trainingFocus: goalFocus

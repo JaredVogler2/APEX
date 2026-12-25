@@ -4,10 +4,13 @@
  */
 import type { PlannedSet, SessionRecord } from '../data/records'
 import type { RepoCtx } from '../data/repo'
+import { saveReadiness } from '../data/repositories/readiness'
 import { startSession, type StartSessionInput } from '../data/repositories/sessions'
-import { changeToday } from '../data/repositories/settings'
-import { NOTHING_CHOSEN } from '../data/settings'
+import { changeToday, getSetting } from '../data/repositories/settings'
+import { NOTHING_CHOSEN, SETTINGS } from '../data/settings'
+import { newId } from '../domain/ids/ids'
 import type { SessionPlan } from '../domain/planner/generate'
+import { localDateOf } from '../domain/time/time'
 
 const MAX_REASON = 200
 
@@ -24,7 +27,7 @@ export function clipReason(text: string, max = MAX_REASON): string {
 
 export function plannedSession(
   plan: SessionPlan,
-  o: { programId: string | null; budgetMin: number; readinessId?: string | null },
+  o: { programId: string | null; budgetMin: number },
 ): StartSessionInput {
   return {
     kind: 'generated',
@@ -33,7 +36,6 @@ export function plannedSession(
     programId: o.programId,
     dayKey: plan.dayKey,
     planEstimateSec: plan.estimate.total,
-    ...(o.readinessId ? { readinessId: o.readinessId } : {}),
     slots: plan.slots.map((x) => ({
       exerciseId: x.exerciseId,
       equipmentId: null,
@@ -51,9 +53,13 @@ export function plannedSession(
 export async function startPlannedSession(
   ctx: RepoCtx,
   plan: SessionPlan,
-  o: { programId: string | null; budgetMin: number; readinessId?: string | null },
+  o: { programId: string | null; budgetMin: number },
 ): Promise<SessionRecord> {
-  const session = await startSession(ctx, plannedSession(plan, o))
+  const chosen = await getSetting(ctx.db, SETTINGS.today)
+  const feeling = chosen?.date === localDateOf(ctx.clock.now(), ctx.clock.timeZone()) ? chosen.readiness : null
+  const readinessId = feeling ? newId() : null
+  const session = await startSession(ctx, { ...plannedSession(plan, o), readinessId })
+  if (feeling && readinessId) await saveReadiness(ctx, feeling, { id: readinessId, sessionId: session.id })
   // Today's choices are used up; a second workout today starts from the plan again.
   await changeToday(ctx, () => NOTHING_CHOSEN)
   return session

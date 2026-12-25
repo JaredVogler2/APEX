@@ -7,7 +7,7 @@ import { useResilience } from '../../app/useResilience'
 import { RepoError } from '../../data/errors'
 import { addSlot, getActiveSession, startSession } from '../../data/repositories/sessions'
 import { deleteSymptomPermanently } from '../../data/repositories/symptoms'
-import { REGION_LABEL, type RegionId } from '../../domain/body/regions'
+import { REGION_LABEL, TISSUE_LABEL, type RegionId } from '../../domain/body/regions'
 import { getExercise } from '../../domain/catalog/catalog'
 import { suggestConditioning } from '../../domain/resilience/conditioning'
 import { areaStatusLabel, summarizeAreas } from '../../domain/resilience/groups'
@@ -62,7 +62,7 @@ export function ResilienceScreen() {
 
   return (
     <div className="mx-auto max-w-5xl px-4 pb-12">
-      <header className="safe-top pt-4">
+      <header className="safe-top">
         <BackButton label="Back" onClick={() => back({ name: 'train' })} />
         <div className="flex items-start justify-between gap-3">
           <div>
@@ -121,6 +121,7 @@ export function ResilienceScreen() {
                     Last 7 days {a.unitsLast7.toFixed(1)} exposure units{a.baselineUnits !== null ? ` · usual ${a.baselineUnits.toFixed(1)}` : ''}{a.targetedLast7 > 0 ? ` · targeted ${a.targetedLast7.toFixed(1)}` : ''}
                     {a.lastExerciseId ? ` · last: ${getExercise(a.lastExerciseId)?.name ?? '—'}${a.daysSince !== null ? ` (${a.daysSince === 0 ? 'today' : `${a.daysSince}d ago`})` : ''}` : ''}
                   </p>
+                  {a.idle.length ? <p className="mt-0.5 text-[12px] text-text-3">No work for 2+ weeks: {a.idle.map((t) => TISSUE_LABEL[t].toLowerCase()).join(', ')}</p> : null}
                 </li>
               )
             })}

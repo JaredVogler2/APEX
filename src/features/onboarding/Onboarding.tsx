@@ -10,7 +10,7 @@ import {
 } from '../../data/repositories/profile'
 import type { LiftGroup, LiftStandards } from '../../data/records'
 import { PRESET_LABEL, type PresetId } from '../../domain/equipment/presets'
-import { recommendedTemplate, templateById, TEMPLATES } from '../../domain/planner/templates'
+import { levelOf, recommendedTemplate, templateById, TEMPLATES } from '../../domain/planner/templates'
 import { currentTimeZone, isLocalDate, localDateOf } from '../../domain/time/time'
 import { formatMass, toKg, type EnteredMass, type MassUnit } from '../../domain/units/mass'
 import { Button } from '../../ui/Button'
@@ -128,7 +128,7 @@ export function Onboarding() {
     )
   })
 
-  const suggested = recommendedTemplate(experience === 'new' ? 'novice' : experience, days)
+  const suggested = recommendedTemplate(levelOf(experience), days)
   const weeklyPlan = (planPick && templateById(planPick)) || suggested.template
 
   function buildInput(): OnboardingInput {

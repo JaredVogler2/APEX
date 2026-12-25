@@ -55,7 +55,7 @@ export function LabScreen() {
   const [on, setOn] = useFlag('lab')
   return (
     <div className="mx-auto max-w-3xl px-4 pb-12">
-      <header className="safe-top pt-4">
+      <header className="safe-top">
         <BackButton label="Progress" onClick={() => back({ name: 'progress' })} />
         <div className="flex items-start justify-between gap-3">
           <h1 className="min-w-0 text-[28px] font-bold leading-tight">Strength lab</h1>

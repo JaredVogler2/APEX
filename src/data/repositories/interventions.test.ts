@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { testCtx, testDb } from '../../test/fixtures'
-import { abandonIntervention, acceptIntervention, completeIntervention, deloadWindows, listInterventions, planDeload, rejectIntervention, type InterventionDraft } from './interventions'
+import { abandonIntervention, acceptIntervention, completeIntervention, deloadWindows, listInterventions, planDeload, rejectIntervention, undoIntervention, type InterventionDraft } from './interventions'
 
 const D = (over: Partial<InterventionDraft> = {}): InterventionDraft => ({
   liftKey: 'bench',
@@ -30,6 +30,21 @@ describe('interventions repository', () => {
     await expect(completeIntervention(ctx, a.id, 'worse')).rejects.toMatchObject({ code: 'state' })
     const audit = await db.auditEvents.where('[entity+entityId]').equals(['intervention', a.id]).toArray()
     expect(audit.map((x) => x.action)).toEqual(['accept', 'update'])
+  })
+
+  it('undo takes back a yes or a no, but not a change that has ended', async () => {
+    const db = testDb()
+    const ctx = testCtx(db)
+    const yes = await acceptIntervention(ctx, D())
+    await undoIntervention(ctx, yes.id)
+    const no = await rejectIntervention(ctx, D())
+    await undoIntervention(ctx, no.id)
+    expect(await listInterventions(db)).toEqual([])
+    // The lift is free for another change again.
+    const next = await acceptIntervention(ctx, D({ kind: 'heavy-single' }))
+    await completeIntervention(ctx, next.id, 'improved')
+    await expect(undoIntervention(ctx, next.id)).rejects.toMatchObject({ code: 'state' })
+    expect(await listInterventions(db)).toHaveLength(1)
   })
 
   it('a rejection is only a preference record: no review date, no training data touched', async () => {

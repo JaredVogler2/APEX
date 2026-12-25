@@ -81,5 +81,8 @@ export function formatMass(
   return opts.withUnit === false ? s : `${s} ${unit}`
 }
 
+/** An estimate, in whole numbers from 50 up: it isn't more exact than that. */
+export const formatEstimate = (kg: number, unit: MassUnit): string => formatMass(kg, unit, { decimals: fromKg(kg, unit) >= 50 ? 0 : 1 })
+
 /** Default plate-friendly increments by unit. */
 export const DEFAULT_INCREMENT: Record<MassUnit, number> = { kg: 2.5, lb: 5 }

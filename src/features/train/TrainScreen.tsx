@@ -26,7 +26,8 @@ import { useToast } from '../../ui/Toast'
 import { screenIntents } from '../../coach/intents'
 import { AskApex } from '../coach/AskApex'
 import { exerciseArtwork } from '../exercises/ExerciseTechnique'
-import { AVAILABLE_TRAIN_FEATURES, WORKOUT_TIME_PRESETS } from './features'
+import { SESSION_MINUTES } from '../../domain/planner/templates'
+import { AVAILABLE_TRAIN_FEATURES } from './features'
 
 export function TrainScreen() {
   const { db, ctx } = useDb()
@@ -113,7 +114,7 @@ export function TrainScreen() {
               </div>
             </div>
             <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Time available">
-              {WORKOUT_TIME_PRESETS.map((m) => (
+              {SESSION_MINUTES.map((m) => (
                 <Chip key={m} selected={minutes === m} onClick={() => void change({ budgetMin: m })}>
                   {m} min
                 </Chip>

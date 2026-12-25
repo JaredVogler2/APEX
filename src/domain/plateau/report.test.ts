@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { mulberry32 } from '../ids/ids'
 import { addDays, dayNumber, weekStart } from '../time/time'
 import type { SeriesInput } from './engine'
-import { plateauReport, toDiagnosticContext, type ReportInput } from './report'
+import { plateauReport, shareableReport, toDiagnosticContext, type ReportInput } from './report'
 
 const AS_OF = '2026-11-28'
 
@@ -19,6 +19,7 @@ function flat(weeks = 12, opts: { rir?: number | null; heavy?: boolean; noise?: 
       topLoad: opts.heavy ? 132 : 115,
       topSetId: `x${i}`,
       avgRir: opts.rir === undefined ? 2 : opts.rir,
+      topRir: opts.rir === undefined ? 2 : opts.rir,
       setIds: [`x${i}`],
     }
   })
@@ -26,23 +27,22 @@ function flat(weeks = 12, opts: { rir?: number | null; heavy?: boolean; noise?: 
 
 function weekly(setsPerWeek: number) {
   const ws = dayNumber(weekStart(AS_OF))
-  return Array.from({ length: 8 }, (_, k) => ({ start: addDays(AS_OF, ws - dayNumber(AS_OF) - 7 * (8 - k)), sets: setsPerWeek }))
+  return Array.from({ length: 8 }, (_, k) => ({ start: addDays(AS_OF, ws - dayNumber(AS_OF) - 7 * (8 - k)), sets: setsPerWeek, hard: setsPerWeek, unrated: 0, days: 2 }))
 }
 
 const base = (over: Partial<ReportInput> = {}): ReportInput => ({
   lift: 'bench',
   asOf: AS_OF,
-  weeklyHardSets: weekly(9),
   bodyMassChangePctPerWeek: 0,
   sticking: {},
-  context: { weeklyHardSets: weekly(9) },
+  context: { weeks: weekly(9) },
   safety: 'ok',
   ...over,
 })
 
 describe('plateau diagnosis and interventions', () => {
   it('low stimulus: inadequate stimulus is the leading hypothesis; add a back-off set', () => {
-    const r = plateauReport(flat(12, { rir: 4 }), base({ weeklyHardSets: weekly(3), context: { weeklyHardSets: weekly(3) } }))
+    const r = plateauReport(flat(12, { rir: 4 }), base({ context: { weeks: weekly(3) } }))
     expect(r.analysis.status).toBe('plateau')
     const top = r.hypotheses[0]!
     expect(top.id).toBe('inadequate-stimulus')
@@ -71,10 +71,10 @@ describe('plateau diagnosis and interventions', () => {
   })
 
   it('symptoms or restrictions: never progress load or add fatigue; recovery first', () => {
-    const symptomatic = plateauReport(flat(), base({ context: { weeklyHardSets: weekly(9), symptoms: [{ localDate: addDays(AS_OF, -3), level: 'caution' }] } }))
+    const symptomatic = plateauReport(flat(), base({ context: { weeks: weekly(9), symptoms: [{ localDate: addDays(AS_OF, -3), level: 'caution' }] } }))
     expect(symptomatic.options.every((o) => !o.progressesLoad && o.fatigue === 0)).toBe(true)
     expect(symptomatic.recommended?.kind).toBe('recovery-focus')
-    const held = plateauReport(flat(12, { rir: 4 }), base({ weeklyHardSets: weekly(3), context: { weeklyHardSets: weekly(3) }, safety: 'hold' }))
+    const held = plateauReport(flat(12, { rir: 4 }), base({ context: { weeks: weekly(3) }, safety: 'hold' }))
     expect(held.options.every((o) => !o.progressesLoad && o.fatigue === 0)).toBe(true)
     const blocked = plateauReport(flat(), base({ safety: 'blocked' }))
     expect(blocked.options.map((o) => o.kind)).toEqual(['recovery-focus'])
@@ -102,7 +102,7 @@ describe('plateau diagnosis and interventions', () => {
   })
 
   it('past rejections are respected; active changes are not suggested twice', () => {
-    const input = base({ weeklyHardSets: weekly(3), context: { weeklyHardSets: weekly(3) } })
+    const input = base({ context: { weeks: weekly(3) } })
     const first = plateauReport(flat(12, { rir: 4 }), input).recommended!.kind
     const afterReject = plateauReport(flat(12, { rir: 4 }), { ...input, rejected: [first] }).recommended!.kind
     expect(afterReject).not.toBe(first)
@@ -118,5 +118,80 @@ describe('plateau diagnosis and interventions', () => {
     expect(toDiagnosticContext(plateauReport(flat(), base()))).toEqual(ctx)
     expect(ctx.evidenceSessionIds.length).toBeLessThanOrEqual(24)
     expect(Object.keys(ctx)).not.toContain('notes')
+  })
+})
+
+describe('causes and options follow the evidence', () => {
+  const text = (h: { for: { text: string }[] } | undefined) => h?.for.map((e) => e.text).join(' ') ?? ''
+  const cause = (r: ReturnType<typeof plateauReport>, id: string) => r.hypotheses.find((h) => h.id === id)
+  const falling = (rir = 2, heavy = true) => flat(12, { rir, noise: 0.8, heavy }).map((p, i) => (i < 16 ? p : { ...p, e1rm: p.e1rm! - 9, topLoad: p.topLoad! - 7 }))
+
+  it('enough hard work that stopped paying off: something new, not more of the same weight', () => {
+    const r = plateauReport(flat(12, { heavy: true }), base({ others: [{ lift: 'squat', status: 'progressing' }, { lift: 'deadlift', status: 'progressing' }] }))
+    expect(r.hypotheses[0]).toMatchObject({ id: 'same-work', level: 'likely' })
+    expect(text(r.hypotheses[0])).toContain('The same plan still works for your squat and deadlift.')
+    expect(r.recommended?.kind).toBe('variation')
+    // It has been at that weight for weeks already.
+    expect(r.options.map((o) => o.kind)).not.toContain('hold-load')
+  })
+
+  it('a plan that changed lately has not had its chance yet', () => {
+    const same = (changedOn: string | null) => cause(plateauReport(flat(12, { heavy: true }), base({ changedOn })), 'same-work')!.plausibility
+    expect(same(addDays(AS_OF, -10))).toBeLessThan(same(null))
+    expect(same(addDays(AS_OF, -60))).toBe(same(null))
+  })
+
+  it('other lifts are evidence: shared causes are less likely while they go up, more likely when they stop too', () => {
+    const recovery = (status: 'progressing' | 'plateau') => cause(plateauReport(flat(), base({ others: [{ lift: 'squat', status }] })), 'recovery')!.plausibility
+    expect(recovery('plateau')).toBeGreaterThan(recovery('progressing'))
+  })
+
+  it('a lift that falls is compared with itself at the time, so the drop does not look like too little heavy work', () => {
+    const r = plateauReport(falling(1), base())
+    expect(r.analysis.status).toBe('regression')
+    expect(cause(r, 'insufficient-specificity')!.for).toEqual([])
+    expect(r.options.map((o) => o.kind)).toContain('hold-load')
+    // Sets that were always light are no news either, so they count for less.
+    expect(cause(plateauReport(falling(1, false), base()), 'insufficient-specificity')!.for).toMatchObject([{ weight: 1, text: expect.stringContaining('as before the drop') }])
+  })
+
+  it('nothing is offered that the log does not point to at least a little', () => {
+    for (const r of [plateauReport(flat(), base()), plateauReport(flat(12, { heavy: true }), base()), plateauReport(falling(), base())]) for (const o of r.options) expect(o.score, o.kind).toBeGreaterThanOrEqual(0.1)
+  })
+
+  it('only exercises the athlete can do and does not have yet', () => {
+    const only = (ids: string[]) => plateauReport(flat(12, { heavy: true }), base({ rules: { usable: (id) => ids.includes(id) } })).options.find((o) => o.kind === 'variation')
+    expect(only(['spoto-press', 'incline-bench'])?.exerciseId).toBe('spoto-press')
+    expect(only([])).toBeUndefined()
+    const r = plateauReport(flat(12, { rir: 4 }), base({ context: { weeks: weekly(3) }, rules: { canSpread: false, novice: true } }))
+    expect(r.options.map((o) => o.kind)).not.toEqual(expect.arrayContaining(['redistribute-frequency']))
+    expect(r.options.map((o) => o.kind)).not.toEqual(expect.arrayContaining(['heavy-single']))
+  })
+
+  it('how the athlete felt counts once it says something, and either way', () => {
+    const recovery = (feelings: { runDown: number; fine: number; workouts: number } | undefined) => cause(plateauReport(flat(), base({ feelings })), 'recovery')!
+    expect(text(recovery({ runDown: 5, fine: 4, workouts: 12 }))).toContain('You felt run down before 5 of your last 12 workouts.')
+    expect(recovery({ runDown: 1, fine: 9, workouts: 12 }).against.map((e) => e.text)).toContain('You felt fine before 9 of your last 12 workouts.')
+    expect(recovery(undefined).missing.join(' ')).toMatch(/How you felt/)
+  })
+
+  it('leaves out symptoms, feelings, tendons and body weight that are not shared', () => {
+    const r = plateauReport(
+      flat(),
+      base({
+        bodyMassChangePctPerWeek: -0.8,
+        feelings: { runDown: 6, fine: 2, workouts: 12 },
+        tendonFlags: ['distal triceps'],
+        context: { weeks: weekly(9), symptoms: [{ localDate: addDays(AS_OF, -3), level: 'caution' }] },
+      }),
+    )
+    const all = JSON.stringify(r)
+    for (const secret of [/symptom/i, /run down/, /Tendon area flagged/, /Body weight is falling/]) expect(all).toMatch(secret)
+    const shared = JSON.stringify(shareableReport(r, { recovery: false, profile: false }).hypotheses.map((h) => [h.for, h.against]))
+    for (const secret of [/symptom/i, /run down/, /Tendon area flagged/, /Body weight/]) expect(shared).not.toMatch(secret)
+    const { analysis } = shareableReport(r, { recovery: false, profile: false })
+    expect(`${analysis.headline} ${analysis.reasons.join(' ')}`).not.toMatch(/symptom/i)
+    expect(analysis.symptomContext).toBe(false)
+    expect(shareableReport(r, { recovery: true, profile: true })).toEqual(r)
   })
 })

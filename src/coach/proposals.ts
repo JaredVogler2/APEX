@@ -4,8 +4,10 @@
  * version), shown with before/after, and applied only after the athlete accepts — once, in a
  * repository transaction with an audit entry. A rejected or stale proposal changes nothing.
  */
+import { startPlan } from '../app/planActions'
 import { clipReason } from '../app/startPlan'
-import { getActiveProgram, startProgram } from '../data/repositories/programs'
+import type { PlannerState } from '../app/usePlanner'
+import { getActiveProgram } from '../data/repositories/programs'
 import { acceptIntervention } from '../data/repositories/interventions'
 import { acceptPlanEdit, declinePlanEdit, suggestionSettled, type PlanEditDraft } from '../data/repositories/planEdits'
 import { getProfile, standardFor } from '../data/repositories/profile'
@@ -18,12 +20,14 @@ import { getExercise, liftFamily } from '../domain/catalog/catalog'
 import { equipmentAvailable, TYPICAL_GYM } from '../domain/catalog/graph'
 import { PLAN_METRICS } from '../domain/planner/editReview'
 import { applyEdits, describeEdit, EDIT_KINDS, EDIT_PURPOSES, type EditKind, type EditPurpose, type PlanEdit } from '../domain/planner/edits'
-import { addedSets, predictEdit, REVIEW_DAYS, suggestionKeyOf } from '../domain/planner/suggest'
+import { addedSets, predictEdit, REVIEW_DAYS, suggestionKeyOf, type SuggestedEdit } from '../domain/planner/suggest'
+import type { Limiter } from '../domain/insights/limiters'
 import { checkExercise } from '../domain/resilience/safety'
 import type { SessionPlan } from '../domain/planner/generate'
 import { templateById } from '../domain/planner/templates'
 import { formatMass, toKg, type MassUnit } from '../domain/units/mass'
 import type { InterventionKind } from '../domain/plateau/interventions'
+import { optionDetail } from '../domain/plateau/onPlan'
 import type { CoachEnv } from './env'
 
 const ProposalStatusSchema = z.enum(['pending', 'accepted', 'rejected', 'stale', 'failed'])
@@ -396,7 +400,7 @@ export function buildIntervention(
     kind: 'intervention',
     lift: input.lift,
     title: option.title,
-    detail: option.detail,
+    detail: optionDetail(option),
     test: option.test,
     reviewDays: option.reviewDays,
     draft: {
@@ -429,7 +433,7 @@ export interface PlanEditInput {
 export function buildPlanEdit(env: CoachEnv, input: PlanEditInput): Proposal {
   const planner = env.planner
   if (!planner) throw new ProposalError('Planner data is not available yet.')
-  const { template, baseTemplate } = planner
+  const { template } = planner
   const find = (id: string) => {
     const ex = env.exercises.find((e) => e.id === id && !e.deprecated)
     if (!ex) throw new ProposalError(`Unknown exerciseId "${id}".`)
@@ -463,23 +467,42 @@ export function buildPlanEdit(env: CoachEnv, input: PlanEditInput): Proposal {
     side: input.change === 'sets' ? (input.side ?? null) : null,
   }
   if (edit.sets && edit.sets > 6) throw new ProposalError('At most 6 sets of one exercise in a session.')
-  const effect = applyEdits(template, [{ ...edit, id: 'preview' }], (id) => env.exercises.find((e) => e.id === id)).effects[0]!
-  if (!effect.days.length) throw new ProposalError(effect.note ?? 'That would change nothing in the current plan.')
-  if (edit.kind === 'add' && !addedSets(template, ex.id, edit.sets ?? 3, effect.days)) throw new ProposalError(`The plan already has that much ${ex.name}.`)
-  const prediction = predictEdit(edit, input.purpose, incoming, effect.days, template, planner.measure)
-  const suggestionKey = suggestionKeyOf(edit, prediction)
-  if (suggestionSettled(planner.planEdits, suggestionKey, env.asOf))
-    throw new ProposalError('The athlete already has a change for this, or turned one down in the last 8 weeks. Suggest something else.')
-  return {
-    ...base(env, input.reason),
-    kind: 'plan-edit',
-    base: { programId: env.programs.find((p) => p.status === 'active')?.id ?? null, templateId: baseTemplate.id },
-    title: describeEdit(edit, (id) => env.exercises.find((e) => e.id === id)?.name ?? id, day?.label),
-    days: template.days.filter((d) => effect.days.includes(d.key)).map((d) => d.label),
+  const { days, note } = daysOf(env, planner, edit)
+  if (!days.length) throw new ProposalError(note ?? 'That would change nothing in the current plan.')
+  if (edit.kind === 'add' && !addedSets(template, ex.id, edit.sets ?? 3, days)) throw new ProposalError(`The plan already has that much ${ex.name}.`)
+  const prediction = predictEdit(edit, input.purpose, incoming, days, template, planner.measure)
+  return planEditProposal(env, planner, {
+    ...edit,
     purpose: input.purpose,
+    title: describeEdit(edit, (id) => env.exercises.find((e) => e.id === id)?.name ?? id, day?.label),
+    reason: input.reason,
     reviewDays: REVIEW_DAYS[input.purpose],
-    suggestionKey,
+    suggestionKey: suggestionKeyOf(edit, prediction),
     prediction,
+  })
+}
+
+const daysOf = (env: CoachEnv, planner: PlannerState, edit: PlanEdit) =>
+  applyEdits(planner.template, [{ ...edit, id: 'preview' }], (id) => env.exercises.find((e) => e.id === id)).effects[0]!
+
+function planEditProposal(
+  env: CoachEnv,
+  planner: PlannerState,
+  edit: PlanEdit & Pick<SuggestedEdit, 'purpose' | 'title' | 'reason' | 'reviewDays' | 'suggestionKey' | 'prediction'>,
+): Proposal {
+  if (suggestionSettled(planner.planEdits, edit.suggestionKey, env.asOf))
+    throw new ProposalError('The athlete already has a change for this, or turned one down in the last 8 weeks. Suggest something else.')
+  const { days } = daysOf(env, planner, edit)
+  return {
+    ...base(env, edit.reason),
+    kind: 'plan-edit',
+    base: { programId: env.programs.find((p) => p.status === 'active')?.id ?? null, templateId: planner.baseTemplate.id },
+    title: edit.title,
+    days: planner.template.days.filter((d) => days.includes(d.key)).map((d) => d.label),
+    purpose: edit.purpose,
+    reviewDays: edit.reviewDays,
+    suggestionKey: edit.suggestionKey,
+    prediction: edit.prediction,
     edit: {
       kind: edit.kind,
       exerciseId: edit.exerciseId,
@@ -490,6 +513,15 @@ export function buildPlanEdit(env: CoachEnv, input: PlanEditInput): Proposal {
       side: edit.side ?? null,
     },
   }
+}
+
+/** The change APEX suggests for a finding, as a proposal. Null when there is nothing to accept here. */
+export function buildFromLimiter(env: CoachEnv, item: Limiter): Proposal | null {
+  const { action } = item
+  if (action?.type === 'edit' && env.planner) return planEditProposal(env, env.planner, action.edit)
+  if (action?.type === 'plan') return buildProgramChange(env, { templateId: action.templateId, minutesPerSession: action.minutes, reason: item.why })
+  if (action?.type === 'trial' && action.lift !== 'all') return buildIntervention(env, { lift: action.lift, kind: action.kind, reason: item.why })
+  return null
 }
 
 export const planEditDraft = (p: PlanEditProposal): PlanEditDraft => ({
@@ -533,7 +565,7 @@ export async function applyProposal(ctx: RepoCtx, p: Proposal): Promise<ApplyRes
               'The plan changed since this was proposed. Ask again for an up-to-date proposal.',
           }),
         }
-      await startProgram(ctx, {
+      await startPlan(ctx, {
         templateId: p.after.templateId,
         minutesPerSession: p.after.minutesPerSession,
         changeNote: `Coach proposal: ${p.reason}`.slice(0, 200),

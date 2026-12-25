@@ -121,6 +121,8 @@ test.describe('goal training priorities', () => {
   test('empty training history offers no focus to start', async ({ page }) => {
     await onboardSkipping(page)
     await page.goto('/progress')
+    await page.getByRole('link', { name: /^Weak links/ }).click()
+    await expect(page.getByRole('heading', { name: 'Weak links', level: 1 })).toBeVisible()
     const priorities = page.getByRole('region', { name: 'Goal training priorities' })
     await expect(priorities.getByText('No clear bottleneck yet')).toBeVisible()
     await expect(priorities.getByRole('button', { name: 'Start 4-week focus' })).toHaveCount(0)
@@ -240,7 +242,7 @@ test.describe('goal training priorities', () => {
     await expect(mainLifts).toHaveCount(2)
     const originalMainLifts = await mainLifts.allTextContents()
 
-    await page.goto('/progress')
+    await page.goto('/progress/investigate')
     const priorities = page.getByRole('region', { name: 'Goal training priorities' })
     await expect(priorities.getByText('Core bracing', { exact: true })).toBeVisible()
     await expect(priorities).toContainText(/bench/i)
@@ -248,7 +250,8 @@ test.describe('goal training priorities', () => {
     await expect(priorities).toContainText(/deadlift/i)
     await expect(priorities).toContainText('1,000 lb total')
     await expect(priorities).toContainText('315 lb bench')
-    const lifts = priorities.getByRole('group', { name: 'Lifts linked to this priority' })
+    // The investigation below it is open as well, with lift buttons of its own.
+    const lifts = priorities.getByRole('group', { name: 'Lifts linked to this priority' }).last()
     await lifts.getByRole('button', { name: 'Squat', exact: true }).click()
     await expect(lifts.getByRole('button', { name: 'Squat', exact: true })).toHaveAttribute(
       'aria-pressed',
@@ -263,6 +266,7 @@ test.describe('goal training priorities', () => {
     await expect(priorities.getByRole('button', { name: 'Start 4-week focus' })).toBeVisible()
     await expectNoHorizontalOverflow(page)
 
+    await page.goto('/progress')
     await page.getByRole('link', { name: /Muscle map/ }).click()
     await expect(page.getByText('Strength vs target (recent estimated max)')).toBeVisible()
     await page.getByTestId('body-figure').locator('[data-region="abs"]').first().click()
@@ -272,7 +276,7 @@ test.describe('goal training priorities', () => {
     await relevance.getByRole('button', { name: 'Start 4-week focus' }).click()
     await expect(relevance.getByRole('button', { name: 'Stop focus' })).toBeVisible()
 
-    await page.goto('/progress')
+    await page.goto('/progress/investigate')
     await expect(priorities.getByRole('button', { name: 'Stop focus' })).toBeVisible()
     await priorities.getByRole('button', { name: 'Pause focus', exact: true }).click()
     await expect(priorities.getByText('Focus paused', { exact: true })).toBeVisible()
@@ -313,11 +317,12 @@ test.describe('goal training priorities', () => {
     await page.getByRole('button', { name: 'Finish and review' }).click()
     await expect(page).toHaveURL(/\/session\/.+\/review/)
     await page.getByRole('link', { name: 'Progress', exact: true }).click()
+    await page.getByRole('link', { name: /^Weak links/ }).click()
     await expect(priorities.getByText(/1 of \d+ scheduled focus sets logged/)).toBeVisible()
     await context.setOffline(false)
 
     await page.clock.setFixedTime(new Date(Date.now() + 29 * DAY))
-    await page.goto('/progress')
+    await page.goto('/progress/investigate')
     await expect(priorities.getByText('Review your focus')).toBeVisible()
     await expect(priorities.getByText('Need more evidence', { exact: true })).toBeVisible()
     await expect(priorities.getByRole('button', { name: 'Reassess the baseline' })).toBeVisible()

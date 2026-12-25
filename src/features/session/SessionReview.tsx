@@ -167,7 +167,7 @@ export function SessionReview({ id }: { id: string }) {
 
   return (
     <div className="mx-auto max-w-xl px-4 pb-12">
-      <header className="safe-top pt-4">
+      <header className="safe-top">
         <BackButton label="Back" onClick={() => back({ name: 'history' })} />
         <div className="flex items-start justify-between gap-3">
           <h1 className="min-w-0 text-[28px] font-bold leading-tight">{session.title}</h1>

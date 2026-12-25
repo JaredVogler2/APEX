@@ -53,7 +53,7 @@ export function BodyScreen() {
 
   return (
     <div className="mx-auto max-w-3xl px-4 pb-12">
-      <header className="safe-top pt-4">
+      <header className="safe-top">
         <BackButton label="Progress" onClick={() => back({ name: 'progress' })} />
         <h1 className="text-[28px] font-bold leading-tight">Body</h1>
         <p className="text-[14px] text-text-2">Weight, body composition, and fueling goals. Everything stays on this device.</p>

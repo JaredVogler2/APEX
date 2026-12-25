@@ -166,6 +166,7 @@ test.describe('coach', () => {
     await loadDemo(page)
     await connectDirect(page, true)
     await page.getByRole('link', { name: 'Progress', exact: true }).click()
+    await page.getByRole('link', { name: /^Weak links/ }).click()
     const investigation = page.getByRole('region', { name: 'Investigate weak links' })
     await investigation.getByRole('button', { name: 'Ask APEX to investigate' }).click()
     const consent = page.getByRole('dialog', { name: 'Before APEX asks the AI' })
@@ -392,12 +393,15 @@ test.describe('coach', () => {
     page,
   }) => {
     await loadDemo(page)
+    await page.goto('/progress')
+    const first = await page.getByTestId('limiter').getByRole('heading').first().innerText()
     await page.goto('/coach')
-    const first = page.getByTestId('starter-intents').getByRole('button').first()
-    await expect(first).toHaveText('Review everything')
-    await first.click()
+    const review = page.getByTestId('starter-intents').getByRole('button').first()
+    await expect(review).toHaveText('Review everything')
+    await review.click()
     const answer = page.getByTestId('coach-answer')
-    await expect(answer.getByTestId('answer-headline')).toHaveText(/stand out|on track/)
+    // The coach and Progress name the same thing first.
+    await expect(answer.getByTestId('answer-headline')).toHaveText(`${first}.`)
     await expect(answer.getByTestId('answer-source')).toContainText('On-device summary')
     await expect(answer.getByTestId('evidence-chip').first()).toBeVisible()
   })

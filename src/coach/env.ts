@@ -4,6 +4,7 @@
  */
 import type { Consent } from '../ai/consent'
 import type { PlannerState } from '../app/usePlanner'
+import type { LimiterShare } from '../app/useLimiters'
 import type { PlateauState } from '../app/usePlateau'
 import type { ResilienceState } from '../app/useResilience'
 import type { FuelingState } from '../data/repositories/fueling'
@@ -19,6 +20,7 @@ import type {
 } from '../data/records'
 import type { Dashboard } from '../domain/analytics/dashboard'
 import type { CatalogExercise } from '../domain/catalog/types'
+import type { LimiterAnswer } from '../domain/insights/limiters'
 import type { FocusDose, InvestigationCheckReview, TrainingFocusReview } from '../domain/strength/focusReview'
 import type { LocalDate } from '../domain/time/time'
 import type { MassUnit } from '../domain/units/mass'
@@ -53,6 +55,8 @@ export interface CoachEnv {
   resilience: ResilienceState
   plateau: PlateauState | null
   planner: PlannerState | null
+  /** The ranked answer to "what's holding me back?", with only what may be shared. Null without a plan. */
+  limiters: ((share: LimiterShare) => LimiterAnswer) | null
   strengthBenchmarks?: Record<string, number>
   weaknessHistory?: TrainingFocus[]
   trainingFocus?: {

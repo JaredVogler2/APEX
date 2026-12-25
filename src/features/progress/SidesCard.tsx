@@ -44,7 +44,11 @@ export function SidesCard() {
                   : `The ${g.weaker} side is about ${Math.round(g.gapPct)}% behind, in ${g.behind} of ${g.sessions} workouts since ${formatLocalDate(g.first)}.`}{' '}
                 {g.trend && g.status !== 'even' ? TREND[g.trend] : ''}
               </p>
-              {fix ? <SuggestedChange edit={fix} view={state} headingLevel={4} brief /> : null}
+              {fix ? (
+                <SuggestedChange edit={fix} view={state} headingLevel={4} brief />
+              ) : g.status === 'act' && g.trend !== 'closing' ? (
+                <p className="text-[13px] text-text-2">Start every set with your {g.weaker} side, then stop the other side at the same number.</p>
+              ) : null}
             </div>
           ))}
           <p className="border-t border-line pt-3 text-[13px] text-text-2">

@@ -16,6 +16,8 @@ export interface AthleteSpec {
   maxKg: Record<string, number>
   /** Share gained per week, for example 0.005 for 0.5%. */
   weeklyGain?: number
+  /** A different rate for some exercises, for example a bench press that stopped improving. */
+  gains?: Record<string, number>
   logging?: EffortLogging
   /** Multiplier on the true max of one side, for example `{ left: 0.7 }`. */
   sides?: Partial<Record<'left' | 'right', number>>
@@ -48,7 +50,7 @@ const SHARE: Record<string, { of: string; pct: number }> = {
 export class SimAthlete {
   readonly spec: Required<AthleteSpec>
   constructor(spec: AthleteSpec) {
-    this.spec = { weeklyGain: 0.005, logging: 'honest', sides: {}, holdSec: 60, ...spec }
+    this.spec = { weeklyGain: 0.005, gains: {}, logging: 'honest', sides: {}, holdSec: 60, ...spec }
   }
 
   trueMax(exerciseId: string, week: number, side: 'both' | 'left' | 'right' = 'both'): number {
@@ -58,7 +60,7 @@ export class SimAthlete {
       (share && this.spec.maxKg[share.of] ? this.spec.maxKg[share.of]! * share.pct : null) ??
       30
     const lopsided = side === 'both' ? 1 : (this.spec.sides[side] ?? 1)
-    return base * lopsided * (1 + this.spec.weeklyGain) ** week
+    return base * lopsided * (1 + (this.spec.gains[exerciseId] ?? (share && this.spec.gains[share.of]) ?? this.spec.weeklyGain)) ** week
   }
 
   /** The weight this athlete would pick when the plan asks them to choose: safe and rounded down. */

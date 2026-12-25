@@ -214,8 +214,9 @@
   .safe-bottom {
     padding-bottom: env(safe-area-inset-bottom);
   }
+  /* Below a notch where there is one, and clear of the edge everywhere else. */
   .safe-top {
-    padding-top: env(safe-area-inset-top);
+    padding-top: max(var(--pad-top, 1rem), calc(env(safe-area-inset-top) + 0.25rem));
   }
   .card {
     background: linear-gradient(180deg, var(--card-hi), transparent 55%), var(--surface);

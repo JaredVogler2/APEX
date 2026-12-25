@@ -37,6 +37,7 @@ export const LIMITS = {
 export const WEAKNESS_REVIEW_OUTPUT_TOKENS = 1_200
 
 export const TOOL_LABEL: Record<ToolName, string> = {
+  get_limiters: 'Ranking what holds you back',
   get_lift_history: 'Reading lift history',
   get_session_summary: 'Reading the workout',
   get_strength_trends: 'Checking strength trends',

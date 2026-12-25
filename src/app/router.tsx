@@ -22,7 +22,8 @@ export type Route =
   | { name: 'plan-changes' }
   | { name: 'exercises' }
   | { name: 'exercise'; id: string }
-  | { name: 'progress'; investigation?: true }
+  | { name: 'progress' }
+  | { name: 'weak-links' }
   | { name: 'muscle-map' }
   | { name: 'strength-balance' }
   | { name: 'lift'; key: string }
@@ -88,7 +89,7 @@ export function parseRoute(pathname: string): Route {
       break
     case 'progress':
       if (b === undefined) return { name: 'progress' }
-      if (b === 'investigate' && c === undefined) return { name: 'progress', investigation: true }
+      if (b === 'investigate' && c === undefined) return { name: 'weak-links' }
       if (b === 'muscles' && c === undefined) return { name: 'muscle-map' }
       if (b === 'balance' && c === undefined) return { name: 'strength-balance' }
       if (b === 'body') return { name: 'body' }
@@ -144,7 +145,9 @@ export function href(route: Route): string {
     case 'exercise':
       return `/exercises/${e(route.id)}`
     case 'progress':
-      return route.investigation ? '/progress/investigate' : '/progress'
+      return '/progress'
+    case 'weak-links':
+      return '/progress/investigate'
     case 'muscle-map':
       return '/progress/muscles'
     case 'strength-balance':

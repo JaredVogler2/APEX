@@ -32,7 +32,7 @@ import type { Inventory } from '../domain/catalog/graph'
 import type { ResilienceState } from './useResilience'
 import { getExercise } from '../domain/catalog/catalog'
 import { comparableKey } from '../domain/lifts/comparable'
-import { dueReviews, type ChangeReview, type MeasureSources } from '../domain/planner/changes'
+import { dueReviews, inEffect, type ChangeReview, type MeasureSources } from '../domain/planner/changes'
 import { applyEdits, type EditEffect, type PlanEdit } from '../domain/planner/edits'
 import { canTrain, checkOffer, type CheckOffer, type PlanContext } from '../domain/planner/fixes'
 import { epley } from '../domain/strength/e1rm'
@@ -44,6 +44,7 @@ import { COMPETITION } from '../domain/planner/prescribe'
 import { checkKey, regionKey } from '../domain/planner/suggest'
 import {
   defaultTemplate,
+  levelOf,
   templateById,
   type LiftKey,
   type ProgramTemplate,
@@ -56,7 +57,7 @@ import { goalPriorities, weaknessEvidenceIsFresh, type GoalPriority } from '../d
 import { investigateWeaknesses, type WeaknessInvestigation } from '../domain/strength/weaknessInvestigation'
 import { addDays, dayNumber, isoWeekKey, localDateOf, type LocalDate } from '../domain/time/time'
 import type { TissueId } from '../domain/body/regions'
-import { formatMass } from '../domain/units/mass'
+import { formatEstimate, formatMass } from '../domain/units/mass'
 
 const LB = 0.45359237
 /** How far back the planner's sets go. */
@@ -281,10 +282,7 @@ export function plannerState(
   const unit = profile.unitSystem
   const baseTemplate =
     (program && templateById(program.templateId)) ||
-    defaultTemplate(
-      profile.experience === 'new' ? 'novice' : profile.experience,
-      profile.trainingDaysPerWeek,
-    )
+    defaultTemplate(levelOf(profile.experience), profile.trainingDaysPerWeek)
   const exerciseOf = (id: string) => exercises.find((e) => e.id === id)
   const own = applyEdits(baseTemplate, activeEdits(planEdits), exerciseOf)
   const template = own.template
@@ -389,7 +387,7 @@ export function plannerState(
     barKg: (id) =>
       getExercise(id)?.equipment.includes('barbell') ? (unit === 'lb' ? 45 * LB : 20) : null,
     interventions: interventions
-      .filter((i) => i.status === 'active')
+      .filter((i) => i.status === 'active' && inEffect(i, dash.asOf))
       .map((i) => ({ liftKey: i.liftKey, kind: i.kind, exerciseId: i.exerciseId })),
     ...(activeGoalFocus ? {
       goalFocus: {
@@ -483,7 +481,7 @@ export function plannerState(
     : null
   const planContext = once((): PlanContext => {
     const base = { ...input, template, skip: undefined }
-    return { input: base, usualMin, week: plannedWeek(base, usualMin), measure, formatKg: (kg) => formatMass(kg, unit) }
+    return { input: base, usualMin, week: plannedWeek(base, usualMin), measure, formatKg: (kg) => formatEstimate(kg, unit) }
   })
   return { program, programs, baseTemplate, template, planEdits, editEffects: own.effects, dueReviews: due, measure, review, goalFocus: goalFocus ?? null, maintenanceFocus, goalCandidates, investigation, suggestedGoalWork, autoGoalWork, autoBalance, sides: sideGaps(done, getExercise, dash.asOf), comparisons, nextTest, test: nextTest && checkOffer(input, nextTest), plan, input, planContext }
 }

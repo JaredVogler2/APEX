@@ -25,6 +25,12 @@ describe('top and straight sets follow the log', () => {
     expect(hard).toMatchObject({ loadKg: 97.5, change: 'down' })
     expect(hard.reasons.join(' ')).toMatch(/harder than planned/)
   })
+  it('steps down when it was a little harder two sessions in a row, except for beginners', () => {
+    const twice = run({ last: last({ rir: 1, harderSessions: 2 }) })
+    expect(twice).toMatchObject({ loadKg: 97.5, change: 'down' })
+    expect(twice.reasons.join(' ')).toMatch(/Harder than planned two sessions in a row: one step lighter/)
+    expect(run({ strategy: 'linear', scheme: SCHEMES.light, last: last({ reps: 5, rir: 2, plannedRir: 3, harderSessions: 2 }) })).toMatchObject({ loadKg: 100, change: 'same' })
+  })
   it('asks for a second clean session when reps left were not logged', () => {
     expect(run({ last: last({ rir: null }) })).toMatchObject({ loadKg: 100, change: 'same' })
     expect(run({ last: last({ rir: null }) }).reasons.join(' ')).toMatch(/Log reps left/)
@@ -54,7 +60,7 @@ describe('top and straight sets follow the log', () => {
     expect(run({ last: last({ loadKg: 101.3, rir: 1 }) }).loadKg).toBe(101.3)
   })
   it('gives a reason for every single lighter weight (all combinations)', () => {
-    const reasons = /Review week|Low readiness|Missed reps|harder than planned|since you trained|Capped/
+    const reasons = /Lighter week|Low readiness|Missed reps|harder than planned|since you trained|Capped/
     let checked = 0
     for (const strategy of ['linear', 'double-progression', 'top-set-backoff', 'undulating'] as const)
       for (const scheme of Object.values(SCHEMES))
@@ -95,7 +101,7 @@ describe('accessories add reps, then weight', () => {
     expect(t.repsMax).toBeLessThanOrEqual(20)
     expect(accessory({ loadKg: 5, reps: 20 })).toMatchObject({ loadKg: 7.5, change: 'up' })
   })
-  it('does not halve a light dumbbell in a review week', () => {
+  it('does not halve a light dumbbell in a lighter week', () => {
     expect(accessory({ loadKg: 5 }, { phase: 'review' }).loadKg).toBe(5)
   })
   it('talks about reps, not weight, for body-weight work', () => {

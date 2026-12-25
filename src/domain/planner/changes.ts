@@ -109,6 +109,13 @@ export function weeksSince(since: LocalDate, asOf: LocalDate): string[] {
   return out
 }
 
+/** A lighter week ends by itself, and fewer sets last one week of the change's review period. */
+export function inEffect(i: { kind: string; startedOn: LocalDate; reviewOn: LocalDate | null }, asOf: LocalDate): boolean {
+  if (i.kind === 'deload') return asOf < (i.reviewOn ?? addDays(i.startedOn, 7))
+  if (i.kind === 'reduce-volume') return dayNumber(asOf) - dayNumber(i.startedOn) < 7
+  return true
+}
+
 export interface MeasureSources {
   asOf: LocalDate
   weeks: readonly { week: string; muscleSets: Partial<Record<MuscleId, number>> }[]

@@ -11,6 +11,18 @@ export interface ProgramLike {
   startedOn: LocalDate
 }
 
+/** The lighter fourth weeks of every plan so far. A new plan starts its own count. */
+export function lighterWeeks(programs: readonly ProgramLike[], asOf: LocalDate): { from: LocalDate; to: LocalDate }[] {
+  const inOrder = [...programs].sort((a, b) => a.startedOn.localeCompare(b.startedOn))
+  return inOrder.flatMap((p, i) => {
+    const next = inOrder[i + 1]?.startedOn
+    const end = next && next < asOf ? addDays(next, -1) : asOf
+    const out: { from: LocalDate; to: LocalDate }[] = []
+    for (let week = 3; addDays(p.startedOn, week * 7) <= end; week += 4) out.push({ from: addDays(p.startedOn, week * 7), to: addDays(p.startedOn, week * 7 + 6) })
+    return next ? out.map((w) => ({ ...w, to: w.to < next ? w.to : addDays(next, -1) })) : out
+  })
+}
+
 export interface ProgramSessionLike {
   id: string
   programId: string | null
@@ -85,7 +97,8 @@ export function weekReview(template: ProgramTemplate, program: ProgramLike, sess
   const adherence: WeekReview['adherence'] = []
   for (let k = 4; k >= 1; k--) {
     const start = addDays(ws, -7 * k)
-    if (dayNumber(start) + 6 < dayNumber(program.startedOn)) continue
+    // A week the plan started halfway through was never a full week of it.
+    if (start < program.startedOn) continue
     const n = mine.filter((s) => dayNumber(s.localDate) >= dayNumber(start) && dayNumber(s.localDate) < dayNumber(start) + 7).length
     adherence.push({ weekStart: start, done: Math.min(target, n), target })
   }

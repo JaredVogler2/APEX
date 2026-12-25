@@ -1,5 +1,5 @@
 import { useProfile, useSetting } from '../../app/db-context'
-import { Link, useRoute } from '../../app/router'
+import { Link, type Route } from '../../app/router'
 import { useDashboard } from '../../app/useDashboard'
 import type { Dashboard } from '../../domain/analytics/dashboard'
 import { MUSCLE_LABEL } from '../../domain/catalog/labels'
@@ -10,19 +10,20 @@ import { BodyHeatMap } from '../body/BodyHeatMap'
 import { SETTINGS } from '../../data/settings'
 import { BODY_REGIONS, REGION_INFO } from '../../domain/body/muscleBalance'
 import { recentTrainingWeeks } from '../../domain/load/metrics'
+import { LIFT_NAMES } from '../../domain/strength/goalPaths'
 import { BarChart, Sparkline } from '../../ui/charts'
-import { Icon } from '../../ui/Icon'
+import { Icon, type IconName } from '../../ui/Icon'
 import { usePlateau } from '../../app/usePlateau'
+import { useTodayPlan } from '../../app/useToday'
 import { useActiveTrainingFocus } from '../../app/useTrainingFocus'
 import { STATUS_LABEL, type PlateauStatus } from '../../domain/plateau/engine'
 import { Badge, Card, EmptyState, PageHeader, SectionTitle, Skeleton } from '../../ui/primitives'
 import { screenIntents } from '../../coach/intents'
 import { useFlag } from '../../app/useFlag'
 import { AskApex } from '../coach/AskApex'
-import { GoalTrainingPriorities } from './GoalTrainingPriorities'
+import { HoldingBack } from './HoldingBack'
 import { AskWeaknessCoach } from './WeaknessInvestigation'
 
-const LIFT_NAME = { bench: 'Bench press', squat: 'Squat', deadlift: 'Deadlift' } as const
 const fmt = (kg: number | null | undefined, unit: MassUnit, d = 0) =>
   kg == null ? '—' : fromKg(kg, unit).toLocaleString('en-US', { maximumFractionDigits: d })
 
@@ -31,15 +32,13 @@ export function Progress() {
   const dash = useDashboard()
   const plateau = usePlateau()
   const focus = useActiveTrainingFocus()
-  const [lab] = useFlag('lab')
+  const { state } = useTodayPlan()
   const unit: MassUnit = profile?.unitSystem ?? 'lb'
-  const route = useRoute()
-  const openInvestigation = route.name === 'progress' && route.investigation === true
   return (
     <div className="mx-auto max-w-5xl px-4 pb-10">
       <PageHeader
         title="Progress"
-        subtitle="Your training history, strength goals and weekly workload."
+        subtitle="What limits you, how close your goals are, and where your lifts are going."
         actions={
           <AskApex
             intents={screenIntents('progress', {
@@ -51,38 +50,18 @@ export function Progress() {
           />
         }
       />
-      {dash && (dash.totalSessions > 0 || dash.weeks.length > 0) ? <WeekOverview dash={dash} /> : null}
-      <Link
-        to={{ name: 'muscle-map' }}
-        className="card mt-2 flex min-h-14 items-center gap-3 p-3.5"
-      >
-        <Icon name="activity" size={21} className="shrink-0 text-accent-ink" />
-        <span className="min-w-0 flex-1">
-          <span className="block font-semibold">Muscle map</span>
-          <span className="block text-[13px] text-text-2">See training balance and weekly sets by muscle.</span>
-        </span>
-        <Icon name="chevronRight" size={18} className="shrink-0 text-text-3" />
-      </Link>
-      <Link
-        to={{ name: 'strength-balance' }}
-        className="card mt-2 flex min-h-14 items-center gap-3 p-3.5"
-      >
-        <Icon name="scale" size={21} className="shrink-0 text-accent-ink" />
-        <span className="min-w-0 flex-1">
-          <span className="block font-semibold">Strength balance</span>
-          <span className="block text-[13px] text-text-2">Find a lift or a side that has always been behind.</span>
-        </span>
-        <Icon name="chevronRight" size={18} className="shrink-0 text-text-3" />
-      </Link>
       {!dash ? (
         <div className="space-y-3">
           <Skeleton className="h-40" />
           <Skeleton className="h-40" />
         </div>
       ) : (
-        <div className="grid gap-x-6 lg:grid-cols-2">
-          <div>
-            <GoalTrainingPriorities dash={dash} unit={unit} openInvestigation={openInvestigation} />
+        <div className="grid gap-x-6 lg:grid-cols-2 lg:grid-rows-[auto_1fr]">
+          <div className="min-w-0 lg:col-start-2">
+            <LookCloser />
+          </div>
+          <div className="min-w-0 lg:col-start-1 lg:row-span-2 lg:row-start-1">
+            <HoldingBack planner={state} />
             <SectionTitle>Goals</SectionTitle>
             <div className="space-y-3">
               {dash.goals.length === 0 ? (
@@ -99,93 +78,102 @@ export function Progress() {
             <SectionTitle>Lifts</SectionTitle>
             <div className="space-y-3">
               {dash.lifts.map((l) => (
-                <Link
-                  key={l.lift}
-                  to={{ name: 'lift', key: l.lift }}
-                  className="card flex items-center gap-3 p-4"
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="flex flex-wrap items-center gap-2 font-semibold">
-                      {LIFT_NAME[l.lift]}
-                      {plateau ? <PlateauBadge status={plateau.reports.find((r) => r.lift === l.lift)?.analysis.status} /> : null}
-                    </p>
-                    <p className="num text-[13px] text-text-2">
-                      {l.latestE1rm !== null
-                        ? `Est. max ${fmt(l.latestE1rm, unit)} ${unit}`
-                        : 'No sets on your competition standard yet'}
-                      {l.bestSingleAllTime !== null
-                        ? ` · best single ${fmt(l.bestSingleAllTime, unit)}`
-                        : ''}
-                    </p>
-                    <p className="text-[13px] text-text-3">
-                      {l.trend.status === 'ok' && l.trend.slopePerWeek !== null
-                        ? `Trend ${l.trend.slopePerWeek >= 0 ? '+' : '−'}${fmt(Math.abs(l.trend.slopePerWeek), unit, 1)} ${unit}/week (${l.trend.n} sessions)`
-                        : l.trend.reason}
-                    </p>
-                  </div>
-                  <div className="w-24 shrink-0">
-                    {l.points.filter((p) => p.e1rm !== null).length >= 2 ? (
-                      <Sparkline
-                        points={l.points
-                          .filter((p) => p.e1rm !== null)
-                          .slice(-12)
-                          .map((p) => fromKg(p.e1rm!, unit))}
-                        dashed
-                        ariaLabel={`${LIFT_NAME[l.lift]} estimated max trend`}
-                        height={40}
-                      />
-                    ) : null}
-                  </div>
-                  <Icon name="chevronRight" size={18} className="shrink-0 text-text-3" />
-                </Link>
+                <LiftRow key={l.lift} l={l} unit={unit} status={plateau?.reports.find((r) => r.lift === l.lift)?.analysis.status} />
               ))}
-              <Link to={{ name: 'plateau' }} className="card flex items-center gap-3 p-4">
-                <Icon name="activity" size={22} className="text-accent-ink" />
-                <div className="min-w-0 flex-1">
-                  <p className="font-semibold">Plateau check</p>
-                  <p className="text-[13px] text-text-2">Status per lift, possible causes and one reversible change to test</p>
-                </div>
-                <Icon name="chevronRight" size={18} className="shrink-0 text-text-3" />
-              </Link>
-              {lab ? (
-                <Link to={{ name: 'lab' }} className="card flex items-center gap-3 p-4" data-testid="lab-entry">
-                  <Icon name="flaskConical" size={22} className="text-accent-ink" />
-                  <div className="min-w-0 flex-1">
-                    <p className="font-semibold">Strength lab</p>
-                    <p className="text-[13px] text-text-2">Your experiments, exploratory exercise links and plan comparisons</p>
-                  </div>
-                  <Icon name="chevronRight" size={18} className="shrink-0 text-text-3" />
-                </Link>
-              ) : null}
             </div>
-            <SectionTitle>Body</SectionTitle>
-            <Link to={{ name: 'body' }} className="card flex items-center gap-3 p-4">
-              <Icon name="scale" size={22} className="text-accent-ink" />
-              <div className="min-w-0 flex-1">
-                <p className="font-semibold">Body weight, composition &amp; FFMI</p>
-                <p className="num text-[13px] text-text-2">
-                  {dash.body.currentKg !== null
-                    ? `${fmt(dash.body.currentKg, unit, 1)} ${unit} ${dash.body.enoughData ? 'trend' : 'latest'}`
-                    : 'Not logged'}
-                  {dash.body.change28Kg !== null
-                    ? ` · ${dash.body.change28Kg >= 0 ? '+' : '−'}${fmt(Math.abs(dash.body.change28Kg), unit, 1)} over 28 days`
-                    : ''}
-                </p>
-                {dash.dots !== null ? (
-                  <p className="num text-[13px] text-text-3">
-                    DOTS {dash.dots.toFixed(1)} (confirmed total, trend body weight)
-                  </p>
-                ) : null}
-              </div>
-              <Icon name="chevronRight" size={18} className="text-text-3" />
-            </Link>
           </div>
-          <div>
+          <div className="min-w-0 lg:col-start-2">
+            <SectionTitle>This week</SectionTitle>
+            <WeekOverview dash={dash} />
+            <BodyWeight dash={dash} unit={unit} />
             <TrainingLoad dash={dash} />
           </div>
         </div>
       )}
     </div>
+  )
+}
+
+function LiftRow({ l, unit, status }: { l: Dashboard['lifts'][number]; unit: MassUnit; status: PlateauStatus | undefined }) {
+  const estimates = l.points.flatMap((p) => p.e1rm ?? [])
+  return (
+    <Link to={{ name: 'lift', key: l.lift }} className="card flex items-center gap-3 p-4">
+      <div className="min-w-0 flex-1">
+        <p className="flex flex-wrap items-center gap-2 font-semibold">
+          {LIFT_NAMES[l.lift]}
+          <PlateauBadge status={status} />
+        </p>
+        <p className="num text-[13px] text-text-2">
+          {l.latestE1rm !== null ? `Est. max ${fmt(l.latestE1rm, unit)} ${unit}` : 'No sets on your competition standard yet'}
+          {l.bestSingleAllTime !== null ? ` · best single ${fmt(l.bestSingleAllTime, unit)}` : ''}
+        </p>
+        <p className="text-[13px] text-text-3">
+          {l.trend.status === 'ok' && l.trend.slopePerWeek !== null
+            ? `Trend ${l.trend.slopePerWeek >= 0 ? '+' : '−'}${fmt(Math.abs(l.trend.slopePerWeek), unit, 1)} ${unit}/week (${l.trend.n} sessions)`
+            : l.trend.reason}
+        </p>
+      </div>
+      <div className="w-24 shrink-0">
+        {estimates.length >= 2 ? (
+          <Sparkline points={estimates.slice(-12).map((kg) => fromKg(kg, unit))} dashed ariaLabel={`${LIFT_NAMES[l.lift]} estimated max trend`} height={40} />
+        ) : null}
+      </div>
+      <Icon name="chevronRight" size={18} className="shrink-0 text-text-3" />
+    </Link>
+  )
+}
+
+/** Every detailed screen, one tap away: a row of tiles on phones, a described list beside the answer on wide screens. */
+function LookCloser() {
+  const [lab] = useFlag('lab')
+  const rows: { to: Route; icon: IconName; title: string; text: string; testId?: string }[] = [
+    { to: { name: 'muscle-map' }, icon: 'activity', title: 'Muscle map', text: 'Weekly sets and training balance by muscle' },
+    { to: { name: 'strength-balance' }, icon: 'scale', title: 'Strength balance', text: 'A lift or a side that has always been behind' },
+    { to: { name: 'plateau' }, icon: 'gauge', title: 'Plateau check', text: 'Status per lift, possible causes and one reversible change to test' },
+    { to: { name: 'weak-links' }, icon: 'route', title: 'Weak links', text: 'Trace a weak point to your goals and work on it for four weeks' },
+    ...(lab ? [{ to: { name: 'lab' } as const, icon: 'flaskConical' as const, title: 'Strength lab', text: 'Your experiments, exploratory exercise links and plan comparisons', testId: 'lab-entry' }] : []),
+  ]
+  return (
+    <nav aria-label="Look closer">
+      <div className="hidden lg:block"><SectionTitle>Look closer</SectionTitle></div>
+      <ul className="card flex divide-x divide-[var(--line)] p-0 lg:block lg:divide-x-0 lg:divide-y">
+        {rows.map((r) => (
+          <li key={r.title} className="min-w-0 flex-1">
+            <Link
+              to={r.to}
+              data-testid={r.testId}
+              className="flex h-full min-h-16 flex-col items-center gap-1 px-1 py-2.5 text-center lg:min-h-14 lg:flex-row lg:gap-3 lg:px-4 lg:text-left"
+            >
+              <Icon name={r.icon} size={21} className="shrink-0 text-accent-ink" />
+              <span className="min-w-0 lg:flex-1">
+                <span className="block text-[11px] font-semibold leading-tight min-[375px]:text-[12px] lg:text-[16px] lg:leading-normal">{r.title}</span>
+                <span className="hidden text-[13px] text-text-2 lg:block">{r.text}</span>
+              </span>
+              <Icon name="chevronRight" size={18} className="hidden shrink-0 text-text-3 lg:block" />
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  )
+}
+
+function BodyWeight({ dash, unit }: { dash: Dashboard; unit: MassUnit }) {
+  const { currentKg, change28Kg, enoughData } = dash.body
+  const text = [
+    currentKg !== null ? `${fmt(currentKg, unit, 1)} ${unit} ${enoughData ? 'trend' : 'latest'}` : 'Not logged',
+    ...(change28Kg !== null ? [`${change28Kg >= 0 ? '+' : '−'}${fmt(Math.abs(change28Kg), unit, 1)} over 28 days`] : []),
+    ...(dash.dots !== null ? [`DOTS ${dash.dots.toFixed(1)} (confirmed total)`] : []),
+  ].join(' · ')
+  return (
+    <Link to={{ name: 'body' }} className="card mt-3 flex min-h-14 items-center gap-3 px-4 py-2.5">
+      <Icon name="heartPulse" size={21} className="shrink-0 text-accent-ink" />
+      <span className="min-w-0 flex-1">
+        <span className="block font-semibold">Body weight, composition & FFMI</span>
+        <span className="num block text-[13px] text-text-2">{text}</span>
+      </span>
+      <Icon name="chevronRight" size={18} className="shrink-0 text-text-3" />
+    </Link>
   )
 }
 
@@ -232,7 +220,7 @@ function GoalCard({
         <tbody>
           {g.lines.map((l) => (
             <tr key={l.lift} className="border-t border-line">
-              <td className="py-1.5">{LIFT_NAME[l.lift]}</td>
+              <td className="py-1.5">{LIFT_NAMES[l.lift]}</td>
               <td className="num py-1.5 text-right font-semibold">
                 {l.best
                   ? `${fmt(l.best.kg, unit)}${l.best.localDate ? ` · ${formatLocalDate(l.best.localDate)}` : ''}`
@@ -310,9 +298,9 @@ function WeekOverview({ dash }: { dash: Dashboard }) {
   const workSets = metrics?.workSets ?? 0
   const rated = workSets - (metrics?.effortUnknown ?? 0)
   return (
-    <Card className="my-3" aria-label="Week to date">
+    <Card aria-label="Week to date">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <h2 className="font-semibold">Week to date</h2>
+        <h3 className="font-semibold">Week to date</h3>
         <span className="num text-[13px] text-text-2">{formatLocalDate(start)} – {formatLocalDate(dash.asOf)}</span>
       </div>
       <dl className="my-3 grid grid-cols-3 divide-x divide-line">
@@ -403,7 +391,7 @@ function TrainingLoad({ dash }: { dash: Dashboard }) {
             </table>
             <p className="mt-2 text-[12px] text-text-3">
               A hard set has 3 or fewer reps in reserve, or an exertion rating of at least 7/10.
-              Unrated sets are excluded. Each side of a unilateral exercise counts as half a set.
+              Unrated sets are excluded. Variations count for their lift, like paused bench for the bench. Each side of a unilateral exercise counts as half a set.
             </p>
           </Card>
           <Card data-testid="muscle-exposure">

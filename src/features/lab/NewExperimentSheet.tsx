@@ -4,6 +4,7 @@ import { RepoError } from '../../data/errors'
 import { startExperiment, type ExperimentDraft } from '../../data/repositories/experiments'
 import { getExercise } from '../../domain/catalog/catalog'
 import { liftName, templatesFor, type LiftKey } from '../../domain/lab/experiment'
+import { optionDetail } from '../../domain/plateau/onPlan'
 import { Button } from '../../ui/Button'
 import { cx } from '../../ui/cx'
 import { Banner, Select, Segmented } from '../../ui/primitives'
@@ -84,7 +85,7 @@ export function NewExperimentSheet({
         liftKey: lift,
         title: o.title,
         hypothesis: `${o.title} addresses ${h ? h.title.toLowerCase() : 'the stall'} and improves my comparable ${name}.`,
-        change: o.detail,
+        change: optionDetail(o),
         safety: 'A conservative change from your plateau check; stop if symptoms appear.',
         evidenceIds: [`plateau:${lift}`],
         weeks,

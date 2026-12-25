@@ -64,6 +64,26 @@ export const REGION_LABEL: Record<RegionId, string> = {
   foot: 'Foot',
 }
 
+/** The plain word for an area, for the middle of a sentence ("shoulder pain"). */
+export const REGION_WORD: Record<RegionId, string> = {
+  neck: 'neck',
+  shoulder: 'shoulder',
+  chest: 'pec',
+  'upper-back': 'upper back',
+  elbow: 'elbow',
+  'wrist-hand': 'wrist',
+  'lower-back': 'lower back',
+  hip: 'hip',
+  groin: 'groin',
+  glute: 'glute',
+  hamstring: 'hamstring',
+  'thigh-front': 'thigh',
+  knee: 'knee',
+  calf: 'calf',
+  'achilles-ankle': 'ankle',
+  foot: 'foot',
+}
+
 export const TISSUE_LABEL: Record<TissueId, string> = {
   'pec-tendon': 'Pec tendon',
   'rotator-cuff': 'Rotator cuff',

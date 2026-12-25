@@ -22,8 +22,10 @@ export const lowEnd = (r: BodyRegionId): number => VOLUME_RANGES[REGION_INFO[r].
  * Weekly sets to reach, given what the week already holds. `raise` asks for more where the athlete
  * has a goal; `scale` lowers everything in a lighter week.
  */
-export function weekTargets(week: MuscleSets, o: { raise?: Partial<RegionTargets>; scale?: number } = {}): RegionTargets {
-  const sets = (r: BodyRegionId) => regionSets(week, r)
+export const weekTargets = (week: MuscleSets, o: { raise?: Partial<RegionTargets>; scale?: number } = {}): RegionTargets => targetsFor((r) => regionSets(week, r), o)
+
+/** The same from set counts alone, for example an average of logged weeks. */
+export function targetsFor(sets: (region: BodyRegionId) => number, o: { raise?: Partial<RegionTargets>; scale?: number } = {}): RegionTargets {
   const relative: Partial<RegionTargets> = {
     'upper-back': MIN_RATIO.pullToPush * Math.max(sets('chest'), sets('front-delts')),
     'rear-delts': MIN_RATIO.rearToFrontDelts * sets('front-delts'),

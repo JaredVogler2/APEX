@@ -6,7 +6,7 @@
 import type { CatalogExercise } from '../catalog/types'
 import { defaultPrescription, defaultRest, expandUnilateral } from '../session/drafts'
 import type { PlannedSetLike } from '../session/state'
-import { loadForReps } from '../strength/e1rm'
+import { epley, loadForReps } from '../strength/e1rm'
 import { SUPPORT_LIFTS } from '../strength/ratios'
 import { warmupRamp } from '../warmup/warmup'
 import type { PlannedSlot, PlannerInput } from './generate'
@@ -22,7 +22,10 @@ export interface Work {
   from?: 'plateau'
   hold: boolean
   maxLoadKg: number | null
-  backoffDelta: number
+  /** Sets an accepted change adds or takes away. */
+  moreSets: number
+  /** A week with about a third fewer sets of this lift. */
+  fewerSets?: boolean
   extra: ('heavy-single' | 'technique')[]
   incrementFactor: number
 }
@@ -30,8 +33,10 @@ export interface Work {
 /** The competition lift itself uses the lift's estimate and baseline whatever its role today. */
 export const COMPETITION: Record<LiftKey, string> = { bench: 'bench-press', squat: 'back-squat', deadlift: 'deadlift' }
 
-/** Review weeks do about 60% of the sets, never fewer than one. */
+/** Lighter weeks do about 60% of the sets, never fewer than one. */
 export const reviewSets = (n: number, phase: Phase) => (phase === 'review' ? Math.max(1, Math.round(n * 0.6)) : n)
+
+const fewer = (n: number, w: Pick<Work, 'fewerSets'>) => (w.fewerSets ? Math.max(1, Math.round((n * 2) / 3)) : n)
 
 const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x))
 
@@ -192,7 +197,7 @@ export function buildSlot(w: Work, input: PlannerInput, phase: Phase): PlannedSl
     ...(w.from ? { from: w.from } : {}),
   }
 
-  // A number picked for today is used as it is; the weekly number gets lighter in review weeks.
+  // A number picked for today is used as it is; the weekly number shrinks in lighter weeks.
   const exact = spec.today ? spec.sets : undefined
 
   if (spec.scheme === 'check') return { ...common, role: 'accessory', scheme: 'check', ...checkWork(ex, input, spec.sets) }
@@ -232,6 +237,7 @@ export function buildSlot(w: Work, input: PlannerInput, phase: Phase): PlannedSl
     baseline: liftState?.baseline ?? null,
     last,
     incrementKg: inc,
+    smallSteps: w.incrementFactor < 1,
     hold: w.hold,
     maxLoadKg: w.maxLoadKg,
     readinessLow: input.readiness === 'low',
@@ -253,12 +259,18 @@ export function buildSlot(w: Work, input: PlannerInput, phase: Phase): PlannedSl
       sets.push({ ...base, setType: 'top', targetReps: 1, targetRepsMax: null, targetLoadKg: roundDown(Math.min(loadForReps(e1rm, 1, 2), (load ?? 0) * 1.08)), targetRir: 2, restSec: rest })
     // One work set in total means the top set alone.
     const backoffs = spec.sets !== undefined ? spec.sets - 1 : scheme.backoff!.sets
-    const n = backoffs === 0 || exact ? backoffs : Math.max(1, reviewSets(backoffs, phase) + w.backoffDelta)
+    const n = backoffs === 0 || exact ? backoffs : Math.max(1, fewer(reviewSets(backoffs, phase), w) + w.moreSets - (input.readiness === 'low' ? 1 : 0))
+    // The weight that really leaves one more rep than the top set, so the plan and the bar agree. When
+    // the last top set was harder than planned, what it showed counts, not what the plan hoped for.
+    const back = { reps: scheme.backoff!.reps, rir: target.rir + 1 }
+    const hoped = load === null ? null : epley(load, scheme.top.reps + target.rir)
+    const shown = last && last.rir !== null && !last.missed ? epley(last.loadKg, last.reps + last.rir) : null
+    const backoffLoad = hoped === null ? null : roundDown(loadForReps(Math.min(hoped, shown ?? hoped), back.reps, back.rir))
     for (let i = 0; i < n; i++)
-      sets.push({ ...base, setType: 'backoff', targetReps: scheme.backoff!.reps, targetRepsMax: null, targetLoadKg: load !== null ? roundDown(load * scheme.backoff!.pct) : null, targetRir: target.rir + 1, restSec: rest })
+      sets.push({ ...base, setType: 'backoff', targetReps: back.reps, targetRepsMax: null, targetLoadKg: backoffLoad, targetRir: back.rir, restSec: rest })
   } else {
     const st = scheme.straight!
-    const n = exact ?? Math.max(1, reviewSets(spec.sets ?? st.sets, phase) + (spec.role === 'main' ? w.backoffDelta : 0))
+    const n = exact ?? Math.max(1, fewer(reviewSets(spec.sets ?? st.sets, phase), w) + w.moreSets - (spec.role === 'main' && input.readiness === 'low' ? 1 : 0))
     for (let i = 0; i < n; i++)
       sets.push({ ...base, setType: 'working', targetReps: st.reps, targetRepsMax: target.repsMax, targetLoadKg: load, targetRir: target.rir, restSec: rest })
   }

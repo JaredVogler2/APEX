@@ -8,8 +8,9 @@ import { TOOL_NAMES, type ToolName } from './toolNames'
 import { z } from 'zod'
 import { CATEGORY_INFO, type DataCategory } from '../ai/consent'
 import type { ToolSpec } from '../ai/types'
-import { REGION_LABEL } from '../domain/body/regions'
+import { REGION_LABEL, TISSUE_LABEL } from '../domain/body/regions'
 import { analysisFor } from '../app/labAnalysis'
+import { clipReason } from '../app/startPlan'
 import { muscleBalance, REGION_INFO } from '../domain/body/muscleBalance'
 import { supportersOf, TYPICAL_GYM } from '../domain/catalog/graph'
 import { energyBodyMassOn, estimatePlanEnergy, formatEnergyRange } from '../domain/energy/workout'
@@ -22,8 +23,12 @@ import { areaStatusLabel, summarizeAreas } from '../domain/resilience/groups'
 import { estimate1rm } from '../domain/strength/e1rm'
 import { dayNumber, formatLocalDate, type LocalDate } from '../domain/time/time'
 import { formatMass } from '../domain/units/mass'
+import type { LimiterAction } from '../domain/insights/limiters'
+import { optionDetail } from '../domain/plateau/onPlan'
+import { shareableReport } from '../domain/plateau/report'
 import type { CoachEnv } from './env'
 import type { EvidenceRecord } from './evidence'
+import { refusal, withoutHealth } from './sharing'
 import { weaknessScope } from './intents'
 import { weaknessEvidence } from './weakness'
 import {
@@ -52,6 +57,27 @@ const LIFT_EXERCISE: Record<Lift, string> = {
 }
 const DAY_MS = 86_400_000
 
+/** A suggested change with the tool that can propose it and what to pass. */
+function describeAction(a: LimiterAction) {
+  if (a.type === 'edit') {
+    const { kind, exerciseId, withExerciseId, dayKey, sets, timesPerWeek, side, purpose } = a.edit
+    const args = { change: kind, exerciseId, withExerciseId, dayKey, sets, timesPerWeek, side, purpose }
+    return {
+      title: a.edit.title,
+      detail: `${a.edit.reason} ${a.edit.cost}`.trim(),
+      target: a.edit.prediction,
+      reviewDays: a.edit.reviewDays,
+      tool: 'propose_plan_edit',
+      arguments: Object.fromEntries(Object.entries(args).filter(([, v]) => v !== null && v !== undefined)),
+    }
+  }
+  const { title, detail, test, reviewDays } = a
+  const about = { title, detail, test, reviewDays }
+  if (a.type === 'trial' && a.lift !== 'all') return { ...about, tool: 'propose_intervention', arguments: { lift: a.lift, kind: a.kind } }
+  if (a.type === 'plan') return { ...about, tool: 'propose_program_change', arguments: { templateId: a.templateId, minutesPerSession: a.minutes } }
+  return { ...about, tool: null, where: a.type === 'open' ? a.to : 'progress' }
+}
+
 export interface ToolResult {
   title: string
   data: unknown
@@ -68,6 +94,8 @@ interface ToolDef<I> {
   /** Consent category of the data this tool returns (checked again at egress). */
   category: DataCategory
   input: z.ZodType<I>
+  /** Catalog facts only: the same for everyone, so general advice about pain may stay. */
+  general?: true
   run(input: I, env: CoachEnv, ctx: ToolCtx): Promise<ToolResult> | ToolResult
 }
 
@@ -158,7 +186,7 @@ function summarizePlan(env: CoachEnv, plan: SessionPlan) {
       role: s.role,
       optional: s.optional,
       sets: describePrescription(s.prescription as never, env.unit),
-      why: s.rationale.slice(0, 160),
+      why: clipReason(s.rationale),
     })),
     leftOut: plan.trimmed.map((t) => ({
       exercise: exName(env, t.exerciseId),
@@ -427,6 +455,43 @@ export const TOOLS = {
     },
   }),
 
+  get_limiters: def({
+    name: 'get_limiters',
+    description:
+      'APEX’s ranked answer to “what is holding me back?”: the findings in order of importance, why each comes where it does, its evidence, the likely cause, other explanations, and one suggested change with its test. The order follows fixed rules. To propose a suggested change, pass its arguments to the tool it names.',
+    category: 'training',
+    input: z.object({}),
+    run(_input, env) {
+      const answer = env.limiters?.(env.consent) ?? null
+      const items = answer?.items ?? []
+      const evidence: EvidenceRecord[] = items.map((x) => ({ id: `limiter:${x.key}`, kind: 'limiter', label: x.title, link: { route: 'progress' } }))
+      return {
+        title: 'What is holding you back',
+        data: {
+          state: answer?.state ?? 'learning',
+          ...(env.consent.recovery ? {} : { incomplete: 'Recovery data is not shared, so something may be missing from this list.' }),
+          findings: items.map((x, n) => ({
+            ref: `limiter:${x.key}`,
+            rank: n + 1,
+            title: x.title,
+            why: x.why,
+            confidence: x.confidence,
+            whyThisComesHere: x.first,
+            evidence: x.evidence.map((e) => `${e.label}: ${e.value}`),
+            likelyCause: x.cause,
+            otherExplanations: x.others,
+            lifts: x.lifts,
+            suggestedChange: x.action && describeAction(x.action),
+          })),
+          alreadyTrying: answer?.trying ?? [],
+          goingWell: answer?.good ?? [],
+          stillNeeded: answer?.needs ?? [],
+        },
+        evidence,
+      }
+    },
+  }),
+
   detect_plateaus: def({
     name: 'detect_plateaus',
     description:
@@ -434,7 +499,7 @@ export const TOOLS = {
     category: 'training',
     input: z.object({ lift: liftInput.optional() }),
     run({ lift }, env) {
-      const reports = (env.plateau?.reports ?? []).filter((r) => !lift || r.lift === lift)
+      const reports = (env.plateau?.reports ?? []).filter((r) => !lift || r.lift === lift).map((r) => shareableReport(r, env.consent))
       const evidence: EvidenceRecord[] = []
       const rows = reports.map((r) => {
         const a = r.analysis
@@ -482,7 +547,7 @@ export const TOOLS = {
           safeOptions: r.options.slice(0, 3).map((o) => ({
             kind: o.kind,
             title: o.title,
-            detail: o.detail,
+            detail: optionDetail(o),
             test: o.test,
             reviewDays: o.reviewDays,
             addsLoad: o.progressesLoad,
@@ -492,7 +557,7 @@ export const TOOLS = {
           runningChange: (env.plateau?.interventions ?? [])
             .filter((i) => i.liftKey === r.lift && i.status === 'active')
             .map((i) => ({ title: i.title, reviewOn: i.reviewOn })),
-          ...(env.consent.recovery ? { symptomContext: a.symptomContext } : {}),
+          symptomContext: a.symptomContext,
           missingData: a.missing,
         }
       })
@@ -601,6 +666,8 @@ export const TOOLS = {
           targetedLast7: Math.round(a.targetedLast7 * 10) / 10,
           lastExercise: a.lastExerciseId ? exName(env, a.lastExerciseId) : null,
           daysSince: a.daysSince,
+          differsFromUsual: a.status.kind === 'symptom' || !['in-range', 'quiet', 'no-data'].includes(a.status.status),
+          noWorkForTwoWeeks: a.idle.map((t) => TISSUE_LABEL[t]),
         }
       })
       return {
@@ -1174,6 +1241,7 @@ export const TOOLS = {
     description:
       'Catalog facts for one exercise: how to perform it, coaching cues, cautions, muscles, typical reps and evidence notes.',
     category: 'training',
+    general: true,
     input: z.object({ exerciseId: z.string().max(80) }),
     run({ exerciseId }, env) {
       const e = env.exercises.find((x) => x.id === exerciseId)
@@ -1504,12 +1572,14 @@ export async function runTool(
       error: `Invalid input${issue ? ` at ${issue.path.join('.') || 'root'}: ${issue.message}` : ''}.`,
     }
   }
+  const all = env.consent.recovery || !!t.general
   try {
-    return { ok: true, result: await t.run(parsed.data, env, ctx) }
+    const result = await t.run(parsed.data, env, ctx)
+    return { ok: true, result: all ? result : { ...result, data: withoutHealth(result.data) } }
   } catch (e) {
     return {
       ok: false,
-      error: e instanceof ProposalError ? e.message : 'The tool failed on local data.',
+      error: e instanceof ProposalError ? refusal(e.message, all) : 'The tool failed on local data.',
     }
   }
 }

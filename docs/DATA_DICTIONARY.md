@@ -115,7 +115,9 @@ mass, FFMI and normalized FFMI.
 
 ### `readiness`
 `at`, `sessionId?`, `sleepHours?`, `sleepQuality?` (1–5), `energy?`, `soreness?`, `stress?`
-(1–5), `note?`. All optional; missing ≠ neutral.
+(1–5), `note?`. All optional; missing ≠ neutral. Written when a planned workout starts, and only if the
+athlete said how they feel: run down = energy 2, normal = 3, good = 4. The plateau check reads the last
+28 days.
 
 ### `symptoms`
 `at`, `phase` (`before`/`during`/`after`/`next-day`/`general`), `region`, `side?`, `pain`
@@ -137,6 +139,8 @@ it), `status` (`active`/`superseded`/`archived`), `version`, `parentId?` (previo
 `createdBy` (`user`/`planner`/`coach-proposal`), `changeNote?`. Sessions started from a plan
 carry `programId`, `dayKey`, the day label as `title` and `planEstimateSec` for planned-vs-actual.
 Onboarding creates version 1 in the same transaction as the profile.
+Choosing another template saves a new version. Changing only the minutes updates the record in place
+(`rev` + 1, audited), so the four-week block goes on where it was.
 
 ### `planEdits` (v9)
 The athlete's accepted, ended and declined changes to the weekly plan (ADR 0018): `kind`
@@ -151,7 +155,7 @@ measured value, times done, decision), `status` (`active`/`ended`/`rejected`), `
 only. The published template is never modified.
 
 ### `interventions` (v4, stage 06)
-Plateau changes and planned deloads: `liftKey` (`bench`/`squat`/`deadlift`/`all`), `kind`
+Plateau changes and lighter weeks the athlete asked for (`deload`): `liftKey` (`bench`/`squat`/`deadlift`/`all`), `kind`
 (`hold-load`, `smaller-increments`, `add-backoff`, `reduce-volume`, `redistribute-frequency`,
 `rep-range-lower`, `heavy-single`, `variation`, `accessory`, `technique-practice`,
 `recovery-focus`, `log-effort`, `keep-standard`, `deload`), `title`, `hypothesis?`,
@@ -183,7 +187,8 @@ screen wake lock (`timer.wakeLock`), `input.voiceConsentAt` (when the voice disc
 body-figure choice, storage nudges,
 `coach.suggestionsHidden` (suggestion ID → hidden-until epoch ms, written by "Not now" / dismiss on
 Home's For you; pruned of expired entries on write; safety notices ignore it), `training.today`
-(choices for today's workout only: day, minutes, readiness and one-off exercise changes, where
+(choices for today's workout only: day, minutes, readiness — `good`, `normal`, `low` or null for "not
+said" — and one-off exercise changes, where
 `check` marks an added test set; ignored once the date has passed, cleared when a workout starts), `training.autoBalance` (spare minutes go to
 muscles the week leaves short; default on). (AI configuration
 lives in the separate device-level `apex-ai` database below.)

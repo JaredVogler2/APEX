@@ -43,7 +43,8 @@ encrypted backup round-trip and wrong-passphrase failure; cross-tab live-query p
 2. Onboarding with baselines → 50-minute plan preview → full session: warm-up, working, timed hold,
    tempo set; rest timer; undo; edit; finish; review.
 3. Reload mid-session: sets and rest deadline preserved; duplicate tap logs once.
-4. Offline: after first load, go offline, reload, complete onboarding and a session.
+4. Offline: after first load, go offline, reload, complete onboarding and a session. A page that
+   loaded past the offline copy is taken back in and opens other screens without signal.
 5. Export JSON → delete all → import preview → restore → data equal; bad file rolls back.
 6. Cross-tab: two pages, workout lock, live updates.
 7. Progress: actual vs estimated separation, table fallback, sparse states.
@@ -69,3 +70,7 @@ encrypted backup round-trip and wrong-passphrase failure; cross-tab live-query p
 15. Strength balance (`strength-balance.spec.ts`): a lift that is always behind is named with its range,
     its source and one change; ordinary proportions need none; the comparison group; a test is offered,
     added, logged and read back on the review; axe; 320–430 px.
+16. What's holding you back (`holding-back.spec.ts`): the first finding with its cause and one change;
+    put aside, undo, try, take back; a new athlete is told what to log; pain always comes first and
+    can't be put aside; axe; 320–430 px. The plateau check (`plateau.spec.ts`) uses the same cards, and
+    a lighter week shows in the plan.

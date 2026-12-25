@@ -2,7 +2,8 @@ import { useMemo } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useDb, useProfile } from '../../app/db-context'
 import { useDashboard } from '../../app/useDashboard'
-import { usePlateau } from '../../app/usePlateau'
+import { usePlateauOnPlan } from '../../app/usePlateau'
+import { useTodayPlan } from '../../app/useToday'
 import { useResilience } from '../../app/useResilience'
 import { listExperiments } from '../../data/repositories/experiments'
 import { listPrograms } from '../../data/repositories/programs'
@@ -11,7 +12,7 @@ import { allExercises, getExercise } from '../../domain/catalog/catalog'
 import { supportersOf } from '../../domain/catalog/graph'
 import { experimentBlocked, type Analysis, type LiftKey } from '../../domain/lab/experiment'
 import { transferAssociations, type TransferReport } from '../../domain/lab/transfer'
-import { defaultTemplate, templateById } from '../../domain/planner/templates'
+import { defaultTemplate, levelOf, templateById } from '../../domain/planner/templates'
 import { checkExercise } from '../../domain/resilience/safety'
 import { addDays, dayNumber, type LocalDate } from '../../domain/time/time'
 import { analysisFor, LIFT_EXERCISE } from '../../app/labAnalysis'
@@ -41,17 +42,14 @@ export function useLab() {
   const unit: MassUnit = profile?.unitSystem ?? 'lb'
   const dash = useDashboard()
   const res = useResilience()
-  const plateau = usePlateau()
+  const plateau = usePlateauOnPlan(useTodayPlan().state)
   const experiments = useLiveQuery(() => listExperiments(db), [db])
   const programs = useLiveQuery(() => listPrograms(db), [db])
   const active = programs?.find((p) => p.status === 'active' && p.deletedAt === null) ?? null
   /** The weekly plan's template (the planner's default when no plan was chosen). */
   const planTemplate = profile
     ? (active && templateById(active.templateId)) ||
-      defaultTemplate(
-        profile.experience === 'new' ? 'novice' : profile.experience,
-        profile.trainingDaysPerWeek,
-      )
+      defaultTemplate(levelOf(profile.experience), profile.trainingDaysPerWeek)
     : null
   const asOf = dash?.asOf ?? null
   const supportIds = useMemo(() => {

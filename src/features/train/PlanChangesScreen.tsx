@@ -22,7 +22,7 @@ import { BackButton } from '../settings/SettingsPage'
 const HOME_OF: Record<Exclude<ChangeKind, 'plan'>, Route> = {
   plateau: { name: 'plateau' },
   'lighter-week': { name: 'plateau' },
-  focus: { name: 'progress' },
+  focus: { name: 'weak-links' },
   experiment: { name: 'lab' },
 }
 const VERDICT_TONE: Record<EditReview['verdict'], 'good' | 'info' | 'warn' | 'neutral'> = { met: 'good', partly: 'info', 'not-yet': 'warn', 'not-done': 'neutral', unclear: 'neutral' }

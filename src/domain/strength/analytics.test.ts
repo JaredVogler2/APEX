@@ -58,6 +58,8 @@ describe('series and trends', () => {
     expect(p.e1rm).toBeCloseTo(116.6667, 3)
     expect(p.bestSingle).toBe(110)
     expect(p.topLoad).toBe(110)
+    // Reps left on the heaviest set, for judging how heavy the training really was.
+    expect(buildSeries([S({ localDate: '2026-10-02', loadKg: 90, rir: 4 }), S({ localDate: '2026-10-02', loadKg: 100, rir: 1 })]).get('bench-press#paused')![0]!.topRir).toBe(1)
     expect(p.workSets).toBe(3)
   })
 

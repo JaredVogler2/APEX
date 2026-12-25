@@ -4,7 +4,9 @@ import { useDb, useSetting } from '../../app/db-context'
 import { navigate } from '../../app/router'
 import { useDashboard } from '../../app/useDashboard'
 import { useNow } from '../../app/useNow'
+import { useLimiters } from '../../app/useLimiters'
 import { usePlateau } from '../../app/usePlateau'
+import { useTodayPlan } from '../../app/useToday'
 import { useResilience } from '../../app/useResilience'
 import { screenIntents, type IntentCall } from '../../coach/intents'
 import {
@@ -29,6 +31,7 @@ const KIND_ICON: Record<SuggestionKind, IconName> = {
   safety: 'shieldExclamationPoint',
   checkin: 'heartPulse',
   plateau: 'gauge',
+  limiter: 'trendingUp',
   tendon: 'activity',
   review: 'clipboardCheck',
   block: 'calendarDays',
@@ -69,6 +72,7 @@ export function ForYou({ minutes }: { minutes: number }) {
   const { db } = useDb()
   const dash = useDashboard()
   const plateau = usePlateau()
+  const answer = useLimiters(useTodayPlan().state)
   const resilience = useResilience()
   const now = useNow(60_000)
   const reviewed = useReviewedSessions()
@@ -96,12 +100,13 @@ export function ForYou({ minutes }: { minutes: number }) {
     [db],
   )
 
-  const ready = dash && resilience && reviewed && review !== undefined && last !== undefined
+  const ready = dash && resilience && reviewed && review !== undefined && last !== undefined && answer
   const items: Suggestion[] = ready
     ? localSuggestions({
         now,
         dashboard: dash,
         plateau,
+        answer,
         resilience,
         review,
         lastSession: last
@@ -193,7 +198,7 @@ export function ForYou({ minutes }: { minutes: number }) {
                     iconRight="chevronRight"
                     onClick={() => navigate({ name: s.route! })}
                   >
-                    {ROUTE_LABEL[s.route]}
+                    {s.route === 'progress' && s.kind !== 'goal' ? 'See what to do' : ROUTE_LABEL[s.route]}
                   </Button>
                 ) : null}
                 {s.kind !== 'safety' ? (

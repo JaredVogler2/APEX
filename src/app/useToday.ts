@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { changeToday, getSetting } from '../data/repositories/settings'
-import { NOTHING_CHOSEN, SETTINGS, type Today, type TodayChoice } from '../data/settings'
+import { NOTHING_CHOSEN, planReadiness, SETTINGS, type Today, type TodayChoice } from '../data/settings'
 import { localDateOf, systemClock, type LocalDate } from '../domain/time/time'
 import { useDb } from './db-context'
 import { useNow } from './useNow'
@@ -36,7 +36,7 @@ export function useTodayPlan(): TodayPlan {
   const state = usePlanner({
     dayKey: today.dayKey,
     budgetMin: today.budgetMin,
-    readiness: today.readiness,
+    readiness: planReadiness(today.readiness),
     todayEdits: today.edits,
   })
   const change = useCallback<TodayPlan['change']>(

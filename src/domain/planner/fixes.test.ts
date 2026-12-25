@@ -75,9 +75,9 @@ describe('more work for a muscle', () => {
   })
 })
 
-describe('an extra set for the weaker side', () => {
+describe('more work for the weaker side', () => {
   it('goes on the exercise that showed the gap, when it is in the plan', () => {
-    const c = context()
+    const c = context({}, 60)
     const fix = fixSide(gap(), c)!
     expect(fix).toMatchObject({ kind: 'sets', exerciseId: 'db-row', side: 'left', purpose: 'side', title: 'One-arm dumbbell row: one extra left set', suggestionKey: 'side-gap:db-row' })
     expect(fix.reason).toMatch(/^Your left side was behind in 6 of 6 workouts, by about 24%\./)
@@ -88,8 +88,31 @@ describe('an extra set for the weaker side', () => {
     expect(row.filter((s) => s.side === 'left').length).toBe(row.filter((s) => s.side === 'right').length + 1)
   })
 
+  it('takes a set off the stronger side instead when the day is full', () => {
+    const c = context({}, 50)
+    const fix = fixSide(gap(), c)!
+    expect(fix).toMatchObject({ kind: 'sets', exerciseId: 'db-row', side: 'left', sets: 1, title: 'One-arm dumbbell row: 1 set and one more on the left', cost: '' })
+    const row = weekWith(c, fix).week.days.flatMap((d) => d.slots).find((s) => s.exerciseId === 'db-row')!.prescription.filter((s) => s.setType !== 'warmup')
+    expect(row.map((s) => s.side)).toEqual(['left', 'right', 'left'])
+  })
+
+  it('never costs tendon work, and gives up one exercise at most', () => {
+    for (const t of TEMPLATES)
+      for (const minutes of [30, 40, 50, 60])
+        for (const exerciseId of ['db-row', 'step-up', 'side-plank']) {
+          const c = context({ template: t }, minutes)
+          const fix = fixSide(gap({ exerciseId }), c)
+          if (!fix) continue
+          const { week } = weekWith(c, fix)
+          const count = (w: typeof week, tendon: boolean) => w.days.reduce((n, d) => n + d.slots.filter((s) => (s.role === 'resilience') === tendon && (tendon || s.exerciseId !== exerciseId)).length, 0)
+          const where = `${t.id} ${minutes} ${exerciseId}`
+          expect(count(week, true), where).toBeGreaterThanOrEqual(count(c.week, true))
+          expect(count(week, false), where).toBeGreaterThanOrEqual(count(c.week, false) - 1)
+        }
+  })
+
   it('adds the exercise once a week when the plan does not have it', () => {
-    const fix = fixSide(gap({ exerciseId: 'step-up' }), context())!
+    const fix = fixSide(gap({ exerciseId: 'step-up' }), context({}, 60))!
     expect(fix).toMatchObject({ kind: 'add', exerciseId: 'step-up', timesPerWeek: 1, side: 'left' })
     expect(fix.title).toMatch(/^Step-up once a week, 2 sets and one more on the left$/i)
     const { template } = applyEdits(context().input.template, [{ ...fix, id: 'x' }], getExercise)
@@ -199,7 +222,7 @@ describe('a test set', () => {
     expect(roomy).toMatchObject({ ...check, instead: [], edit: { kind: 'add', exerciseId: 'front-squat', sets: 1, check: true } })
     expect(roomy.minutes).toBeGreaterThan(4)
     expect(roomy.minutes).toBeLessThan(10)
-    expect(at('apex-3', 50, 'C')!.instead).toEqual(['Standing calf raise', 'Leg curl'])
+    expect(at('apex-3', 50, 'C')!.instead).toEqual(['Standing calf raise', 'Chest-supported dumbbell row'])
     // Two main lifts in 30 minutes leave no room for a test.
     expect(at('apex-3', 30)).toBeNull()
     // It never costs a lift or the day's last tendon work, and at most two extras.

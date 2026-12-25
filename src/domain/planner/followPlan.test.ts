@@ -13,7 +13,7 @@ const lifter = (level: string, logging: EffortLogging = 'honest') =>
   new SimAthlete(level === 'novice' ? { maxKg: BEGINNER, weeklyGain: 0.015, logging } : { maxKg: TRAINED, weeklyGain: 0.005, logging })
 const MAIN = ['bench-press', 'back-squat', 'deadlift'] as const
 /** Every lighter target must say why in one of these words. */
-const EXPLAINED = /Review week|Low readiness|Missed reps|harder than planned|hold|restriction|since you/i
+const EXPLAINED = /Lighter week|Low readiness|Missed reps|harder than planned|hold|restriction|since you/i
 
 /** Like with like: the same exercise done the same way (heavy with heavy, technique with technique). */
 function drops(f: Followed) {

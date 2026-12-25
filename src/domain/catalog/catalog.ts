@@ -4,7 +4,7 @@
 import type { CatalogExercise } from './types'
 import { SEED_EXERCISES } from './seed'
 
-export const CATALOG_VERSION = '2026.11.0'
+export const CATALOG_VERSION = '2026.12.0'
 
 const byId = new Map<string, CatalogExercise>(SEED_EXERCISES.map((e) => [e.id, e]))
 let custom = new Map<string, CatalogExercise>()

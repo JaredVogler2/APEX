@@ -6,7 +6,7 @@
  */
 import { liftFamily } from '../catalog/catalog'
 import type { CatalogExercise, MuscleId } from '../catalog/types'
-import type { DaySpec, ProgramTemplate, SlotSpec } from './templates'
+import { SCHEMES, type DaySpec, type ProgramTemplate, type SlotSpec } from './templates'
 
 export const EDIT_KINDS = ['add', 'swap', 'remove', 'sets'] as const
 export type EditKind = (typeof EDIT_KINDS)[number]
@@ -30,7 +30,7 @@ export interface PlanEdit {
   dayKey?: string | null
   /** The plan `dayKey` belongs to: the same key means another day in another plan. */
   templateId?: string | null
-  /** Work sets per session; with `side`, extra sets for that side. */
+  /** Work sets per session, or per side. `side` adds one more set for that side. */
   sets?: number | null
   /** add: how many days a week. */
   timesPerWeek?: number | null
@@ -99,9 +99,16 @@ function addedSlot(ex: CatalogExercise): Pick<SlotSpec, 'role' | 'scheme' | 'lif
   return { role: ex.category === 'resilience' ? 'resilience' : 'accessory', scheme: 'accessory' }
 }
 
-/** An exercise with its own rep range keeps it, whatever slot it moves into. */
-const schemeAfterSwap = (ex: CatalogExercise, was: SlotSpec): SlotSpec['scheme'] =>
-  ex.category === 'accessory' || ex.category === 'resilience' ? 'accessory' : was.scheme === 'accessory' && (ex.category === 'competition' || ex.category === 'variation') ? 'range' : was.scheme
+/**
+ * How a replacement is trained. An exercise with its own rep range keeps it, whatever slot it moves
+ * into: a dumbbell press or a cable fly never inherits the heavy triples of the lift it replaces.
+ */
+export function schemeAfterSwap(ex: CatalogExercise, was: Pick<SlotSpec, 'scheme'>): SlotSpec['scheme'] {
+  if (ex.category === 'competition' || ex.category === 'variation') return was.scheme === 'accessory' ? 'range' : was.scheme
+  const scheme = SCHEMES[was.scheme]
+  const reps = scheme.top?.reps ?? scheme.straight!.reps
+  return ex.category === 'accessory' || ex.category === 'resilience' || ex.typical.repRange[0] > Math.max(5, reps) ? 'accessory' : was.scheme
+}
 
 export function applyEdits(
   template: ProgramTemplate,
@@ -164,6 +171,7 @@ export function applyEdits(
         d.slots.splice(i, 1)
       } else if (edit.side) {
         slot.extraSide = edit.side
+        if (edit.sets) slot.sets = edit.sets
         slot.priority = Math.min(slot.priority, 2) as SlotSpec['priority']
         Object.assign(slot, mark)
       } else if (edit.sets) {
@@ -251,6 +259,7 @@ export function describeEdit(e: PlanEdit, nameOf: (id: string) => string, dayLab
     case 'remove':
       return `No ${name}${on}`
     case 'sets':
-      return e.side ? `${name}: one extra ${e.side} set${on}` : `${name}: ${e.sets} ${e.sets === 1 ? 'set' : 'sets'}${on}`
+      if (e.side) return e.sets ? `${name}: ${e.sets} ${e.sets === 1 ? 'set' : 'sets'} and one more on the ${e.side}${on}` : `${name}: one extra ${e.side} set${on}`
+      return `${name}: ${e.sets} ${e.sets === 1 ? 'set' : 'sets'}${on}`
   }
 }

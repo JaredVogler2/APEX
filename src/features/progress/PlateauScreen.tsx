@@ -2,22 +2,26 @@ import { useState } from 'react'
 import { useDb, useProfile } from '../../app/db-context'
 import { fromKg } from '../../domain/units/mass'
 import { back, Link, navigate } from '../../app/router'
-import { usePlateau } from '../../app/usePlateau'
+import { declineTrial, startLighterWeek, startTrial } from '../../app/planActions'
+import { usePlateauOnPlan } from '../../app/usePlateau'
+import { useTodayPlan } from '../../app/useToday'
 import { useActiveTrainingFocus } from '../../app/useTrainingFocus'
 import { RepoError } from '../../data/errors'
-import { abandonIntervention, acceptIntervention, completeIntervention, planDeload, rejectIntervention } from '../../data/repositories/interventions'
+import { abandonIntervention, completeIntervention, type InterventionDraft } from '../../data/repositories/interventions'
 import type { Intervention } from '../../data/records'
 import { STATUS_LABEL, type PlateauStatus } from '../../domain/plateau/engine'
 import type { Hypothesis } from '../../domain/plateau/diagnose'
 import type { InterventionOption } from '../../domain/plateau/interventions'
+import { optionDetail } from '../../domain/plateau/onPlan'
 import type { PlateauReport } from '../../domain/plateau/report'
-import { dayNumber, formatLocalDate } from '../../domain/time/time'
+import { addDays, formatLocalDate, type LocalDate } from '../../domain/time/time'
 import { Button } from '../../ui/Button'
 import { cx } from '../../ui/cx'
 import { Icon } from '../../ui/Icon'
 import { Badge, Banner, Card, Skeleton } from '../../ui/primitives'
 import { useToast } from '../../ui/Toast'
 import { BackButton } from '../settings/SettingsPage'
+import { DecisionCard } from '../train/DecisionCard'
 
 const NAME = { bench: 'Bench press', squat: 'Squat', deadlift: 'Deadlift' } as const
 const TONE: Record<PlateauStatus, 'good' | 'info' | 'warn' | 'bad' | 'neutral'> = {
@@ -33,15 +37,16 @@ const FATIGUE = ['No extra fatigue', 'Some extra fatigue', 'More fatigue']
 
 /** Plateau check: observed status per lift, why, possible causes, and one reversible change. */
 export function PlateauScreen() {
-  const state = usePlateau()
+  const state = usePlateauOnPlan(useTodayPlan().state)
   const focus = useActiveTrainingFocus()
   const { ctx } = useDb()
   const toast = useToast()
   if (!state) return <div className="mx-auto max-w-3xl space-y-3 px-4 pt-10"><Skeleton className="h-40" /><Skeleton className="h-40" /></div>
-  const deload = state.interventions.find((i) => i.kind === 'deload' && i.status === 'active')
+  const active = state.interventions.filter((i) => i.status === 'active')
+  const deload = active.find((i) => i.kind === 'deload' && !(i.reviewOn && i.reviewOn <= state.asOf))
   return (
     <div className="mx-auto max-w-3xl px-4 pb-12">
-      <header className="safe-top pt-4">
+      <header className="safe-top">
         <BackButton label="Progress" onClick={() => back({ name: 'progress' })} />
         <h1 className="text-[28px] font-bold leading-tight">Plateau check</h1>
         <p className="text-[14px] text-text-2">What your comparable sessions show first, possible causes second. Nothing changes unless you accept it.</p>
@@ -53,29 +58,29 @@ export function PlateauScreen() {
             This focus already tracks {focus.lifts.map((lift) => NAME[lift]).join(', ')}.
             Review the current trial before adding another change to these lifts.
           </p>
-          <Link to={{ name: 'progress' }} className="inline-flex min-h-11 items-center text-sm font-semibold text-accent-ink">
+          <Link to={{ name: 'weak-links' }} className="inline-flex min-h-11 items-center text-sm font-semibold text-accent-ink">
             Review training focus
           </Link>
         </Card>
       ) : null}
       <div className="mt-4">
         {deload ? (
-          <Banner tone="info" title={`Deload until ${formatLocalDate(deload.reviewOn ?? deload.startedOn)}`} action={<Button size="sm" variant="secondary" onClick={() => void abandonIntervention(ctx(), deload.id)}>End deload</Button>}>
-            Sessions in this window aren't judged as plateaus or regressions.
+          <Banner tone="info" title={`Lighter week until ${formatLocalDate(deload.reviewOn ?? deload.startedOn)}`} action={<Button size="sm" variant="secondary" onClick={() => void abandonIntervention(ctx(), deload.id)}>End it now</Button>}>
+            Fewer sets and lighter weights. Workouts in it aren’t judged as a plateau or a step back.
           </Banner>
         ) : (
           <Button variant="secondary" size="sm" icon="calendarDays" onClick={async () => {
             try {
-              await planDeload(ctx(), 7)
-              toast({ message: 'Deload week planned. Sessions in it won’t be judged.', tone: 'good' })
+              const undo = await startLighterWeek(ctx())
+              toast({ message: 'Your lighter week starts today. Its workouts aren’t judged.', tone: 'good', action: { label: 'Undo', run: undo } })
             } catch (e) {
               toast({ message: e instanceof RepoError ? e.userMessage : 'Could not plan.', tone: 'bad' })
             }
-          }}>Plan a deload week</Button>
+          }}>Take a lighter week</Button>
         )}
       </div>
       <Link
-        to={{ name: 'progress', investigation: true }}
+        to={{ name: 'weak-links' }}
         className="card mt-4 flex min-h-14 items-center gap-3 p-3.5"
       >
         <Icon name="route" size={20} className="shrink-0 text-accent-ink" />
@@ -86,8 +91,9 @@ export function PlateauScreen() {
         <Icon name="chevronRight" size={18} className="shrink-0 text-text-3" />
       </Link>
       <div className="mt-4 space-y-4">
+        {active.filter((i) => i.liftKey === 'all' && i.kind !== 'deload').map((i) => <ActiveChange key={i.id} change={i} asOf={state.asOf} />)}
         {state.reports.map((r) => (
-          <LiftReport key={r.lift} report={r} active={state.interventions.find((i) => i.liftKey === r.lift && i.status === 'active' && i.kind !== 'deload') ?? null} asOf={state.asOf} />
+          <LiftReport key={r.lift} report={r} active={active.find((i) => i.liftKey === r.lift && i.kind !== 'deload') ?? null} asOf={state.asOf} />
         ))}
       </div>
       <p className="mt-6 text-[12px] text-text-3">
@@ -97,14 +103,12 @@ export function PlateauScreen() {
   )
 }
 
-function LiftReport({ report: r, active, asOf }: { report: PlateauReport; active: Intervention | null; asOf: string }) {
+function LiftReport({ report: r, active, asOf }: { report: PlateauReport; active: Intervention | null; asOf: LocalDate }) {
   const { ctx } = useDb()
   const unit = useProfile()?.unitSystem ?? 'lb'
   const formatKg = (kg: number) => `${Math.round(fromKg(kg, unit))}`
-  const toast = useToast()
-  const [busy, setBusy] = useState(false)
   const a = r.analysis
-  const draft = (o: InterventionOption) => ({
+  const choice = (o: InterventionOption): InterventionDraft => ({
     liftKey: r.lift,
     kind: o.kind,
     title: o.title,
@@ -115,18 +119,11 @@ function LiftReport({ report: r, active, asOf }: { report: PlateauReport; active
     test: o.test,
     analysisStatus: a.status,
   })
-  const act = async (fn: () => Promise<unknown>, msg: string) => {
-    setBusy(true)
-    try {
-      await fn()
-      toast({ message: msg, tone: 'good' })
-    } catch (e) {
-      toast({ message: e instanceof RepoError ? e.userMessage : 'Could not save.', tone: 'bad' })
-    } finally {
-      setBusy(false)
-    }
-  }
-  const due = active?.reviewOn ? dayNumber(asOf) >= dayNumber(active.reviewOn) : false
+  const yes = (o: InterventionOption) => ({
+    label: 'Try it',
+    done: `Started. APEX checks it again on ${formatLocalDate(addDays(asOf, o.reviewDays))}.`,
+    run: () => startTrial(ctx(), choice(o)),
+  })
 
   return (
     <Card className="space-y-3" aria-labelledby={`pl-${r.lift}`}>
@@ -187,58 +184,85 @@ function LiftReport({ report: r, active, asOf }: { report: PlateauReport; active
       ) : null}
 
       {active ? (
-        <div className="rounded-2xl border border-[var(--card-border)] bg-accent-soft/40 p-3">
-          <p className="text-[12px] font-semibold uppercase tracking-wide text-accent-ink">Active change</p>
-          <p className="mt-0.5 font-semibold">{active.title}</p>
-          {active.test ? <p className="text-[13px] text-text-2">{active.test}</p> : null}
-          <p className="mt-1 text-[12px] text-text-3">Started {formatLocalDate(active.startedOn)}{active.reviewOn ? ` · review ${formatLocalDate(active.reviewOn)}` : ''}</p>
-          {due ? (
-            <div className="mt-2">
-              <p className="text-[13px] font-semibold">How did it go?</p>
-              <div className="mt-1 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-                {([['improved', 'Improved'], ['no-change', 'No change'], ['worse', 'Worse'], ['inconclusive', 'Not sure']] as const).map(([o, l]) => (
-                  <Button key={o} size="sm" variant="secondary" disabled={busy} onClick={() => void act(() => completeIntervention(ctx(), active.id, o), 'Outcome saved.')}>{l}</Button>
+        <ActiveChange change={active} asOf={asOf} />
+      ) : r.recommended ? (
+        <>
+          <DecisionCard
+            testId={`plateau-recommended-${r.lift}`}
+            exerciseId={r.recommended.exerciseId}
+            title={r.recommended.title}
+            detail={optionDetail(r.recommended)}
+            yes={yes(r.recommended)}
+            no={{ label: 'Not now', done: 'Okay. APEX looks for something else.', run: () => declineTrial(ctx(), choice(r.recommended!)) }}
+          >
+            <OptionFacts option={r.recommended} asOf={asOf} />
+          </DecisionCard>
+          {r.options.length > 1 ? (
+            <details className="group">
+              <summary className="flex min-h-11 cursor-pointer items-center justify-between text-[14px] font-semibold text-text-2">Other options<Icon name="chevronDown" size={16} className="text-text-3 transition-transform group-open:rotate-180" /></summary>
+              <div className="mt-1 space-y-2">
+                {r.options.slice(1).map((o) => (
+                  <DecisionCard key={o.kind} exerciseId={o.exerciseId} title={o.title} detail={optionDetail(o)} yes={yes(o)}>
+                    <OptionFacts option={o} asOf={asOf} />
+                  </DecisionCard>
                 ))}
               </div>
-            </div>
-          ) : (
-            <Button size="sm" variant="ghost" className="mt-1" disabled={busy} onClick={() => void act(() => abandonIntervention(ctx(), active.id), 'Change stopped.')}>Stop this change</Button>
-          )}
-        </div>
-      ) : r.recommended ? (
-        <div className="rounded-2xl border-2 border-[var(--accent-bright)]/50 p-3" data-testid={`plateau-recommended-${r.lift}`}>
-          <p className="text-[12px] font-semibold uppercase tracking-wide text-accent-ink">Suggested change</p>
-          <p className="mt-0.5 text-[16px] font-bold">{r.recommended.title}</p>
-          <p className="text-[13px] text-text-2">{r.recommended.detail}</p>
-          <p className="mt-1 text-[13px]"><span className="font-semibold">Test:</span> {r.recommended.test}</p>
-          <p className="text-[12px] text-text-3">{FATIGUE[r.recommended.fatigue]} · {r.recommended.minutesPerWeek > 0 ? `about ${r.recommended.minutesPerWeek} min/week` : 'no extra time'} · review {r.reviewOn ? formatLocalDate(r.reviewOn) : '—'}</p>
-          <div className="mt-2 flex gap-2">
-            <Button variant="primary" className="flex-1" disabled={busy} onClick={() => void act(() => acceptIntervention(ctx(), draft(r.recommended!)), 'Change accepted. Review date set.')}>Accept</Button>
-            <Button variant="secondary" disabled={busy} onClick={() => void act(() => rejectIntervention(ctx(), draft(r.recommended!)), 'Noted. It won’t be suggested first again soon.')}>Not now</Button>
-          </div>
-          {r.options.length > 1 ? (
-            <details className="group mt-2">
-              <summary className="flex min-h-9 cursor-pointer items-center justify-between text-[13px] font-semibold text-text-2">Other options<Icon name="chevronDown" size={16} className="text-text-3 transition-transform group-open:rotate-180" /></summary>
-              <ul className="mt-1 space-y-1.5">
-                {r.options.slice(1).map((o) => (
-                  <li key={o.kind} className="flex items-start justify-between gap-2 rounded-xl bg-surface-2/60 p-2.5">
-                    <span className="min-w-0">
-                      <span className="block text-[14px] font-semibold">{o.title}</span>
-                      <span className="block text-[12px] text-text-2">{FATIGUE[o.fatigue]} · {o.minutesPerWeek > 0 ? `${o.minutesPerWeek} min/week` : 'no extra time'}</span>
-                    </span>
-                    <Button size="sm" variant="secondary" disabled={busy} onClick={() => void act(() => acceptIntervention(ctx(), draft(o)), 'Change accepted. Review date set.')}>Choose</Button>
-                  </li>
-                ))}
-              </ul>
             </details>
           ) : null}
-        </div>
+        </>
       ) : a.status === 'progressing' ? (
         <p className="text-[14px] text-text-2">Keep going — no change needed.</p>
       ) : a.status === 'stable' ? (
         <p className="text-[14px] text-text-2">Holding steady. Worth watching; not yet a plateau.</p>
       ) : null}
     </Card>
+  )
+}
+
+const OptionFacts = ({ option: o, asOf }: { option: InterventionOption; asOf: LocalDate }) => (
+  <p className="text-[13px] text-text-2">
+    {o.test} {FATIGUE[o.fatigue]}, {o.minutesPerWeek > 0 ? `about ${o.minutesPerWeek} minutes a week` : 'no extra time'}. Next look: {formatLocalDate(addDays(asOf, o.reviewDays))}.
+  </p>
+)
+
+const OUTCOMES = [['improved', 'Improved'], ['no-change', 'No change'], ['worse', 'Worse'], ['inconclusive', 'Not sure']] as const
+
+/** A change that is being tested: what it is, when it gets a look, and how it went. */
+function ActiveChange({ change, asOf }: { change: Intervention; asOf: LocalDate }) {
+  const { ctx } = useDb()
+  const toast = useToast()
+  const [busy, setBusy] = useState(false)
+  const due = !!change.reviewOn && change.reviewOn <= asOf
+  const act = async (fn: () => Promise<unknown>, message: string) => {
+    setBusy(true)
+    try {
+      await fn()
+      toast({ message, tone: 'good' })
+    } catch (e) {
+      toast({ message: e instanceof RepoError ? e.userMessage : 'Could not save.', tone: 'bad' })
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="rounded-2xl border border-[var(--card-border)] bg-accent-soft/40 p-3" data-testid={`plateau-active-${change.liftKey}`}>
+      <p className="text-[13px] font-semibold text-accent-ink">{due ? 'Ready to review' : 'Trying this now'}</p>
+      <p className="mt-0.5 font-semibold">{change.title}</p>
+      {change.test ? <p className="text-[13px] text-text-2">{change.test}</p> : null}
+      <p className="mt-1 text-[13px] text-text-3">Started {formatLocalDate(change.startedOn)}{change.reviewOn && !due ? ` · next look ${formatLocalDate(change.reviewOn)}` : ''}</p>
+      {due ? (
+        <div className="mt-2">
+          <p className="text-[14px] font-semibold">How did it go?</p>
+          <div className="mt-1 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+            {OUTCOMES.map(([outcome, label]) => (
+              <Button key={outcome} size="sm" variant="secondary" className="min-h-11" disabled={busy} onClick={() => void act(() => completeIntervention(ctx(), change.id, outcome), 'Saved.')}>{label}</Button>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <Button size="sm" variant="ghost" className="mt-1 min-h-11" disabled={busy} onClick={() => void act(() => abandonIntervention(ctx(), change.id), 'Change stopped.')}>Stop this change</Button>
+      )}
+    </div>
   )
 }
 

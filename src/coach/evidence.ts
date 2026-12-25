@@ -11,6 +11,7 @@ export type EvidenceKind =
   | 'estimate'
   | 'goal'
   | 'plateau'
+  | 'limiter'
   | 'week'
   | 'symptom'
   | 'area'

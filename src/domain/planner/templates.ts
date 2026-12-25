@@ -3,7 +3,7 @@
  *  - Competition lifts 2–3×/week, bench emphasised (independent 315 lb goal) while squat and
  *    deadlift keep moving toward the 1,000 lb total.
  *  - Effort is prescribed as reps in reserve (RIR 2 for most work); no max attempts by default.
- *  - Four-week blocks: three build weeks, then a lighter review week (fewer sets, more reserve).
+ *  - Four-week blocks: three build weeks, then a lighter week (fewer sets, more reserve).
  *  - Strategies stay fixed for a block (no switching day to day): linear and double progression
  *    for novices, top set + back-offs for intermediates, daily undulation for advanced lifters.
  *  - There is a plan for every number of days from 2 to 6. More days spread similar hard work over
@@ -18,16 +18,16 @@ export type Role = 'main' | 'secondary' | 'accessory' | 'resilience'
 
 export interface Scheme {
   label: string
-  /** Top set followed by back-offs at `backoffPct` of the top load. */
+  /** One top set, then back-offs with one more rep left; their weight follows from that. */
   top?: { reps: number; rir: number }
-  backoff?: { sets: number; reps: number; pct: number }
+  backoff?: { sets: number; reps: number }
   /** Straight sets (same load). */
   straight?: { sets: number; reps: number; repsMax?: number; rir: number }
 }
 
 export const SCHEMES: Record<SchemeKey, Scheme> = {
-  heavy: { label: 'Heavy: top triple, back-offs', top: { reps: 3, rir: 2 }, backoff: { sets: 3, reps: 3, pct: 0.9 } },
-  medium: { label: 'Medium: top set of 5, back-offs', top: { reps: 5, rir: 2 }, backoff: { sets: 2, reps: 5, pct: 0.9 } },
+  heavy: { label: 'Heavy: top triple, back-offs', top: { reps: 3, rir: 2 }, backoff: { sets: 3, reps: 5 } },
+  medium: { label: 'Medium: top set of 5, back-offs', top: { reps: 5, rir: 2 }, backoff: { sets: 2, reps: 5 } },
   volume: { label: 'Volume: 4 × 6', straight: { sets: 4, reps: 6, rir: 2 } },
   range: { label: 'Range: 3 × 6–8', straight: { sets: 3, reps: 6, repsMax: 8, rir: 2 } },
   light: { label: 'Light: 3 × 5, easy', straight: { sets: 3, reps: 5, rir: 3 } },
@@ -206,6 +206,9 @@ export function templateById(id: string): ProgramTemplate | undefined {
   return TEMPLATES.find((t) => t.id === id)
 }
 
+/** The training level behind the experience an athlete picked. */
+export const levelOf = (experience: 'new' | Level | 'unknown'): Level | 'unknown' => (experience === 'new' ? 'novice' : experience)
+
 /** The plan APEX recommends for an athlete, and why it differs from the days they asked for. */
 export function recommendedTemplate(level: Level | 'unknown', daysPerWeek: number | null): { template: ProgramTemplate; note: string | null } {
   const novice = level === 'novice' || level === 'unknown'
@@ -227,9 +230,12 @@ export function defaultTemplate(level: Level | 'unknown', daysPerWeek: number | 
   return recommendedTemplate(level, daysPerWeek).template
 }
 
+/** Session lengths to choose from; any other number of minutes works too. */
+export const SESSION_MINUTES = [20, 30, 40, 50, 60, 75] as const
+
 export type Phase = 'build' | 'review'
 
-/** Four-week blocks: weeks 1–3 build, week 4 is a lighter review week. */
+/** Four-week blocks: weeks 1–3 build, week 4 is a lighter week. */
 export function blockPhase(weekIndex: number): { phase: Phase; blockWeek: number } {
   const blockWeek = (((weekIndex % 4) + 4) % 4) + 1
   return { phase: blockWeek === 4 ? 'review' : 'build', blockWeek }

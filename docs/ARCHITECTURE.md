@@ -73,6 +73,7 @@ src/
     timing/      rest timer deadline math, session time model
     resilience/  tendon/region exposure, symptom rules, safety constraints
     plateau/     status classification, diagnostics, intervention ranking
+    insights/    the ranked answer to "what's holding me back"
     planner/     program/block model, templates, session generator, in-session adaptation
     lab/         N-of-1 experiment comparisons (stage 10)
     nlp/         natural-language set parsing for typed/voice logging (stage 11)
@@ -144,6 +145,11 @@ results; `strength/ratios.ts` compares every lift with a usable estimate and pic
 test. `planner/fixes.ts` turns a gap into one plan change (`liftFix`) and fits a test into today
 (`checkOffer`).
 
+**One ranked answer (ADR 0021).** `insights/limiters.ts` takes the results of every check and returns at
+most four findings in a fixed order, each with one action. `insights/room.ts` tells whether workouts are
+long enough for the lifts. `plateau/onPlan.ts` tries each plateau option on a normal week before it is
+offered. `app/useLimiters.ts` feeds the screens; the coach reads the same list through `get_limiters`.
+
 **An even week (ADR 0019).** `week.ts` plans a normal week of the athlete's own plan; `balance.ts`
 uses it to choose each day's extra work, scored by `coverage.ts`. `fixes.ts` turns a finding (a short
 muscle, a left/right gap) into one plan change by trying it on that normal week first.
@@ -174,6 +180,9 @@ muscle, a left/right gap) into one plan change by trying it on that normal week 
   precache list and a content-hash version. Strategy: precache app shell; navigation requests →
   cached `index.html` when offline; cache-first for hashed assets; **never** cache cross-origin or
   non-GET requests (all AI traffic is cross-origin and bypasses the worker entirely).
+- The offline copy downloads six files at a time, keeps what has arrived, and carries on with the
+  rest after a dropped connection (`src/sw/fillCache.ts`). It is only used once complete. A page that
+  loaded while the worker was taking over asks to be taken in, so its next screen opens without signal.
 - Updates: a new worker waits; the UI offers "Update" only when no workout is in progress, and
   never reloads mid-workout. Old caches are deleted on activate. IndexedDB is untouched by updates.
 

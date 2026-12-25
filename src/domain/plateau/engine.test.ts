@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { mulberry32 } from '../ids/ids'
 import { addDays, dayNumber, weekStart } from '../time/time'
-import { analyzeSeries, type SeriesInput } from './engine'
+import { analyzeSeries, PATIENCE, type DateRange, type SeriesInput } from './engine'
 
 const AS_OF = '2026-11-28'
 
@@ -22,6 +22,7 @@ function history(weeks: number, value: (t: number, i: number) => number, opts: {
       topLoad: opts.topLoad ? opts.topLoad(t, i) : Math.round(e * 0.85),
       topSetId: `x${String(i).padStart(3, '0')}`,
       avgRir: opts.rir ? opts.rir(i) : 2,
+      topRir: opts.rir ? opts.rir(i) : 2,
       setIds: [`x${String(i).padStart(3, '0')}`],
     })
   }
@@ -70,13 +71,13 @@ describe('plateau engine — synthetic histories', () => {
   it('a planned deload is not judged', () => {
     const a = analyzeSeries(history(12, () => 150, { noise: 1.5 }), AS_OF, { deloads: [{ from: addDays(AS_OF, -6), to: AS_OF }] })
     expect(a.status).toBe('deload')
-    expect(a.headline).toMatch(/Planned deload/)
+    expect(a.headline).toMatch(/^Lighter week, \w+ \d+ to \w+ \d+: not judged\.$/)
   })
 
   it('an unplanned clearly lighter period reads as recovery/deload', () => {
     const ws = dayNumber(weekStart(AS_OF))
-    const weekly = [6, 5, 4, 3, 2, 1].map((k) => ({ start: addDays(AS_OF, ws - dayNumber(AS_OF) - 7 * k), sets: k <= 2 ? 3 : 10 }))
-    const a = analyzeSeries(history(12, () => 150, { noise: 1.5 }), AS_OF, { weeklyHardSets: weekly })
+    const weekly = [6, 5, 4, 3, 2, 1].map((k) => ({ start: addDays(AS_OF, ws - dayNumber(AS_OF) - 7 * k), sets: k <= 2 ? 3 : 10, hard: 0, unrated: 0, days: 2 }))
+    const a = analyzeSeries(history(12, () => 150, { noise: 1.5 }), AS_OF, { weeks: weekly })
     expect(a.metrics.volumeRatio).toBeCloseTo(0.3, 9)
     expect(a.status).toBe('deload')
   })
@@ -120,5 +121,51 @@ describe('plateau engine — synthetic histories', () => {
     const pts = history(12, () => 150, { noise: 1.5 })
     expect(analyzeSeries(pts, AS_OF, {}, { plateauMinWeeks: 20 }).status).toBe('stable')
     expect(analyzeSeries(pts.slice(-6), AS_OF, {}, { minExposures: 8 }).status).toBe('insufficient')
+  })
+})
+
+describe('plateau engine — what does not count as progress or as a stall', () => {
+  const ago = (days: number) => addDays(AS_OF, -days)
+  const without = (pts: SeriesInput[], from: number, to: number) => pts.filter((p) => dayNumber(p.localDate) < dayNumber(ago(from)) || dayNumber(p.localDate) > dayNumber(ago(to)))
+
+  it('a rise that ended weeks ago is a stall now, although the whole period still points up', () => {
+    // Four good weeks at the start of a plan, then nothing for eight.
+    const a = analyzeSeries(history(12, (t) => 140 + 2.5 * Math.min(t, 4), { noise: 0.8 }), AS_OF)
+    expect(a.metrics.slopePctPerWeek!).toBeGreaterThan(0.15)
+    expect(a.status).toBe('plateau')
+    // A slow rise that goes on is progress, also when single weeks do not stand out from the noise.
+    expect(analyzeSeries(history(12, (t) => 140 + 0.7 * t, { noise: 1.5, seed: 21 }), AS_OF).status).toBe('progressing')
+  })
+
+  it('stronger lifters get more time before a flat stretch counts', () => {
+    const flatSince = (weeks: number) => history(12, (t) => 140 + 1.5 * Math.min(t, 12 - weeks), { noise: 0.4 })
+    const stalled = (weeks: number) => (['novice', 'intermediate', 'advanced'] as const).filter((level) => analyzeSeries(flatSince(weeks), AS_OF, {}, PATIENCE[level]).status === 'plateau')
+    expect(stalled(2)).toEqual([])
+    expect(stalled(4.2)).toEqual(['novice'])
+    expect(stalled(6.5)).toEqual(['novice', 'intermediate'])
+    expect(stalled(8.5)).toEqual(['novice', 'intermediate', 'advanced'])
+  })
+
+  it('the lighter week of a plan does not count against a lift, but a best in one counts for it', () => {
+    const week = (n: number): DateRange => ({ from: ago(n * 7 + 6), to: ago(n * 7) })
+    const lighter = [week(0), week(4), week(8)]
+    const inLighter = (daysAgo: number) => lighter.some((w) => dayNumber(ago(daysAgo)) >= dayNumber(w.from) && dayNumber(ago(daysAgo)) <= dayNumber(w.to))
+    const rising = history(12, (t) => 140 + 0.7 * t, { noise: 0.4 }).map((p, i, xs) => (inLighter(Math.round((xs.length - 1 - i) * 3.5)) ? { ...p, e1rm: p.e1rm! - 12 } : p))
+    expect(analyzeSeries(rising, AS_OF, { lighterWeeks: lighter }).status).toBe('progressing')
+    const flat = history(12, () => 150, { noise: 0.4 })
+    expect(analyzeSeries(flat, AS_OF, { lighterWeeks: lighter }).metrics.weeksSinceBest!).toBeLessThan(analyzeSeries(flat, AS_OF).metrics.weeksSinceBest!)
+    const best = flat.map((p, i) => (i >= flat.length - 2 ? { ...p, e1rm: 158 } : p))
+    expect(analyzeSeries(best, AS_OF, { lighterWeeks: lighter }).metrics).toMatchObject({ best: 158, weeksSinceBest: 0 })
+  })
+
+  it('time away is not a stall, and the first weeks back are not judged', () => {
+    // Three weeks off in the middle: those weeks without a new best are not training that failed.
+    const away = without(history(12, (t) => 140 + 1.5 * Math.min(t, 6.5), { noise: 0.4 }), 38, 18)
+    expect(analyzeSeries(away, AS_OF, {}, PATIENCE.intermediate).status).not.toBe('plateau')
+    // Back for two weeks, still below the old level.
+    const back = without(history(12, (t) => (t > 9.8 ? 138 : 150), { noise: 0.4 }), 36, 15)
+    const a = analyzeSeries(back, AS_OF, {}, PATIENCE.intermediate)
+    expect(a.status).toBe('deload')
+    expect(a.headline).toMatch(/Back since .* after a break/)
   })
 })

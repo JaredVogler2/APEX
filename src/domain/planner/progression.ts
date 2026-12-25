@@ -2,10 +2,10 @@
  * Targets for planned sets. The rules are few, small and always explained:
  *  - Follow the log. The last comparable set at the same planned effort anchors the next target.
  *  - It went to plan: add the smallest jump. It was easier: a bigger step, at most 5%. It was a
- *    little harder: same weight. Much harder or missed: lighter. (Beginners repeat a missed weight
- *    once before stepping back, because most get it next time.)
+ *    little harder: same weight. Much harder, harder twice in a row, or missed: lighter. (Beginners
+ *    repeat a missed weight once before stepping back, because most get it next time.)
  *  - Reps left blank: a weight goes up after two clean sessions instead of one.
- *  - A weight is never lower than last time without a stated reason: a review week, low readiness, a
+ *  - A weight is never lower than last time without a stated reason: a lighter week, low readiness, a
  *    hold or restriction, missed or much harder sets, or a break from the lift.
  *  - Accessories add reps first and weight second. When the next weight is a big jump, the rep range
  *    stretches so the jump is earned.
@@ -27,6 +27,8 @@ export interface LastSet {
   cleanSessions?: number
   /** Sessions in a row, newest first, that missed reps at this weight. */
   missedSessions?: number
+  /** Sessions in a row, newest first, at this weight with fewer reps left than planned. */
+  harderSessions?: number
   /** Heaviest weight done cleanly in the same session as a miss. */
   cleanLoadKg?: number | null
   /** A planned lighter session since then was missed or far harder than planned. */
@@ -62,6 +64,8 @@ export interface TargetInput {
   daysSinceTrained?: number | null
   /** Rep range of this exercise, when it differs from the scheme (accessories). */
   repRange?: readonly [number, number]
+  /** An accepted change: one small jump at a time, however easy the last set was. */
+  smallSteps?: boolean
   /** Body-weight, band or assisted work: progress is in reps, not planned weight. */
   unloaded?: 'bodyweight-plus' | 'other'
 }
@@ -138,6 +142,7 @@ function nextLoad(i: TargetInput, last: LastSet, reps: number, planRir: number):
   }
   if (reserve >= planRir) {
     if (reserveAt(last.loadKg + i.incrementKg) < 0.5) return same(bigJump)
+    if (reserve >= planRir + 1 && i.smallSteps) return { loadKg: stepUp(last.loadKg, 0, i.incrementKg), reason: 'Easier than planned last time: one small jump, as you chose.' }
     if (reserve >= planRir + 1)
       return {
         loadKg: stepUp(last.loadKg, loadForReps(max, reps, planRir), i.incrementKg),
@@ -147,6 +152,8 @@ function nextLoad(i: TargetInput, last: LastSet, reps: number, planRir: number):
   }
   if (!beginner && reserve <= planRir - 2)
     return { loadKg: stepDown(last.loadKg, i.incrementKg), reason: 'Much harder than planned last time: one step lighter.' }
+  if (!beginner && (last.harderSessions ?? 1) >= 2)
+    return { loadKg: stepDown(last.loadKg, i.incrementKg), reason: 'Harder than planned two sessions in a row: one step lighter, then build back up.' }
   return same('A little harder than planned last time: same weight.')
 }
 
@@ -186,7 +193,7 @@ export function topTarget(i: TargetInput): Target {
   const reasons: string[] = []
   if (i.phase === 'review') {
     rir += 1
-    reasons.push('Review week: one more rep in reserve.')
+    reasons.push('Lighter week: one more rep in reserve.')
   }
   if (i.readinessLow) {
     rir += 1

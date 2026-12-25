@@ -532,7 +532,7 @@ export function SessionRunner({ id }: { id: string }) {
   return (
     <div className="mx-auto flex min-h-dvh max-w-xl flex-col">
       {/* Header */}
-      <header className="safe-top sticky top-0 z-20 border-b border-line bg-bg/95 px-3 pb-2 pt-2 backdrop-blur">
+      <header className="safe-top sticky top-0 z-20 border-b border-line bg-bg/95 px-3 pb-2 backdrop-blur [--pad-top:0.5rem]">
         <div className="flex items-center gap-2">
           <IconButton
             icon="chevronDown"

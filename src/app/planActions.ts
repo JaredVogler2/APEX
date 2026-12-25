@@ -4,9 +4,11 @@
  */
 import type { PlanEditRecord } from '../data/records'
 import type { RepoCtx } from '../data/repo'
+import { acceptIntervention, planDeload, rejectIntervention, undoIntervention, type InterventionDraft } from '../data/repositories/interventions'
 import { acceptPlanEdit, declinePlanEdit, stopPlanEdit, undoPlanEdit, type PlanEditDraft } from '../data/repositories/planEdits'
+import { getActiveProgram, startProgram, undoProgram, type ProgramInput } from '../data/repositories/programs'
 import { changeToday } from '../data/repositories/settings'
-import type { TodayChoice } from '../data/settings'
+import { NOTHING_CHOSEN, type Today, type TodayChoice } from '../data/settings'
 import { REGION_INFO } from '../domain/body/muscleBalance'
 import { exerciseName } from '../domain/catalog/catalog'
 import { describeEdit, mergeEdit, type PlanEdit } from '../domain/planner/edits'
@@ -55,6 +57,47 @@ export async function acceptChange(ctx: RepoCtx, view: Pick<PlanView, 'baseTempl
   return () => undoPlanEdit(ctx, { createdId: r.created?.id ?? null, endedIds: r.endedIds })
 }
 
+/** One change to test for a lift, or for all of them. */
+export async function startTrial(ctx: RepoCtx, draft: InterventionDraft): Promise<Undo> {
+  const { id } = await acceptIntervention(ctx, draft)
+  return () => undoIntervention(ctx, id)
+}
+
+/** Makes room for the next option. */
+export async function declineTrial(ctx: RepoCtx, draft: InterventionDraft): Promise<Undo> {
+  const { id } = await rejectIntervention(ctx, draft)
+  return () => undoIntervention(ctx, id)
+}
+
+export async function startLighterWeek(ctx: RepoCtx): Promise<Undo> {
+  const { id } = await planDeload(ctx)
+  return () => undoIntervention(ctx, id)
+}
+
+/** Says no to a suggested change, so that nobody suggests it again for a while. */
+export async function declineChange(ctx: RepoCtx, draft: PlanEditDraft): Promise<Undo> {
+  const { id } = await declinePlanEdit(ctx, draft)
+  return () => undoPlanEdit(ctx, { createdId: id, endedIds: [] })
+}
+
+/**
+ * Another weekly plan, or other minutes for the same one. What was picked for today belongs to the
+ * plan it was picked for; with only other minutes, the day and its changes stay.
+ */
+export async function startPlan(ctx: RepoCtx, input: ProgramInput): Promise<Undo> {
+  const before = await getActiveProgram(ctx.db)
+  const { id } = await startProgram(ctx, input)
+  let today: Today = NOTHING_CHOSEN
+  await changeToday(ctx, (t) => {
+    today = t
+    return id === before?.id ? { budgetMin: null } : { budgetMin: null, dayKey: null, edits: [] }
+  })
+  return async () => {
+    await undoProgram(ctx, id, before)
+    await changeToday(ctx, () => ({ budgetMin: today.budgetMin, dayKey: today.dayKey, edits: today.edits }))
+  }
+}
+
 /** The athlete's own change to every week. */
 export function changeEveryWeek(ctx: RepoCtx, view: PlanView, edit: PlanEdit): Promise<Undo> {
   const day = edit.dayKey ? view.baseTemplate.days.find((d) => d.key === edit.dayKey)?.label : null
@@ -68,10 +111,8 @@ export function changeEveryWeek(ctx: RepoCtx, view: PlanView, edit: PlanEdit): P
 export async function settleBalance(ctx: RepoCtx, view: Pick<PlanView, 'baseTemplate' | 'plan'>, slot: PlannedSlot, choice: { exerciseId: string; sets: number } | 'leave-out'): Promise<Undo> {
   const region = slot.region ? REGION_INFO[slot.region].label : exerciseName(slot.exerciseId)
   const suggestionKey = slot.region ? regionKey(slot.region) : null
-  if (choice === 'leave-out') {
-    const said = await declinePlanEdit(ctx, { kind: 'add', exerciseId: slot.exerciseId, purpose: 'muscle', origin: 'balance', title: `No extra work for ${region.toLowerCase()}`, reason: '', suggestionKey })
-    return () => undoPlanEdit(ctx, { createdId: said.id, endedIds: [] })
-  }
+  if (choice === 'leave-out')
+    return declineChange(ctx, { kind: 'add', exerciseId: slot.exerciseId, purpose: 'muscle', origin: 'balance', title: `No extra work for ${region.toLowerCase()}`, reason: '', suggestionKey })
   const edit: PlanEdit = { kind: 'add', ...choice, dayKey: view.plan.dayKey }
   const day = view.baseTemplate.days.find((d) => d.key === view.plan.dayKey)?.label
   return acceptChange(ctx, view, { ...edit, purpose: 'muscle', origin: 'athlete', title: describeEdit(edit, exerciseName, day), reason: `For ${region.toLowerCase()}.`, suggestionKey })

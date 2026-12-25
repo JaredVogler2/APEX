@@ -31,7 +31,16 @@ export async function onboardWithLifts(page: Page): Promise<void> {
 
 /** Waits until the offline copy is in charge. It is a 7 MB download, so a busy machine needs a while. */
 export async function offlineReady(page: Page): Promise<void> {
-  await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller), { timeout: 25_000 }).toBe(true)
+  await expect
+    .poll(
+      () =>
+        page.evaluate(async () => {
+          const r = await navigator.serviceWorker.getRegistration()
+          return { controlled: !!navigator.serviceWorker.controller, installing: r?.installing?.state, waiting: r?.waiting?.state, active: r?.active?.state }
+        }),
+      { timeout: 25_000 },
+    )
+    .toMatchObject({ controlled: true })
 }
 
 /** Asserts the page has no horizontal overflow; names the widest offending elements if it does. */

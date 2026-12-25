@@ -83,6 +83,14 @@ export async function abandonIntervention(ctx: RepoCtx, id: string): Promise<Int
   }, { entity: 'intervention', summary: 'Stopped' })
 }
 
+/** Takes back a yes or a no from a moment ago, as if it was never said. */
+export async function undoIntervention(ctx: RepoCtx, id: string): Promise<void> {
+  await updateRecord(ctx, ctx.db.interventions, InterventionSchema, id, (cur) => {
+    if (cur.status !== 'active' && cur.status !== 'rejected') throw new RepoError('state', 'This change is already finished.')
+    return { deletedAt: ctx.clock.now() }
+  }, { entity: 'intervention', summary: 'Taken back' })
+}
+
 /** A planned deload week for every lift: the plateau engine does not judge sessions inside it. */
 export function planDeload(ctx: RepoCtx, days = 7): Promise<Intervention> {
   return create(

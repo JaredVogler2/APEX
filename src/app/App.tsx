@@ -71,6 +71,9 @@ const StrengthBalance = lazy(() =>
 const Progress = lazy(() =>
   import('../features/progress/Progress').then((m) => ({ default: m.Progress })),
 )
+const WeakLinks = lazy(() =>
+  import('../features/progress/WeakLinksScreen').then((m) => ({ default: m.WeakLinksScreen })),
+)
 const LiftDetail = lazy(() =>
   import('../features/progress/LiftDetail').then((m) => ({ default: m.LiftDetail })),
 )
@@ -128,6 +131,8 @@ function Screen({ route }: { route: Route }): ReactNode {
       return <SessionReview id={route.id} />
     case 'progress':
       return <Progress />
+    case 'weak-links':
+      return <WeakLinks />
     case 'muscle-map':
       return <MuscleMap />
     case 'strength-balance':

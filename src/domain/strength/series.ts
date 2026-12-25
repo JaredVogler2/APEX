@@ -44,6 +44,8 @@ export interface SeriesPoint {
   topSetId: string | null
   workSets: number
   avgRir: number | null
+  /** Reps left on the heaviest set. */
+  topRir: number | null
   setIds: string[]
 }
 
@@ -85,6 +87,7 @@ export function buildSeries(
       let bestSingleSetId: string | null = null
       let topLoad: number | null = null
       let topSetId: string | null = null
+      let topRir: number | null = null
       const rirs: number[] = []
       for (const s of [...ss].sort((a, b) => a.id.localeCompare(b.id))) {
         const e = estimate1rm(s.loadKg!, s.reps!, method, maxReps)
@@ -104,11 +107,12 @@ export function buildSeries(
           bestSingle = s.loadKg
           bestSingleSetId = s.id
         }
+        const r = s.rir ?? (s.rpe !== null ? 10 - s.rpe : null)
         if (topLoad === null || s.loadKg! > topLoad) {
           topLoad = s.loadKg
           topSetId = s.id
+          topRir = r
         }
-        const r = s.rir ?? (s.rpe !== null ? 10 - s.rpe : null)
         if (r !== null) rirs.push(r)
       }
       const first = ss.reduce((a, b) => (a.completedAt <= b.completedAt ? a : b))
@@ -125,6 +129,7 @@ export function buildSeries(
         topSetId,
         workSets: ss.length,
         avgRir: rirs.length ? rirs.reduce((a, b) => a + b, 0) / rirs.length : null,
+        topRir,
         setIds: ss.map((s) => s.id),
       })
     }

@@ -26,6 +26,7 @@ export function tabForRoute(route: Route): Tab | null {
     case 'tag':
       return 'train'
     case 'progress':
+    case 'weak-links':
     case 'muscle-map':
     case 'strength-balance':
     case 'lift':

@@ -3,6 +3,7 @@
  * secondary = 0.5; unilateral sides count half each so a left+right pair equals one set). Volume
  * load is only summed within a comparable key (never across load conventions or machines).
  */
+import { liftFamily } from '../catalog/catalog'
 import type { MuscleId } from '../catalog/types'
 import { addDays, isoWeekKey, weekStart, type LocalDate } from '../time/time'
 import type { AnalyticsSet } from '../strength/series'
@@ -29,7 +30,10 @@ export interface WeekMetrics {
   workSets: number
   hardSets: number
   effortUnknown: number
+  /** Hard sets of each lift and its variations (paused bench counts for bench). */
   hardSetsByLift: Record<'squat' | 'bench' | 'deadlift' | 'other', number>
+  /** All work sets of each lift and its variations, how many have no logged effort, and in how many workouts. */
+  liftWork: Record<'squat' | 'bench' | 'deadlift', { sets: number; unrated: number; days: number }>
   muscleSets: MuscleSets
   volumeByKey: Record<string, number>
   intensity: {
@@ -59,10 +63,11 @@ export function weeklyMetrics(
   muscles: (exerciseId: string) => MuscleInfo | undefined,
   refMax: (key: string, date: LocalDate) => number | null,
 ): WeekMetrics[] {
-  const weeks = new Map<string, WeekMetrics & { _sessions: Set<string>; _rir: number[] }>()
+  const weeks = new Map<string, WeekMetrics & { _sessions: Set<string>; _days: Record<keyof WeekMetrics['liftWork'], Set<string>>; _rir: number[] }>()
   for (const s of sets) {
     if (!WORK.has(s.setType) || !s.completed) continue
     const wk = isoWeekKey(s.localDate)
+    const lift = liftFamily(s.exerciseId)
     let w = weeks.get(wk)
     if (!w) {
       w = {
@@ -73,11 +78,13 @@ export function weeklyMetrics(
         hardSets: 0,
         effortUnknown: 0,
         hardSetsByLift: { squat: 0, bench: 0, deadlift: 0, other: 0 },
+        liftWork: { squat: { sets: 0, unrated: 0, days: 0 }, bench: { sets: 0, unrated: 0, days: 0 }, deadlift: { sets: 0, unrated: 0, days: 0 } },
         muscleSets: {},
         volumeByKey: {},
         intensity: { lt70: 0, from70to80: 0, from80to90: 0, gte90: 0, unknown: 0 },
         avgRir: null,
         _sessions: new Set(),
+        _days: { squat: new Set(), bench: new Set(), deadlift: new Set() },
         _rir: [],
       }
       weeks.set(wk, w)
@@ -89,7 +96,13 @@ export function weeklyMetrics(
     if (hard === null) w.effortUnknown += share
     else if (hard) {
       w.hardSets += share
-      w.hardSetsByLift[s.liftGroup ?? 'other'] += share
+      w.hardSetsByLift[lift ?? 'other'] += share
+    }
+    if (lift) {
+      w.liftWork[lift].sets += share
+      if (hard === null) w.liftWork[lift].unrated += share
+      w._days[lift].add(s.sessionId)
+      w.liftWork[lift].days = w._days[lift].size
     }
     const rir = s.rir ?? (s.rpe !== null ? 10 - s.rpe : null)
     if (rir !== null) w._rir.push(rir)
@@ -108,7 +121,7 @@ export function weeklyMetrics(
     }
   }
   return [...weeks.values()]
-    .map(({ _sessions, _rir, ...w }) => ({
+    .map(({ _sessions, _days: _, _rir, ...w }) => ({
       ...w,
       sessions: _sessions.size,
       avgRir: _rir.length ? _rir.reduce((a, b) => a + b, 0) / _rir.length : null,

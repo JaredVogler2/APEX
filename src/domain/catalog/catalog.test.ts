@@ -51,6 +51,26 @@ describe('catalog integrity', () => {
     for (const id of ids) expect(id).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/)
   })
 
+  it('names a tendon for every main muscle that has one, so pain there rules the exercise out', () => {
+    const tendons: Partial<Record<string, TissueId[]>> = {
+      quads: ['patellar-tendon', 'quadriceps-tendon'],
+      hamstrings: ['proximal-hamstring'],
+      gastrocnemius: ['achilles-tendon'],
+      soleus: ['achilles-tendon'],
+      adductors: ['adductor-tendons'],
+      'pec-sternal': ['pec-tendon'],
+      triceps: ['distal-triceps'],
+      biceps: ['distal-biceps', 'proximal-biceps'],
+      'forearm-flexors': ['wrist-finger-flexors', 'elbow-flexor-origin'],
+      erectors: ['lumbar-spine'],
+    }
+    for (const e of SEED_EXERCISES)
+      for (const m of e.primary) {
+        const any = tendons[m]
+        if (any) expect(e.tissues.some((t) => any.includes(t.id)), `${e.id}: ${m}`).toBe(true)
+      }
+  })
+
   it('references only existing exercises and documented sources', () => {
     for (const e of SEED_EXERCISES) {
       if (e.variationOf) expect(ids, `${e.id}.variationOf`).toContain(e.variationOf)
