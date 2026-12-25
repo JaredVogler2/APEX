@@ -217,6 +217,21 @@ describe('planner — accepted goal focus', () => {
     expect(focused.estimate.total).toBeLessThanOrEqual(focused.budgetSec)
   })
 
+  it('never takes the place of an exercise the athlete chose: it is added when there is room, or waits', () => {
+    const tpl = templateById('apex-3')!
+    const chosen = (mark: { today: true } | { editId: string }) => ({ ...tpl, days: tpl.days.map((d) => ({ ...d, slots: d.slots.map((s) => (s.exerciseId === 'triceps-pushdown' ? { ...s, exerciseId: 'hammer-curl', ...mark } : s)) })) })
+    for (const mark of [{ today: true as const }, { editId: 'e1' }]) {
+      const input = base({ template: chosen(mark), budgetMin: 90 })
+      const roomy = planSession({ ...input, goalFocus })
+      expect(roomy.slots.map((s) => s.exerciseId)).toEqual(expect.arrayContaining(['hammer-curl', 'plank']))
+      expect(roomy.notes).toContain('Plank is added as your goal focus.')
+      expect(roomy.estimate.total).toBeLessThanOrEqual(roomy.budgetSec)
+      const tight = planSession({ ...input, budgetMin: 48, goalFocus })
+      expect(tight.slots.some((s) => s.exerciseId === 'hammer-curl')).toBe(planSession({ ...input, budgetMin: 48 }).slots.some((s) => s.exerciseId === 'hammer-curl'))
+      expect(tight.estimate.total).toBeLessThanOrEqual(tight.budgetSec)
+    }
+  })
+
   it('uses a shorter focus exercise when the normal accessory was trimmed for time', () => {
     const input = base({ budgetMin: 31 })
     const normal = planSession(input)
@@ -416,6 +431,12 @@ describe('in-session adaptation', () => {
   const rx = planSession(base({ budgetMin: 75 })).slots[0]!.prescription
   const common = { role: 'main' as const, prescription: rx, incrementKg: 2.5, safety: 'ok' as const }
   const top = rx.find((x) => x.setType === 'top')!
+  const back = rx.find((x) => x.setType === 'backoff')!
+  const set = { setType: 'top', reps: 3, loadKg: top.targetLoadKg, rir: null as number | null, completed: true, painScore: null }
+  /** What is offered after the warm-ups and one top set. */
+  const after = (over: Partial<typeof set>, more: Partial<Parameters<typeof adaptSession>[0]> = {}) =>
+    adaptSession({ ...common, logged: [...rx.filter((x) => x.setType === 'warmup').map((w) => ({ ...set, setType: 'warmup', reps: w.targetReps!, loadKg: w.targetLoadKg })), { ...set, ...over }], ...more })
+  const next = (a: ReturnType<typeof adaptSession>, from = rx.findIndex((x) => x.setType === 'top') + 1) => (a[0]?.kind === 'reduce-load' ? a[0].prescription.slice(from).map((x) => x.targetLoadKg) : [])
 
   it('pain stops the exercise and suppresses every other suggestion', () => {
     const a = adaptSession({ ...common, logged: [{ setType: 'top', reps: 3, loadKg: top.targetLoadKg, rir: 2, completed: true, painScore: 5 }] })
@@ -423,16 +444,49 @@ describe('in-session adaptation', () => {
   })
 
   it('a missed or much harder top set lowers the remaining sets ~5% (needs confirmation)', () => {
-    const missed = adaptSession({ ...common, logged: [{ setType: 'top', reps: 2, loadKg: top.targetLoadKg, rir: 0, completed: true, painScore: null }] })
-    expect(missed[0]).toMatchObject({ kind: 'reduce-load', pct: 5, consequential: true })
+    const missed = after({ reps: 2, rir: 0 })
+    expect(missed[0]).toMatchObject({ kind: 'reduce-load', consequential: true })
+    // 92.5 kg planned for the back-offs, less 5%, on plates that exist.
+    expect(back.targetLoadKg).toBe(92.5)
+    expect(missed[0]).toMatchObject({ loadKg: 87.5 })
+    expect(next(missed)).toEqual(rx.filter((x) => x.setType === 'backoff').map(() => 87.5))
+    expect(after({ reps: 3, rir: 0 })[0]).toMatchObject({ kind: 'reduce-load', loadKg: 87.5, reason: expect.stringMatching(/Harder than planned \(0 left, 2 planned\)/) as string })
+    expect(after({ reps: 3, rir: 1 })).toEqual([])
   })
 
-  it('a much easier top set allows one small increment — but not under a hold', () => {
-    const easy = adaptSession({ ...common, logged: [{ setType: 'top', reps: 3, loadKg: top.targetLoadKg, rir: 4, completed: true, painScore: null }] })
-    expect(easy[0]).toMatchObject({ kind: 'increase-load', kg: 2.5 })
-    expect(adaptSession({ ...common, safety: 'hold', logged: [{ setType: 'top', reps: 3, loadKg: top.targetLoadKg, rir: 4, completed: true, painScore: null }] })).toEqual([])
+  it('a set that was far short lowers them by what it showed', () => {
+    const five = { ...top, targetReps: 8 }
+    const far = adaptSession({ ...common, prescription: [five, { ...five }], logged: [{ ...set, reps: 3, rir: 0, loadKg: 100 }] })
+    // Three reps show 110; eight with one over need 130: 85% of the planned weight.
+    expect(far[0]).toMatchObject({ kind: 'reduce-load', loadKg: Math.floor((top.targetLoadKg! * 110) / 130 / 2.5) * 2.5 })
   })
 
+  it('a heavier single by choice changes nothing', () => {
+    expect(after({ reps: 1, rir: 0, loadKg: top.targetLoadKg! * 1.1 })).toEqual([])
+  })
+
+  it('a lighter weight by choice takes the back-offs along, but not sets planned at the same weight', () => {
+    const light = after({ reps: 3, rir: 2, loadKg: top.targetLoadKg! * 0.88 })
+    expect(light[0]).toMatchObject({ kind: 'reduce-load', loadKg: Math.floor((back.targetLoadKg! * 0.88) / 2.5) * 2.5, reason: expect.stringMatching(/You took less weight than planned/) as string })
+    expect(adaptSession({ ...common, prescription: [top, { ...top }], logged: [{ ...set, reps: 3, rir: 2, loadKg: top.targetLoadKg! * 0.88 }] })).toEqual([])
+  })
+
+  it('changes one side only, and names a weight where the plan left it open', () => {
+    const side = (s: 'left' | 'right', kg: number | null) => ({ ...top, setType: 'working' as const, side: s, targetReps: 8, targetRir: 2, targetLoadKg: kg })
+    const rows = [side('left', 40), side('right', 50), side('left', 40), side('right', 50)]
+    const a = adaptSession({ ...common, role: 'accessory', prescription: rows, logged: [{ ...set, setType: 'working', reps: 7, rir: 0, loadKg: 40 }] })
+    expect(next(a, 1)).toEqual([50, 37.5, 50])
+    const open = adaptSession({ ...common, role: 'accessory', prescription: [side('left', null), side('left', null)], logged: [{ ...set, setType: 'working', reps: 8, rir: 0, loadKg: 40 }] })
+    expect(open[0]).toMatchObject({ kind: 'reduce-load', loadKg: 37.5 })
+  })
+
+  it('a much easier top set allows one small increment, but not under a hold or above a limit', () => {
+    const easy = { reps: 3, rir: 4 }
+    expect(after(easy)[0]).toMatchObject({ kind: 'increase-load', loadKg: back.targetLoadKg! + 2.5 })
+    expect(after(easy, { safety: 'hold' })).toEqual([])
+    expect(after(easy, { maxLoadKg: back.targetLoadKg! })).toEqual([])
+    expect(after({ reps: 3, rir: null })).toEqual([])
+  })
 })
 
 describe('weekly review', () => {

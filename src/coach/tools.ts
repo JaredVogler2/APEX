@@ -12,6 +12,7 @@ import { REGION_LABEL, TISSUE_LABEL } from '../domain/body/regions'
 import { analysisFor } from '../app/labAnalysis'
 import { clipReason } from '../app/startPlan'
 import { isKept, isTrial } from '../data/repositories/interventions'
+import { activeProgram } from '../data/repositories/programs'
 import { muscleBalance, REGION_INFO } from '../domain/body/muscleBalance'
 import { exerciseName } from '../domain/catalog/catalog'
 import { supportersOf, TYPICAL_GYM } from '../domain/catalog/graph'
@@ -792,7 +793,7 @@ export const TOOLS = {
     category: 'training',
     input: z.object({}),
     run(_input, env) {
-      const p = env.programs.find((x) => x.status === 'active') ?? null
+      const p = activeProgram(env.programs)
       const review = env.planner?.review ?? null
       const evidence: EvidenceRecord[] = []
       if (p)

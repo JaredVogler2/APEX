@@ -35,8 +35,8 @@ export function withTodayEdits(view: Pick<PlanView, 'template' | 'plan'>, curren
     const merged = mergeEdit(view.template, numbered.filter((e) => e.dayKey === dayKey), { ...edit, dayKey })
     const kept = edits.filter((_, i) => !merged.end.includes(String(i)))
     if (!merged.create) return kept
-    const { kind, exerciseId, withExerciseId, sets, side, check } = merged.create
-    return [...kept, { kind, exerciseId, withExerciseId, sets, side, dayKey, ...(check ? { check } : {}) }]
+    const { kind, exerciseId, withExerciseId, sets, side, check, insteadOf } = merged.create
+    return [...kept, { kind, exerciseId, withExerciseId, sets, side, dayKey, ...(check ? { check } : {}), ...(insteadOf ? { insteadOf } : {}) }]
   }, current)
 }
 
@@ -154,25 +154,32 @@ export async function settleExtra(ctx: RepoCtx, view: Pick<PlanView, 'baseTempla
   }
 }
 
-const todayEditOf = (slot: Pick<PlannedSlot, 'exerciseId'>) => (e: PlanEdit) => (e.withExerciseId ?? e.exerciseId) === slot.exerciseId
+/** Today's changes behind an exercise on this day: what brought it in, and its sets. */
+const behind = (exerciseId: string, dayKey: string | undefined) => (e: TodayEdits[number]) =>
+  (e.withExerciseId ?? e.exerciseId) === exerciseId && (!dayKey || !e.dayKey || e.dayKey === dayKey)
 
-/** Turns what was changed for today into part of the weekly plan. */
+/** Turns what was changed for today into part of the weekly plan: every week on this day. */
 export async function keepEveryWeek(ctx: RepoCtx, view: PlanView, today: TodayEdits, slot: Pick<PlannedSlot, 'exerciseId'>): Promise<Undo> {
-  const edit = today.findLast(todayEditOf(slot))
-  if (!edit) return async () => {}
-  // A test set is for one day; every week it becomes an ordinary exercise.
-  const every = edit.kind === 'add' ? { ...edit, dayKey: null, timesPerWeek: 2, ...(edit.check ? { check: null, sets: null } : {}) } : edit
-  const undoWeek = await changeEveryWeek(ctx, view, every)
-  const undoToday = await replaceToday(ctx, (edits) => edits.filter((e) => !todayEditOf(slot)(e)))
+  const mine = behind(slot.exerciseId, view.plan.dayKey)
+  const undos: Undo[] = []
+  for (const { insteadOf: _today, ...edit } of today.filter(mine))
+    // A test set is for one day; every week it becomes an ordinary exercise.
+    undos.unshift(await changeEveryWeek(ctx, view, edit.check ? { ...edit, check: null, sets: null } : edit))
+  // The extra work it stands in for stays out of today's workout.
+  const undoToday = await replaceToday(ctx, (edits) =>
+    edits.flatMap((e): TodayEdits => (!mine(e) ? [e] : e.insteadOf ? [{ kind: 'remove', exerciseId: e.insteadOf, dayKey: e.dayKey }] : [])))
   return async () => {
     await undoToday()
-    await undoWeek()
+    for (const undo of undos) await undo()
   }
 }
 
 /** Ends the change behind an exercise, so the plan is as it was. */
-export async function putBack(ctx: RepoCtx, slot: Pick<PlannedSlot, 'exerciseId' | 'editId' | 'today'>): Promise<Undo> {
-  if (slot.today) return replaceToday(ctx, (edits) => edits.filter((e) => !todayEditOf(slot)(e)))
+export async function putBack(ctx: RepoCtx, slot: Pick<PlannedSlot, 'exerciseId' | 'editId' | 'today'>, dayKey?: string): Promise<Undo> {
+  if (slot.today) {
+    const mine = behind(slot.exerciseId, dayKey)
+    return replaceToday(ctx, (edits) => edits.filter((e) => !mine(e)))
+  }
   if (!slot.editId) return async () => {}
   const id = slot.editId
   await stopPlanEdit(ctx, id)

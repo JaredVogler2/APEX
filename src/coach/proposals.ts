@@ -7,7 +7,7 @@
 import { startPlan } from '../app/planActions'
 import { slotDraft } from '../app/startPlan'
 import type { PlannerState } from '../app/usePlanner'
-import { getActiveProgram } from '../data/repositories/programs'
+import { activeProgram, getActiveProgram } from '../data/repositories/programs'
 import { acceptIntervention, isTrial } from '../data/repositories/interventions'
 import { acceptPlanEdit, declinePlanEdit, suggestionSettled, type PlanEditDraft } from '../data/repositories/planEdits'
 import { getProfile, standardFor } from '../data/repositories/profile'
@@ -261,7 +261,7 @@ export function buildProgramChange(
     throw new ProposalError(
       `This template needs ${after.daysPerWeek} days a week; the athlete trains ${days}.`,
     )
-  const current = env.programs.find((p) => p.status === 'active') ?? null
+  const current = activeProgram(env.programs)
   const before = current ? shapeOf(current.templateId, current.minutesPerSession) : null
   if (
     before &&
@@ -320,7 +320,7 @@ export function buildWorkout(
     minutes: input.minutes,
     estimateSec: plan.estimate.total,
     ...(plan.pace !== 1 ? { pace: plan.pace } : {}),
-    programId: env.programs.find((p) => p.status === 'active')?.id ?? null,
+    programId: activeProgram(env.programs)?.id ?? null,
     slots: plan.slots.map((s) => {
       const { equipmentId: _e, supersetGroup: _g, rationale = '', ...draft } = slotDraft(s)
       return { ...draft, rationale, exerciseName: name(s.exerciseId), summary: describePrescription(draft.prescription, env.unit) }
@@ -527,7 +527,7 @@ function planEditProposal(
   return {
     ...base(env, edit.reason),
     kind: 'plan-edit',
-    base: { programId: env.programs.find((p) => p.status === 'active')?.id ?? null, templateId: planner.baseTemplate.id },
+    base: { programId: activeProgram(env.programs)?.id ?? null, templateId: planner.baseTemplate.id },
     title: edit.title,
     days: planner.template.days.filter((d) => days.includes(d.key)).map((d) => d.label),
     purpose: edit.purpose,

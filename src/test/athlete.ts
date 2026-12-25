@@ -114,14 +114,14 @@ export class SimAthlete {
     const top = planned.targetRepsMax ?? min
     // Inside a rep range, stop at the asked-for reserve; otherwise do the planned reps if possible.
     const reps = Math.min(toFailure, Math.max(min, Math.min(top, toFailure - wanted)))
-    const missed = reps < min
     return {
       loadKg,
       reps,
       durationSec: null,
       rir: this.report(toFailure - reps),
-      completed: !missed,
-      failedReps: missed ? 1 : null,
+      // As the app logs it: any rep makes a set, and only none at all is a failed attempt.
+      completed: reps > 0,
+      failedReps: reps > 0 ? null : 1,
     }
   }
 

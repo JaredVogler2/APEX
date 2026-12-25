@@ -107,6 +107,50 @@ describe('weekly plan from day one', () => {
   }, 20_000)
 })
 
+describe('coming back after months', () => {
+  const topSet = (plan: { slots: readonly { exerciseId: string; prescription: readonly { setType: string; targetReps: number | null; targetLoadKg: number | null }[] }[] }, id: string) =>
+    plan.slots.find((s) => s.exerciseId === id)?.prescription.find((x) => x.setType !== 'warmup')
+
+  it('plans lighter by how long the lift was left alone, though the plan’s own log is empty by then', async () => {
+    const f = followPlan({ templateId: 'novice-3', athlete: new SimAthlete({ maxKg: { 'bench-press': 100, 'back-squat': 150, deadlift: 180 } }), weeks: 4 })
+    const heaviest = (id: string) => Math.max(...f.log.filter((s) => s.exerciseId === id && s.setType !== 'warmup').map((s) => s.loadKg!))
+    const day = f.sessions.at(-1)!.date
+    const after = async (days: number) => {
+      const { env, db } = await simulate(f, { templateId: 'novice-3', asOf: new Date(Date.parse(`${day}T12:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10) })
+      const { input, plan } = env.planner!
+      const set = topSet(plan, 'bench-press')
+      const off = input.daysSinceTrained!('bench-press')!
+      const why = plan.slots.find((s) => s.exerciseId === 'bench-press')!.rationale
+      db.close()
+      return { share: set!.targetLoadKg! / heaviest('bench-press'), off, why }
+    }
+    const [soon, months, half] = [await after(3), await after(110), await after(220)]
+    expect(soon.share).toBeGreaterThan(0.95)
+    // Set for set, about 20% less after 110 days and 30% less after 220.
+    expect(months.share).toBeLessThan(0.84)
+    expect(half.share).toBeLessThan(0.74)
+    expect(half.share).toBeGreaterThan(0.6)
+    expect(months.off).toBeGreaterThanOrEqual(110)
+    expect(months.why).toMatch(/days since you trained this: about 20% lighter to build back/)
+  }, 30_000)
+
+  it('does not take a set entered at setup for today’s strength when it was done long ago', async () => {
+    const bench = async (performedOn: string | null) => {
+      const db = testDb()
+      const ctx = testCtx(db, fixedClock(T0, 'UTC'))
+      await completeOnboarding(ctx, { ...SYNTHETIC_ONBOARDING, baselines: [{ ...SYNTHETIC_ONBOARDING.baselines[0]!, performedOn }], weeklyPlan: { templateId: 'novice-3' } })
+      const { plan } = await planner(ctx)
+      const out = { kg: topSet(plan, 'bench-press')!.targetLoadKg!, why: plan.slots.find((s) => s.exerciseId === 'bench-press')!.rationale }
+      db.close()
+      return out
+    }
+    const [now, old] = [await bench(null), await bench('2025-10-01')]
+    expect(old.kg).toBeLessThan(now.kg * 0.75)
+    expect(old.why).toMatch(/The set you entered is 243 days old: about 30% lighter/)
+    expect(now.why).not.toMatch(/lighter/)
+  })
+})
+
 describe('lift against lift, on a real log', () => {
   /** One set of 5 with 2 left, at a given estimated max. */
   const setOf5 = (maxKg: number) => Math.round((maxKg / (1 + 7 / 30)) * 100) / 100

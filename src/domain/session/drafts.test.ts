@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { getExercise } from '../catalog/catalog'
-import { defaultPrescription, expandUnilateral, roleFor } from './drafts'
+import { defaultPrescription, expandUnilateral, roleFor, swappedSets } from './drafts'
+import type { PlannedSetLike } from './state'
 
 describe('default prescriptions', () => {
   it('main lifts get long rests and an RIR target; no invented loads', () => {
@@ -35,5 +36,52 @@ describe('default prescriptions', () => {
     expect(roleFor(getExercise('close-grip-bench')!)).toBe('secondary')
     expect(roleFor(getExercise('face-pull')!)).toBe('accessory')
     expect(roleFor(getExercise('nordic-curl')!)).toBe('resilience')
+  })
+})
+
+describe('sets an exercise takes over from another one', () => {
+  const ex = (id: string) => getExercise(id)!
+  const bench: PlannedSetLike[] = [
+    { setType: 'warmup', targetReps: 5, targetRepsMax: null, targetLoadKg: 60, targetRir: null, targetDurationSec: null, restSec: 60, tempo: null, side: 'both' },
+    ...[{ setType: 'top' as const, targetReps: 3 }, { setType: 'backoff' as const, targetReps: 5 }, { setType: 'backoff' as const, targetReps: 5 }].map((s) => ({ ...s, targetRepsMax: null, targetLoadKg: 100, targetRir: 2, targetDurationSec: null, restSec: 240, tempo: null, side: 'both' as const })),
+  ]
+  const brief = (sets: readonly PlannedSetLike[]) => sets.map((s) => [s.side, s.targetReps ?? s.targetDurationSec, s.restSec])
+
+  it('a one-sided exercise gets a set for each side, with a short rest between them', () => {
+    const sets = swappedSets(ex('db-row'), defaultPrescription(ex('barbell-row'), { sets: 3 }))
+    expect(sets.map((s) => s.side)).toEqual(['left', 'right', 'left', 'right', 'left', 'right'])
+    expect(sets.map((s) => s.restSec)).toEqual([15, 90, 15, 90, 15, 90])
+    expect(sets.every((s) => s.targetLoadKg === null)).toBe(true)
+  })
+  it('a left and a right set become one, with a whole rest after it', () => {
+    const sets = swappedSets(ex('barbell-row'), defaultPrescription(ex('db-row'), { sets: 3 }))
+    expect(sets.map((s) => s.side)).toEqual(['both', 'both', 'both'])
+    expect(Math.min(...sets.map((s) => s.restSec))).toBeGreaterThanOrEqual(ex('barbell-row').typical.restSec[0])
+  })
+  it('takes over the sets that are still to do', () => {
+    // The warm-up and the top set are done.
+    expect(swappedSets(ex('close-grip-bench'), bench, 2)).toHaveLength(2)
+    const split = defaultPrescription(ex('bulgarian-split-squat'), { sets: 3 })
+    expect(swappedSets(ex('leg-press'), split, 2)).toHaveLength(2)
+    // One side of a pair is still to do.
+    expect(swappedSets(ex('leg-press'), split, 3)).toHaveLength(2)
+    // Swapped when everything is done: one set to do at least.
+    expect(brief(swappedSets(ex('leg-press'), split, 6))).toEqual([['both', ex('leg-press').typical.repRange[0], ex('leg-press').typical.restSec[0]]])
+    expect(swappedSets(ex('leg-press'), [])).toHaveLength(1)
+  })
+  it('a variation keeps the heavy sets; anything else gets its own rep range', () => {
+    expect(swappedSets(ex('close-grip-bench'), bench).map((s) => [s.setType, s.targetReps])).toEqual([['top', 3], ['backoff', 5], ['backoff', 5]])
+    const raise = swappedSets(ex('lateral-raise'), bench)
+    const [lo, hi] = ex('lateral-raise').typical.repRange
+    expect(raise.every((s) => s.setType === 'working' && s.targetReps === lo && s.targetRepsMax === hi && s.targetRir === 2)).toBe(true)
+    // Nobody needs four minutes between lateral raises.
+    expect(Math.max(...raise.map((s) => s.restSec))).toBeLessThanOrEqual(ex('lateral-raise').typical.restSec[1])
+  })
+  it('a hold gets its own time, and slow work stays slow', () => {
+    const plank = swappedSets(ex('copenhagen-plank'), defaultPrescription(ex('plank')))
+    expect(plank.every((s) => s.setType === 'timed' && s.targetReps === null && s.targetRir === null && s.targetDurationSec === (ex('copenhagen-plank').resilience?.holdSec ?? ex('copenhagen-plank').typical.repRange[0]))).toBe(true)
+    const slow = swappedSets(ex('leg-press'), defaultPrescription(ex('leg-press-slow')))
+    expect(slow[0]).toMatchObject({ tempo: { ecc: 3, con: 3 }, setType: 'working' })
+    expect(swappedSets(ex('leg-press'), defaultPrescription(ex('plank')))[0]).toMatchObject({ targetDurationSec: null, setType: 'working', targetReps: ex('leg-press').typical.repRange[0] })
   })
 })

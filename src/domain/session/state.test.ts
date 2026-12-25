@@ -7,6 +7,7 @@ import {
   isPaused,
   lastComparableSet,
   nextOpenSlot,
+  setBefore,
   remainingPlanSec,
   restLeft,
   slotProgress,
@@ -160,16 +161,38 @@ describe('session state', () => {
   it('a weight the athlete changed stays for the other sets planned at that weight', () => {
     const at = (planned: Partial<PlannedSetLike>, last: Partial<LoggedSetLike>) =>
       initialDraft({ planned: P(planned), lastInSession: logged('a', last), lastComparable: null, baseline: null, toUnit: (v) => v, roundDown: (v) => Math.floor(v / 2.5) * 2.5 })
-    const was = { planned: { targetLoadKg: 100 } }
+    const was = { planned: { targetLoadKg: 100, targetReps: 5, targetRir: 2 } }
     expect(at({ targetLoadKg: 100 }, { ...was, loadKg: 95 })).toMatchObject({ load: 95, source: 'this-session' })
     expect(at({ targetLoadKg: 100 }, { ...was, loadKg: 105 })).toMatchObject({ load: 105 })
     expect(at({ targetLoadKg: 100 }, { ...was, loadKg: 100 })).toMatchObject({ load: 100, source: 'plan' })
     // Rounding to the plates at hand isn't a change.
-    expect(at({ targetLoadKg: 101 }, { planned: { targetLoadKg: 101 }, loadKg: 100 })).toMatchObject({ load: 100, source: 'plan' })
+    expect(at({ targetLoadKg: 101 }, { planned: { ...was.planned, targetLoadKg: 101 }, loadKg: 100 })).toMatchObject({ load: 100, source: 'plan' })
     // A set planned at another weight follows the plan, and a warm-up never sets the work weight.
     expect(at({ setType: 'backoff', targetLoadKg: 90 }, { ...was, setType: 'top', loadKg: 95 })).toMatchObject({ load: 90, source: 'plan' })
-    expect(at({ targetLoadKg: 60 }, { planned: { targetLoadKg: 60 }, setType: 'warmup', loadKg: 50 })).toMatchObject({ load: 60, source: 'plan' })
+    expect(at({ targetLoadKg: 60 }, { planned: { ...was.planned, targetLoadKg: 60 }, setType: 'warmup', loadKg: 50 })).toMatchObject({ load: 60, source: 'plan' })
     expect(at({ targetLoadKg: 100 }, { loadKg: 95 })).toMatchObject({ load: 100, source: 'plan' })
+    // A heavy single instead of the five planned reps never becomes the weight for the next five.
+    expect(at({ targetLoadKg: 100 }, { ...was, loadKg: 120, reps: 1, rir: 1 })).toMatchObject({ load: 100, reps: 5, source: 'plan' })
+  })
+
+  it('an open weight that was far too heavy for the reps comes down for the next set', () => {
+    const next = (last: Partial<LoggedSetLike>) =>
+      initialDraft({ planned: P(), lastInSession: logged('a', { planned: { targetLoadKg: null, targetReps: 5, targetRir: 2 }, ...last }), lastComparable: null, baseline: null, toUnit: (v) => v, roundDown: (v) => Math.floor(v / 2.5) * 2.5 })
+    // One at 100 with nothing left: five with two left are 81.
+    expect(next({ loadKg: 100, reps: 1, rir: 0 })).toMatchObject({ load: 80, reps: 5, source: 'this-session' })
+    expect(next({ loadKg: 100, reps: 5, rir: 0 })).toMatchObject({ load: 100 })
+    expect(next({ loadKg: 101, reps: 4, rir: 0 })).toMatchObject({ load: 101 })
+  })
+
+  it('one-sided work goes on from its own side', () => {
+    const sets = [logged('a', { side: 'left', loadKg: 20 }), logged('a', { side: 'right', loadKg: 30 })]
+    expect(setBefore(sets, 'left')?.loadKg).toBe(20)
+    expect(setBefore(sets, 'right')?.loadKg).toBe(30)
+    expect(setBefore(sets, 'both')?.loadKg).toBe(30)
+    expect(setBefore(sets, undefined)?.loadKg).toBe(30)
+    // The first set of a side starts where the other side is.
+    expect(setBefore(sets.slice(0, 1), 'right')?.loadKg).toBe(20)
+    expect(setBefore([], 'left')).toBeNull()
   })
 
   it('counts a running rest only while its exercise has more sets', () => {
@@ -192,6 +215,17 @@ describe('lastComparableSet', () => {
   const legPress = getExercise('leg-press-slow')!
   const mk = (over: Partial<{ id: string; exerciseId: string; sessionId: string; setType: string; completed: boolean; completedAt: number; equipmentId: string | null }>) => ({
     id: 'x', exerciseId: 'bench-press', sessionId: 'old', setType: 'working', completed: true, completedAt: 1, equipmentId: null, standard: null, ...over,
+  })
+  it('looks at the same side only, and at every side when the next set is two-sided', () => {
+    const row = getExercise('db-row')!
+    const key = comparableKey(row, { exerciseId: row.id, equipmentId: null, standard: null })
+    const history = [
+      { ...mk({ id: 'l', exerciseId: row.id, completedAt: 5 }), side: 'left' as const },
+      { ...mk({ id: 'r', exerciseId: row.id, completedAt: 9 }), side: 'right' as const },
+    ]
+    expect(lastComparableSet(history, row, key, 'now', 'left')?.id).toBe('l')
+    expect(lastComparableSet(history.slice(1), row, key, 'now', 'left')).toBeNull()
+    expect(lastComparableSet(history, row, key, 'now')?.id).toBe('r')
   })
   it('never returns a set of another exercise, even if its key would collide', () => {
     const history = [mk({ id: 'b1', completedAt: 5 })]

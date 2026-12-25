@@ -56,6 +56,39 @@ export function defaultPrescription(
   return ex.laterality === 'unilateral' ? expandUnilateral(sets) : sets
 }
 
+const within = (x: number, [lo, hi]: readonly [number, number]) => Math.min(Math.max(lo, hi), Math.max(lo, x))
+
+/**
+ * The sets one exercise takes over from another mid-workout: as many as are still to do, in its own kind.
+ * A set for both sides becomes one for each side and a left and a right one become a single set; rests stay
+ * within what the new exercise needs. The lifts and their variations keep the planned reps, anything else
+ * gets its own rep range, and a hold its own time. No weights: they say nothing about another exercise.
+ */
+export function swappedSets(ex: CatalogExercise, planned: readonly PlannedSetLike[], done = 0): PlannedSetLike[] {
+  const work = planned.filter((p) => p.setType !== 'warmup')
+  const left = planned.slice(done).filter((p) => p.setType !== 'warmup')
+  const on = (side: PlannedSetLike['side']) => left.filter((p) => p.side === side)
+  const oneSided = on('left').length > on('right').length ? on('left') : on('right')
+  const pairRest = Math.max(0, ...work.filter((p) => p.side !== 'both').map((p) => p.restSec))
+  const rows = [...on('both'), ...oneSided.map((p) => ({ ...p, restSec: pairRest }))]
+  // Swapped after its last set: there is one to do at least.
+  const todo = rows.length ? rows : work.slice(-1).map((p) => ({ ...p, restSec: Math.max(p.restSec, pairRest) }))
+  const own = defaultPrescription({ ...ex, laterality: 'bilateral' }, { sets: 1 })[0]!
+  const lift = ex.category === 'competition' || ex.category === 'variation'
+  const sets = (todo.length ? todo : [own]).map((p): PlannedSetLike => {
+    const keeps = lift && ex.tracking !== 'time' && p.targetReps !== null
+    return {
+      ...own,
+      ...(keeps ? { setType: p.setType, targetReps: p.targetReps, targetRepsMax: p.targetRepsMax } : {}),
+      targetRir: ex.tracking === 'time' || ex.category === 'resilience' ? null : (p.targetRir ?? own.targetRir),
+      // Slow tendon work stays slow.
+      tempo: own.tempo ?? (ex.tracking === 'time' ? null : p.tempo),
+      restSec: within(p.restSec, ex.typical.restSec),
+    }
+  })
+  return ex.laterality === 'unilateral' ? expandUnilateral(sets) : sets
+}
+
 export function roleFor(ex: CatalogExercise): 'main' | 'secondary' | 'accessory' | 'resilience' {
   if (ex.category === 'competition') return 'main'
   if (ex.category === 'variation' || ex.category === 'compound') return 'secondary'

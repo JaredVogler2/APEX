@@ -41,6 +41,7 @@ const todaySchema = z.object({
         sets: z.number().int().min(1).max(8).nullish(),
         side: z.enum(['left', 'right']).nullish(),
         check: z.boolean().nullish(),
+        insteadOf: exerciseId.nullish(),
       }),
     )
     .max(20),

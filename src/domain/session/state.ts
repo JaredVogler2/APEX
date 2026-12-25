@@ -6,6 +6,7 @@ import type { CatalogExercise } from '../catalog/types'
 import { comparableKey, type SetLike } from '../lifts/comparable'
 import { estimateSession, type TimedItem } from '../timing/timeModel'
 import { estimate1rm, loadForReps } from '../strength/e1rm'
+import { anotherSet, effortEstimate, type EffortSet, type PlannedEffort } from '../strength/estimate'
 
 export interface PlannedSetLike {
   setType: 'warmup' | 'working' | 'top' | 'backoff' | 'amrap' | 'drop' | 'timed'
@@ -38,10 +39,12 @@ export interface LoggedSetLike {
   reps: number | null
   durationSec: number | null
   rir: number | null
+  rpe?: number | null
   completed: boolean
+  failedReps?: number | null
   completedAt: number
   /** What the plan asked for when the set was logged. */
-  planned?: { targetLoadKg: number | null } | null
+  planned?: PlannedEffort | null
 }
 
 export interface SlotProgress {
@@ -153,10 +156,21 @@ export interface DraftValues {
 }
 
 /**
+ * The set the next one goes on from. One-sided work follows its own side, because a weaker arm or leg
+ * must not be handed the other one's weight; before that side has a set, the other side's shows where
+ * to start.
+ */
+export function setBefore<T extends Pick<LoggedSetLike, 'side'>>(sets: readonly T[], side: PlannedSetLike['side'] | undefined): T | null {
+  const own = side === undefined || side === 'both' ? undefined : sets.findLast((s) => s.side === side || s.side === 'both')
+  return own ?? sets.at(-1) ?? null
+}
+
+/**
  * Initial values for the next set, in order of trust: the planned target (at the weight just used,
  * when the plan had the same weight for the set before), what was just done in this exercise today,
- * the last comparable set, then a self-reported baseline estimate (rounded down). Never invents a
- * load when none of these exist.
+ * the last comparable set, then a self-reported baseline estimate (rounded down). A weight is carried
+ * over only for reps it was right for: after a heavy single, sets of five go back to theirs. Never
+ * invents a load when none of these exist.
  */
 export function initialDraft(args: {
   planned: PlannedSetLike | null
@@ -167,6 +181,7 @@ export function initialDraft(args: {
   roundDown: (v: number) => number
 }): DraftValues {
   const { planned, lastInSession, lastComparable, baseline, toUnit, roundDown } = args
+  const did: EffortSet | null = lastInSession && { ...lastInSession, rpe: lastInSession.rpe ?? null }
   const reps = planned?.targetReps ?? lastInSession?.reps ?? lastComparable?.reps ?? null
   const durationSec =
     planned?.targetDurationSec ?? lastInSession?.durationSec ?? lastComparable?.durationSec ?? null
@@ -174,6 +189,7 @@ export function initialDraft(args: {
     // Sets planned at one weight stay together: an athlete who changed the last one changed them all.
     const changed =
       lastInSession?.loadKg != null &&
+      !anotherSet(did!) &&
       lastInSession.setType !== 'warmup' &&
       planned.setType !== 'warmup' &&
       lastInSession.planned?.targetLoadKg === planned.targetLoadKg &&
@@ -182,13 +198,19 @@ export function initialDraft(args: {
       ? { load: toUnit(lastInSession.loadKg!), reps, durationSec, source: 'this-session' }
       : { load: roundDown(toUnit(planned.targetLoadKg)), reps, durationSec, source: 'plan' }
   }
+  /** The weight for the planned reps by what the last set showed, but never a heavier one. */
+  const fitting = () => {
+    const max = planned?.targetReps && lastInSession!.setType !== 'warmup' ? effortEstimate(did!) : null
+    return max === null ? lastInSession!.loadKg! : Math.min(lastInSession!.loadKg!, loadForReps(max, planned!.targetReps!, planned!.targetRir ?? 2))
+  }
   if (
     lastInSession &&
     lastInSession.loadKg !== null &&
     lastInSession.setType === (planned?.setType ?? lastInSession.setType)
   ) {
+    const short = planned?.targetReps != null && lastInSession.reps !== null && planned.targetReps - lastInSession.reps >= 2
     return {
-      load: toUnit(lastInSession.loadKg),
+      load: short ? roundDown(toUnit(fitting())) : toUnit(lastInSession.loadKg),
       reps: planned?.targetReps ?? lastInSession.reps,
       durationSec,
       source: 'this-session',
@@ -197,12 +219,8 @@ export function initialDraft(args: {
   if (lastComparable && lastComparable.loadKg !== null)
     return { load: toUnit(lastComparable.loadKg), reps, durationSec, source: 'last-time' }
   // First time with this lift: the warm-up shows where to start, the first set what the next can be.
-  if (lastInSession && lastInSession.loadKg !== null && planned) {
-    const { loadKg, setType, reps: did, rir } = lastInSession
-    const e = setType !== 'warmup' && did && planned.targetReps ? estimate1rm(loadKg, did + (rir ?? 2), 'epley', 15) : null
-    const kg = e ? Math.min(loadKg, loadForReps(e, planned.targetReps!, planned.targetRir ?? 2)) : loadKg
-    return { load: roundDown(toUnit(kg)), reps, durationSec, source: 'this-session' }
-  }
+  if (lastInSession && lastInSession.loadKg !== null && planned)
+    return { load: roundDown(toUnit(fitting())), reps, durationSec, source: 'this-session' }
   if (baseline && planned && planned.setType !== 'warmup' && planned.targetReps) {
     const e = estimate1rm(baseline.loadKg, baseline.reps, 'epley', 12)
     if (e)
@@ -218,18 +236,21 @@ export function initialDraft(args: {
 
 /**
  * The most recent completed, non-warm-up set from earlier sessions that is load-comparable with
- * what is being done now. Sets of any other exercise are ignored outright: comparableKey() keys by
- * the exercise passed in, so a stray set from another exercise must never reach it.
+ * what is being done now, on the same side when the next set is one-sided. Sets of any other exercise
+ * are ignored outright: comparableKey() keys by the exercise passed in, so a stray set from another
+ * exercise must never reach it.
  */
-export function lastComparableSet<T extends SetLike & { sessionId: string; setType: string; completed: boolean; completedAt: number }>(
+export function lastComparableSet<T extends SetLike & { sessionId: string; setType: string; completed: boolean; completedAt: number; side?: PlannedSetLike['side'] }>(
   history: readonly T[],
   ex: CatalogExercise,
   currentKey: string,
   excludeSessionId: string,
+  side: PlannedSetLike['side'] = 'both',
 ): T | null {
   let best: T | null = null
+  const otherSide = side === 'left' ? 'right' : side === 'right' ? 'left' : null
   for (const s of history) {
-    if (s.exerciseId !== ex.id || s.sessionId === excludeSessionId || s.setType === 'warmup' || !s.completed) continue
+    if (s.exerciseId !== ex.id || s.sessionId === excludeSessionId || s.setType === 'warmup' || !s.completed || (otherSide && s.side === otherSide)) continue
     if (comparableKey(ex, s) !== currentKey) continue
     if (!best || s.completedAt > best.completedAt) best = s
   }

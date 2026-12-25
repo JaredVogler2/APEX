@@ -57,6 +57,12 @@ export interface SlotSpec {
   today?: boolean
 }
 
+/** Work sets of a slot in a normal week, per side for one-sided work. */
+export function slotSets({ sets, scheme, role }: Pick<SlotSpec, 'sets' | 'scheme' | 'role'>): number {
+  const { top, backoff, straight } = SCHEMES[scheme]
+  return sets ?? (role === 'resilience' ? 2 : (top ? 1 : 0) + (backoff?.sets ?? 0) + (straight?.sets ?? 0))
+}
+
 export interface DaySpec {
   key: string
   label: string

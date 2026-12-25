@@ -6,7 +6,7 @@ import { usePlateauOnPlan } from '../../app/usePlateau'
 import { useTodayPlan } from '../../app/useToday'
 import { useResilience } from '../../app/useResilience'
 import { listExperiments } from '../../data/repositories/experiments'
-import { listPrograms } from '../../data/repositories/programs'
+import { activeProgram, listPrograms } from '../../data/repositories/programs'
 import type { Experiment } from '../../data/records'
 import { allExercises, getExercise } from '../../domain/catalog/catalog'
 import { supportersOf } from '../../domain/catalog/graph'
@@ -45,7 +45,7 @@ export function useLab() {
   const plateau = usePlateauOnPlan(useTodayPlan().state)
   const experiments = useLiveQuery(() => listExperiments(db), [db])
   const programs = useLiveQuery(() => listPrograms(db), [db])
-  const active = programs?.find((p) => p.status === 'active' && p.deletedAt === null) ?? null
+  const active = programs ? activeProgram(programs) : null
   /** The weekly plan's template (the planner's default when no plan was chosen). */
   const planTemplate = profile
     ? (active && templateById(active.templateId)) ||

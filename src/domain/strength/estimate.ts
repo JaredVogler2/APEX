@@ -8,6 +8,8 @@
  *    without this the same sets come out 3 to 7% too low (measured in docs/SCIENCE.md).
  *  - Blank is not zero. When reps left were not logged but every planned rep was done, the set is
  *    assumed to have gone as planned.
+ *  - A set the athlete made heavier on purpose isn't a miss. A single at 215 where 5 × 180 was planned
+ *    counts as a single at 215.
  *  - It stays an estimate. Only a lifted single counts toward a goal.
  */
 import { dayNumber, type LocalDate } from '../time/time'
@@ -28,7 +30,14 @@ export interface EffortSet {
   rpe: number | null
   completed: boolean
   failedReps?: number | null
-  planned?: { targetReps: number | null; targetRir: number | null } | null
+  planned?: PlannedEffort | null
+}
+
+/** What the plan asked for, as far as a max is concerned. */
+export interface PlannedEffort {
+  targetReps: number | null
+  targetRir: number | null
+  targetLoadKg?: number | null
 }
 
 /** Reps left as logged (RIR, or 10 − RPE), or null when the athlete left effort blank. */
@@ -36,15 +45,46 @@ export function loggedReserve(s: Pick<EffortSet, 'rir' | 'rpe'>): number | null 
   return s.rir ?? (s.rpe !== null ? Math.max(0, 10 - s.rpe) : null)
 }
 
-export function missedReps(s: Pick<EffortSet, 'completed' | 'failedReps' | 'reps' | 'planned'>): boolean {
-  return !s.completed || (s.failedReps ?? 0) > 0 || (s.planned?.targetReps != null && s.reps !== null && s.reps < s.planned.targetReps)
+/** More than this above the planned weight is a choice, not the plates at hand. */
+const OTHER_WEIGHT = 1.05
+
+const failed = (s: Pick<EffortSet, 'completed' | 'failedReps'>) => !s.completed || (s.failedReps ?? 0) > 0
+
+type Done = Pick<EffortSet, 'completed' | 'failedReps' | 'reps' | 'rir' | 'rpe' | 'loadKg' | 'planned'>
+
+/**
+ * The athlete did another set than the planned one: fewer reps at a clearly heavier weight or, where
+ * the plan left the weight open, two or more reps short without failing. It says nothing about the
+ * planned reps.
+ */
+export function anotherSet(s: Done): boolean {
+  const { targetReps = null, targetLoadKg = null } = s.planned ?? {}
+  // Without a weight of its own there is no other set to do: 5 of 8 pull-ups are 5 of 8.
+  if (targetReps === null || s.reps === null || s.reps >= targetReps || !((s.loadKg ?? 0) > 0)) return false
+  return targetLoadKg === null ? targetReps - s.reps >= 2 && !failed(s) : s.loadKg! > targetLoadKg * OTHER_WEIGHT
 }
+
+/** The attempt failed, or the planned reps weren't there: neither done nor left when the athlete stopped. */
+export function missedReps(s: Done): boolean {
+  if (failed(s)) return true
+  const target = s.planned?.targetReps ?? null
+  return target !== null && s.reps !== null && s.reps + (loggedReserve(s) ?? 0) < target && !anotherSet(s)
+}
+
+/** Reps left after a set. A blank is taken as planned, but only when the planned reps were done. */
+function reserveOf(s: EffortSet): number {
+  if (missedReps(s)) return 0
+  const target = s.planned?.targetReps ?? null
+  return loggedReserve(s) ?? (target !== null && s.reps !== null && s.reps < target ? 0 : (s.planned?.targetRir ?? 0))
+}
+
+/** Reps a set showed: those done and those left. */
+export const shownReps = (s: EffortSet): number => (s.reps ?? 0) + Math.min(MAX_RESERVE, reserveOf(s))
 
 /** Strength shown by one set, counting reps left. Missed sets had nothing left. */
 export function effortEstimate(s: EffortSet): number | null {
   if (s.loadKg === null || !(s.loadKg > 0) || s.reps === null || s.reps < 1) return null
-  const reserve = missedReps(s) ? 0 : (loggedReserve(s) ?? s.planned?.targetRir ?? 0)
-  const reps = Math.min(MAX_EFFECTIVE_REPS, s.reps + Math.min(MAX_RESERVE, reserve))
+  const reps = Math.min(MAX_EFFECTIVE_REPS, shownReps(s))
   return reps <= 1 ? s.loadKg : epley(s.loadKg, reps)
 }
 

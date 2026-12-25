@@ -4,9 +4,9 @@
  * athlete's own version of it, so the planner, the week view, the muscle map and the coach all read
  * the same plan. Pure and deterministic; changes apply in the order they were made.
  */
-import { liftFamily } from '../catalog/catalog'
+import { getExercise, liftFamily } from '../catalog/catalog'
 import type { CatalogExercise, MuscleId } from '../catalog/types'
-import { SCHEMES, type DaySpec, type ProgramTemplate, type SlotSpec } from './templates'
+import { SCHEMES, slotSets, type DaySpec, type ProgramTemplate, type SlotSpec } from './templates'
 
 export const EDIT_KINDS = ['add', 'swap', 'remove', 'sets'] as const
 export type EditKind = (typeof EDIT_KINDS)[number]
@@ -37,6 +37,8 @@ export interface PlanEdit {
   side?: 'left' | 'right' | null
   /** add, for today only: one test set to compare this lift with the others. */
   check?: boolean | null
+  /** add, for today only: the extra work of the plan's own that it stands in for. */
+  insteadOf?: string | null
 }
 
 export interface EditEffect {
@@ -133,7 +135,8 @@ export function applyEdits(
         const existing = d.slots.find((s) => s.exerciseId === ex.id)
         if (existing) {
           existing.priority = Math.min(existing.priority, 2) as SlotSpec['priority']
-          if (edit.sets) existing.sets = Math.max(edit.sets, existing.sets ?? 0)
+          // Adding never takes a set away.
+          if (edit.sets) existing.sets = Math.max(edit.sets, slotSets(existing))
           if (edit.side) existing.extraSide = edit.side
           Object.assign(existing, mark)
         } else {
@@ -193,9 +196,35 @@ export interface MergedEdit {
   continues?: string
 }
 
+/** The week as far as a change is concerned: by day, the exercises, and the sets where it is about sets. */
+function weekFor(base: ProgramTemplate, edits: readonly PlanEdit[], { kind, exerciseId }: PlanEdit) {
+  const { days } = applyEdits(base, edits, getExercise).template
+  const own = kind === 'add' || kind === 'sets'
+  return {
+    others: days.map((d) => d.slots.map((s) => s.exerciseId).filter((id) => !own || id !== exerciseId).sort().join()),
+    sets: days.map((d) => d.slots.filter((s) => own && s.exerciseId === exerciseId).map((s) => `${slotSets(s)}${s.extraSide ?? ''}`).join()),
+  }
+}
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+
+/** Whether a change would leave the week as it is. */
+export const changesNothing = (base: ProgramTemplate, active: readonly PlanEdit[], next: PlanEdit): boolean =>
+  same(weekFor(base, [...active, next], next), weekFor(base, active, next))
+
+/** Whether another list of changes trains what `next` on top of `active` asks for. */
+function asAsked(base: ProgramTemplate, active: readonly PlanEdit[], next: PlanEdit, list: readonly PlanEdit[]): boolean {
+  const asked = weekFor(base, [...active, next], next)
+  const got = weekFor(base, list, next)
+  if (next.kind !== 'add') return same(asked, got)
+  // An addition says how often and how many sets, not on which days. Days that had it keep it.
+  const had = weekFor(base, active, next)
+  return same(asked.others, got.others) && same(asked.sets.toSorted(), got.sets.toSorted()) && had.sets.every((s, i) => !s || !!got.sets[i])
+}
+
 /**
  * Keeps the list of changes short and readable: a new change replaces the one it overrides. Taking
- * out an exercise you added simply ends that addition, and swapping back restores the plan.
+ * out an exercise you added simply ends that addition, and swapping back restores the plan. Where
+ * the shorter list would train anything other than what was asked for, the new change goes on top.
  */
 export function mergeEdit<T extends PlanEdit & { id: string }>(
   base: ProgramTemplate,
@@ -203,28 +232,41 @@ export function mergeEdit<T extends PlanEdit & { id: string }>(
   next: PlanEdit,
 ): MergedEdit {
   const sameScope = (e: PlanEdit) => (e.dayKey ?? null) === (next.dayKey ?? null)
+  if (next.kind === 'add' && !next.sets && !next.timesPerWeek) {
+    // Added back without a word on how often: as it was.
+    const removed = active.findLast((e) => e.kind === 'remove' && e.exerciseId === next.exerciseId && sameScope(e))
+    if (removed && base.days.some((d) => (!next.dayKey || d.key === next.dayKey) && d.slots.some((s) => s.exerciseId === next.exerciseId))) return { end: [removed.id], create: null }
+  }
+  const short = shorten(base, active, next)
+  const list = [...active.filter((e) => !short.end.includes(e.id)), ...(short.create ? [short.create] : [])]
+  return asAsked(base, active, next, list) ? short : { end: [], create: next }
+}
+
+function shorten<T extends PlanEdit & { id: string }>(base: ProgramTemplate, active: readonly T[], next: PlanEdit): MergedEdit {
+  const sameScope = (e: PlanEdit) => (e.dayKey ?? null) === (next.dayKey ?? null)
   const inBase = (id: string) => base.days.some((d) => (!next.dayKey || d.key === next.dayKey) && d.slots.some((s) => s.exerciseId === id))
   const latest = (pred: (e: T) => boolean) => active.findLast(pred)
-  const added = latest((e) => e.kind === 'add' && e.exerciseId === next.exerciseId && (sameScope(e) || !next.dayKey))
+  const additions = active.filter((e) => e.kind === 'add' && e.exerciseId === next.exerciseId && (sameScope(e) || !next.dayKey))
+  const added = additions.at(-1)
   const swappedIn = latest((e) => e.kind === 'swap' && e.withExerciseId === next.exerciseId && sameScope(e))
-  const resized = active.filter((e) => e.kind === 'sets' && e.exerciseId === next.exerciseId && sameScope(e) && (e.side ?? null) === (next.side ?? null))
+  const resized = active.filter((e) => e.kind === 'sets' && e.exerciseId === next.exerciseId && (sameScope(e) || !next.dayKey) && (e.side ?? null) === (next.side ?? null))
   const ids = (xs: readonly (T | undefined)[]) => xs.flatMap((x) => (x ? [x.id] : []))
 
   switch (next.kind) {
     case 'add': {
       const removed = latest((e) => e.kind === 'remove' && e.exerciseId === next.exerciseId && sameScope(e))
-      if (removed && inBase(next.exerciseId) && !next.sets && !next.timesPerWeek) return { end: [removed.id], create: null }
       return { end: ids([removed, added]), create: next }
     }
     case 'sets':
       if (added && !next.side) return { end: ids([added, ...resized]), create: { ...fields(added), sets: next.sets ?? null }, continues: added.id }
       return { end: ids(resized), create: next }
     case 'remove':
-      if (added) return { end: ids([added, ...resized]), create: inBase(next.exerciseId) ? next : null }
+      if (added) return { end: ids([...additions, ...resized]), create: inBase(next.exerciseId) ? next : added.insteadOf ? { ...next, exerciseId: added.insteadOf } : null }
       if (swappedIn) return { end: ids([swappedIn, ...resized]), create: { ...next, exerciseId: swappedIn.exerciseId } }
       return { end: ids(resized), create: next }
     case 'swap':
-      if (added) return { end: ids([added, ...resized]), create: { ...fields(added), exerciseId: next.withExerciseId! }, continues: added.id }
+      // Another exercise in place of a test is no test any more.
+      if (added) return { end: ids([added, ...resized]), create: { ...fields(added), exerciseId: next.withExerciseId!, ...(added.check ? { check: null, sets: null } : {}) }, continues: added.id }
       if (swappedIn)
         return { end: ids([swappedIn, ...resized]), create: swappedIn.exerciseId === next.withExerciseId ? null : { ...next, exerciseId: swappedIn.exerciseId } }
       return { end: ids(resized), create: next }
@@ -241,6 +283,7 @@ const fields = (e: PlanEdit): PlanEdit => ({
   timesPerWeek: e.timesPerWeek ?? null,
   side: e.side ?? null,
   ...(e.check ? { check: true } : {}),
+  ...(e.insteadOf ? { insteadOf: e.insteadOf } : {}),
 })
 
 const TIMES = ['', 'once', 'twice', 'three times', 'four times', 'five times', 'six times']

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useDb } from '../../app/db-context'
 import { changeEveryWeek, changeForToday, keepEveryWeek, putBack, settleExtra, type Undo } from '../../app/planActions'
 import { navigate } from '../../app/router'
@@ -46,6 +46,8 @@ export function ChangeExerciseSheet({ slot, state, today, onClose }: {
   const { inventory, equipment } = useEquipment()
   const [scope, setScope] = useState<Scope>('today')
   const [browse, setBrowse] = useState(false)
+  // One tap is one change, however quickly a second one follows.
+  const busy = useRef(false)
   const ex = getExercise(slot.exerciseId)
   // When symptoms or equipment replaced the planned exercise, the change is to the planned one.
   const plannedId = slot.substitutedFor ?? slot.exerciseId
@@ -76,28 +78,32 @@ export function ChangeExerciseSheet({ slot, state, today, onClose }: {
   if (!ex) return null
   const saved = slot.editId ? state.planEdits.find((e) => e.id === slot.editId) : undefined
   const day = state.plan.title
+  const choice = { ...slot, exerciseId: plannedId }
 
   async function run(action: () => Promise<Undo>, message: string) {
+    if (busy.current) return
+    busy.current = true
     try {
       const undo = await action()
       onClose()
       toast({ message, action: { label: 'Undo', run: undo } })
     } catch (e) {
+      busy.current = false
       toast({ message: e instanceof RepoError ? e.userMessage : 'Could not change the plan. Try again.', tone: 'bad' })
     }
   }
-  const apply = (edits: readonly PlanEdit[], message: string) =>
+  const apply = (edit: PlanEdit, message: string) =>
     run(
-      () => (week ? changeEveryWeek(ctx(), state, { ...edits[0]!, dayKey: everyDay ? null : state.plan.dayKey }) : changeForToday(ctx(), state, edits)),
+      () => (week ? changeEveryWeek(ctx(), state, { ...edit, dayKey: everyDay ? null : state.plan.dayKey }) : changeForToday(ctx(), state, [edit])),
       `${message} ${week ? (everyDay || daysWith.length < 2 ? 'every week' : `every ${day} day`) : 'today'}.`,
     )
-  const settle = (choice: Parameters<typeof settleExtra>[3], message: string) => run(() => settleExtra(ctx(), state, slot, choice), message)
+  const settle = (to: Parameters<typeof settleExtra>[3], message: string) => run(() => settleExtra(ctx(), state, slot, to), message)
   const swap = (id: string) =>
     extra && week ? settle({ exerciseId: id, sets: Math.max(1, current) }, `${exerciseName(id)} every ${day} day.`) :
     apply(
-      inPlan
-        ? [{ kind: 'swap', exerciseId: plannedId, withExerciseId: id }]
-        : [{ kind: 'remove', exerciseId: slot.exerciseId }, { kind: 'add', exerciseId: id, sets: Math.max(1, current) }],
+      inPlan || slot.today
+        ? { kind: 'swap', exerciseId: plannedId, withExerciseId: id }
+        : { kind: 'add', exerciseId: id, sets: Math.max(1, current), insteadOf: slot.exerciseId },
       `${exerciseName(id)} instead of ${ex.name}`,
     )
   const count = `${ex.name}: ${sets} ${sets === 1 ? 'set' : 'sets'}`
@@ -105,12 +111,12 @@ export function ChangeExerciseSheet({ slot, state, today, onClose }: {
     extra
       ? week
         ? settle({ exerciseId: ex.id, sets }, `${count} every ${day} day.`)
-        : apply([{ kind: 'add', exerciseId: ex.id, sets }], count)
-      : apply([{ kind: 'sets', exerciseId: plannedId, sets }], count)
+        : apply({ kind: 'add', exerciseId: ex.id, sets }, count)
+      : apply({ kind: 'sets', exerciseId: plannedId, sets }, count)
   const leaveOut = () =>
     extra && week
       ? settle('leave-out', lift ? `No weekly tendon work for your ${lift}. Turn it back on in Resilience.` : `${slot.region ? REGION_INFO[slot.region].label : ex.name} stays as it is in your plan.`)
-      : apply([{ kind: 'remove', exerciseId: inPlan ? plannedId : slot.exerciseId }], `${ex.name} left out`)
+      : apply({ kind: 'remove', exerciseId: plannedId }, `${ex.name} left out`)
   const hide = () =>
     run(async () => {
       await setHidden(ctx(), ex.id, true)
@@ -136,9 +142,9 @@ export function ChangeExerciseSheet({ slot, state, today, onClose }: {
               title={slot.today ? 'Changed for today' : saved!.title}
               action={
                 <div className="flex flex-wrap gap-2">
-                  <Button size="sm" className="min-h-11" onClick={() => void run(() => putBack(ctx(), slot), 'Back to your plan.')}>Put it back</Button>
+                  <Button size="sm" className="min-h-11" onClick={() => void run(() => putBack(ctx(), choice, state.plan.dayKey), 'Back to your plan.')}>Put it back</Button>
                   {slot.today && today.length ? (
-                    <Button size="sm" className="min-h-11" onClick={() => void run(() => keepEveryWeek(ctx(), state, today, slot), 'Now part of your weekly plan.')}>Keep it every week</Button>
+                    <Button size="sm" className="min-h-11" onClick={() => void run(() => keepEveryWeek(ctx(), state, today, choice), `Every ${day} day from now on.`)}>Keep it every week</Button>
                   ) : null}
                 </div>
               }

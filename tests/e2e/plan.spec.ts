@@ -36,7 +36,7 @@ test.describe('planner', () => {
     // Experience was skipped, so the plan starts simple.
     await expect(page.getByText(/Foundations \(3 days\)\s*v1/)).toBeVisible()
     await expect(page.getByTestId('week-message')).toContainText('0 of 3 sessions this week')
-    await expect(page.getByText(/No history on this lift yet/).first()).toBeVisible()
+    await expect(page.getByText(/No recent sets to go by/).first()).toBeVisible()
 
     await page.getByRole('button', { name: 'Change plan', exact: true }).click()
     await expect(page.getByRole('radio', { name: /Foundations \(3 days\)/ })).toContainText('Suggested for you')
@@ -119,7 +119,7 @@ test.describe('planner', () => {
     await page.getByTestId('log-set').click()
     const notice = page.getByTestId('adapt-notice')
     await expect(notice).toContainText('Missed reps on the last set')
-    await notice.getByRole('button', { name: 'Apply −5%' }).click()
+    await notice.getByRole('button', { name: /^Use [\d.]+ lb$/ }).click()
     await expect(page.getByText('Remaining sets lowered.')).toBeVisible()
   })
 })

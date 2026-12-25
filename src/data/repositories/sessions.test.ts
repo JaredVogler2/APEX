@@ -29,6 +29,7 @@ import {
   type LogSetInput,
 } from './sessions'
 import type { PlannedSet } from '../records'
+import type { RepoCtx } from '../repo'
 
 const work = (reps: number, lbs: number | null, rest = 180): PlannedSet => ({
   setType: 'working',
@@ -299,6 +300,18 @@ describe('sessions', () => {
     expect((await db.sessions.get(session.id))!.activeSlotId).toBe(next.id)
   })
 
+  it('swaps in only the sets still to do, one for each side when the new exercise is one-sided', async () => {
+    const { ctx, clock, session, bundle } = await setup()
+    const slot = bundle.slots[0]!
+    clock.advance(1000)
+    const { set } = await logSet(ctx, benchSet(session.id, slot.id))
+    clock.advance(1000)
+    await deleteSet(ctx, (await logSet(ctx, benchSet(session.id, slot.id))).set.id)
+    const next = await substituteSlot(ctx, slot.id, 'db-row', 'equipment-busy')
+    expect(next.prescription.map((p) => p.side)).toEqual(slot.prescription.slice(1).flatMap(() => ['left', 'right']))
+    expect((await sessionBundle(ctx.db, session.id))!.sets.map((s) => s.id)).toEqual([set.id])
+  })
+
   it('adds exercises mid-session and skips with a reason', async () => {
     const { ctx, session, bundle, db } = await setup()
     const added = await addSlot(
@@ -494,6 +507,31 @@ describe('fitting a running workout to the time left', () => {
     expect(back).toMatchObject({ status: 'pending', skipReason: null, chosen: true })
     expect(back.prescription).toHaveLength(3)
     expect(back.fullPrescription).toBeUndefined()
+  })
+
+  it('more time never brings back what the athlete left out for pain, nor does taking the fit back', async () => {
+    const pain = {
+      skipped: async (ctx: RepoCtx, id: string) => void (await skipSlot(ctx, id, 'pain')),
+      swapped: async (ctx: RepoCtx, id: string) => void (await substituteSlot(ctx, id, 'chest-supported-row', 'pain')),
+    }
+    for (const [how, leaveOut] of Object.entries(pain))
+      for (const more of ['everything', 'some', 'undo'] as const) {
+        const { ctx, session, slots, now } = await running()
+        const bench = (await slots())[0]!
+        await setActiveSlot(ctx, session.id, bench.id)
+        const { before } = await fitSession(ctx, session.id, 6)
+        expect((await slots())[0]!.fullPrescription).toHaveLength(3)
+        await leaveOut(ctx, bench.id)
+        if (more === 'undo') await undoFit(ctx, before)
+        else await fitSession(ctx, session.id, more === 'everything' ? null : 30)
+        const [after, ...rest] = await slots()
+        expect(after, `${how}, ${more}`).toMatchObject({ exerciseId: 'bench-press', status: 'skipped', skipReason: 'pain' })
+        expect((await now()).activeSlotId, `${how}, ${more}`).not.toBe(bench.id)
+        expect(rest.some((s) => s.exerciseId === 'barbell-row' && s.status === 'pending'), `${how}, ${more}`).toBe(true)
+        // Picked again by hand, it is whole.
+        await setActiveSlot(ctx, session.id, bench.id)
+        expect((await slots())[0]).toMatchObject({ status: 'pending', prescription: bench.prescription })
+      }
   })
 
   it('takes sets the athlete changed as the plan', async () => {

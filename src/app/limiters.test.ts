@@ -153,7 +153,7 @@ describe('what is holding this athlete back?', () => {
     expect(action(answer.items[0], 'edit').edit).toMatchObject({ kind: 'sets', exerciseId: 'db-row', side: 'left' })
     // The same arm behind on another exercise is more evidence, not a second finding.
     expect(answer.items.filter((x) => x.kind === 'side')).toHaveLength(1)
-    expect(answer.items[0]!.evidence).toContainEqual({ label: 'Also behind', value: 'Side-lying external rotation, about 26%' })
+    expect(answer.items[0]!.evidence).toContainEqual({ label: 'Also behind', value: 'Side-lying external rotation, about 25%' })
   })
 
   it('effort that is never logged', async () => {

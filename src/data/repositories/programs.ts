@@ -15,9 +15,15 @@ export async function listPrograms(db: ApexDB): Promise<Program[]> {
   return (await db.programs.orderBy('startedOn').toArray()).filter((p) => p.deletedAt === null)
 }
 
-export async function getActiveProgram(db: ApexDB): Promise<Program | null> {
-  return (await db.programs.where('status').equals('active').toArray()).find((p) => p.deletedAt === null) ?? null
-}
+const newestFirst = (a: Program, b: Program) =>
+  b.startedOn.localeCompare(a.startedOn) || b.createdAt - a.createdAt || b.version - a.version || a.id.localeCompare(b.id)
+const running = (programs: readonly Program[]) => programs.filter((p) => p.status === 'active' && p.deletedAt === null).sort(newestFirst)
+
+/** The plan in force: the newest, should two say they are. */
+export const activeProgram = (programs: readonly Program[]): Program | null => running(programs)[0] ?? null
+
+const runningPrograms = async (db: ApexDB) => running(await db.programs.where('status').equals('active').toArray())
+export const getActiveProgram = async (db: ApexDB): Promise<Program | null> => (await runningPrograms(db))[0] ?? null
 
 export interface ProgramInput {
   templateId: string
@@ -53,17 +59,46 @@ export function programRecord(ctx: RepoCtx, input: ProgramInput, current: Progra
 export async function startProgram(ctx: RepoCtx, input: ProgramInput): Promise<Program> {
   const { db } = ctx
   return tx(ctx, [db.programs], async () => {
-    const current = await getActiveProgram(db)
-    if (current?.templateId === input.templateId) return setMinutes(ctx, current, input.minutesPerSession, input.changeNote)
-    const rec = programRecord(ctx, input, current)
-    if (current) {
-      await db.programs.put({ ...current, status: 'superseded', rev: current.rev + 1, updatedAt: ctx.clock.now() })
-      await writeAudit(ctx, { entity: 'program', entityId: current.id, action: 'update', summary: `Superseded by version ${rec.version}` })
+    const [current = null, ...others] = await runningPrograms(db)
+    if (current?.templateId === input.templateId) {
+      for (const p of others) await supersede(ctx, p, current)
+      return setMinutes(ctx, current, input.minutesPerSession, input.changeNote)
     }
+    const rec = programRecord(ctx, input, current)
+    for (const p of current ? [current, ...others] : []) await supersede(ctx, p, rec)
     await db.programs.add(rec)
     await writeAudit(ctx, { entity: 'program', entityId: rec.id, action: 'create', summary: `Started ${rec.name} (v${rec.version})` })
     return rec
   })
+}
+
+async function supersede(ctx: RepoCtx, old: Program, by: Program): Promise<void> {
+  await ctx.db.programs.put({ ...old, status: 'superseded', rev: old.rev + 1, updatedAt: ctx.clock.now() })
+  await writeAudit(ctx, { entity: 'program', entityId: old.id, action: 'update', summary: `Superseded by ${by.name} (v${by.version})` })
+}
+
+/**
+ * After a restore two plans can be in force: the one set up on this device and the one in the
+ * backup. The plan trained last goes on; without workouts, the newest. The same weekly plan twice is
+ * one block: it counts from the earlier start, with the workouts of both. Null when there was
+ * nothing to settle. Runs inside the restore's transaction.
+ */
+export async function keepOneProgram(ctx: RepoCtx): Promise<Program | null> {
+  const { db } = ctx
+  const plans = await runningPrograms(db)
+  if (plans.length < 2) return null
+  const workouts = (await db.sessions.toArray()).filter((s) => s.programId !== null && s.deletedAt === null && s.status !== 'abandoned')
+  const trained = (p: Program) => Math.max(0, ...workouts.filter((s) => s.programId === p.id).map((s) => s.startedAt))
+  const last = plans.toSorted((a, b) => trained(b) - trained(a) || newestFirst(a, b))[0]!
+  const twins = plans.filter((p) => p.templateId === last.templateId)
+  const first = twins.at(-1)!
+  const now = ctx.clock.now()
+  const kept: Program = first.id === last.id ? last : { ...first, minutesPerSession: last.minutesPerSession, rev: first.rev + 1, updatedAt: now }
+  await db.programs.put(kept)
+  const joined = new Set(twins.map((p) => p.id))
+  for (const s of workouts) if (s.programId !== kept.id && joined.has(s.programId!)) await db.sessions.put({ ...s, programId: kept.id, rev: s.rev + 1, updatedAt: now })
+  for (const p of plans) if (p.id !== kept.id) await supersede(ctx, p, kept)
+  return kept
 }
 
 async function setMinutes(ctx: RepoCtx, current: Program, minutes: number, changeNote: string | null = current.changeNote): Promise<Program> {

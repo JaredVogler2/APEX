@@ -30,7 +30,7 @@ import type { Dashboard } from '../domain/analytics/dashboard'
 import type { CatalogExercise } from '../domain/catalog/types'
 import type { Inventory } from '../domain/catalog/graph'
 import type { ResilienceState } from './useResilience'
-import { getExercise } from '../domain/catalog/catalog'
+import { getExercise, liftFamily } from '../domain/catalog/catalog'
 import { hasMuscleGoal, leftAsIs, planWishes } from '../domain/goals/plan'
 import { comparableKey } from '../domain/lifts/comparable'
 import { dueReviews, inEffect, type ChangeReview, type MeasureSources } from '../domain/planner/changes'
@@ -40,7 +40,7 @@ import { estimateWorkouts } from '../domain/strength/estimate'
 import { compareLifts, nextCheck, type CompareInput, type LiftCheck, type LiftComparison, type LiftEvidence } from '../domain/strength/ratios'
 import { currentGap, sideGaps, type SideGap } from '../domain/strength/sideBalance'
 import { planSession, type PlannerInput, type SessionPlan } from '../domain/planner/generate'
-import { trainingHistory } from '../domain/planner/history'
+import { trainingHistory, type TrainingHistory } from '../domain/planner/history'
 import { COMPETITION } from '../domain/planner/prescribe'
 import { checkKey, regionKey } from '../domain/planner/suggest'
 import {
@@ -324,12 +324,20 @@ export function plannerState(
       e1rmKg: history.estimateKg(COMPETITION[l.lift]) ?? (l.now?.from === 'log' ? l.now.kg : null),
       baseline: latestBaseline(l.lift),
     }
+  // The log the plan works from goes back twelve weeks. A lift left for longer than that still says when
+  // it was last trained, and a set typed in at setup when it was done.
+  const lastDone = (lift: string | null) => {
+    const l = dash.lifts.find((x) => x.lift === lift)
+    const on = l?.points.findLast((p) => p.localDate <= dash.asOf)?.localDate ?? l?.now?.on
+    return on === undefined ? null : Math.max(0, dayNumber(dash.asOf) - dayNumber(on))
+  }
+  const daysSinceTrained: TrainingHistory['daysSinceTrained'] = (id, side) => history.daysSinceTrained(id, side) ?? lastDone(liftFamily(id))
   const recentHeavyLifts = dash.lifts
     .filter((l) => l.points.some((p) => dayNumber(dash.asOf) - dayNumber(p.localDate) <= 1))
     .map((l) => l.lift)
   // Without a weekly plan, still move through the suggested days instead of repeating the first one.
   const dayKey =
-    opts.dayKey ??
+    template.days.find((d) => d.key === opts.dayKey)?.key ??
     review?.nextDay.key ??
     nextPlanDay(template, recent.sessions.filter((s) => s.programId === null)).key
   const activeGoalFocus =
@@ -381,6 +389,7 @@ export function plannerState(
     exposure: res.exposure,
     lifts,
     ...history.plannerFields,
+    daysSinceTrained,
     incrementKg: (id) => {
       const ex = getExercise(id)
       const inc = ex?.increments?.[unit] ?? (unit === 'lb' ? 5 : 2.5)
@@ -423,7 +432,7 @@ export function plannerState(
       : {}),
     avoid: new Set(prefIds('hidden')),
     prefer: new Set(prefIds('favorite')),
-    skip: new Set(today.flatMap((e) => (e.kind === 'remove' || e.kind === 'swap' ? [e.exerciseId] : []))),
+    skip: new Set(today.flatMap((e) => (e.kind === 'remove' || e.kind === 'swap' ? [e.exerciseId] : e.insteadOf ? [e.insteadOf] : []))),
     readiness: opts.readiness,
     recentHeavyLifts,
     leaveAsIs: leftAsIs((r) => declined.has(regionKey(r)), wishes),

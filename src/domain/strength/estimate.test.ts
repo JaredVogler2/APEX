@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { addDays } from '../time/time'
-import { effortEstimate, estimateNow, estimateWorkouts } from './estimate'
+import { anotherSet, effortEstimate, estimateNow, estimateWorkouts, missedReps, shownReps } from './estimate'
 import { liftNow, type BaselineLike } from './goals'
 import type { SeriesPoint } from './series'
 
@@ -23,6 +23,33 @@ describe('what one set shows', () => {
     expect(effortEstimate(set({ reps: 1, rir: 0 }))).toBe(100)
     expect(effortEstimate(set({ reps: 0, completed: false }))).toBeNull()
     expect(effortEstimate(set({ loadKg: null }))).toBeNull()
+  })
+})
+
+describe('fewer reps than planned', () => {
+  const planned = { targetReps: 5, targetRir: 2, targetLoadKg: 80 }
+  it('at a clearly heavier weight is another set: a single counts as a single', () => {
+    const single = set({ loadKg: 97.5, reps: 1, rir: 1, planned })
+    expect([anotherSet(single), missedReps(single), shownReps(single)]).toEqual([true, false, 2])
+    expect(effortEstimate(single)).toBeCloseTo(97.5 * (1 + 2 / 30), 9)
+    // Blank effort: nothing says two were left, as the plan had it for the set of five.
+    expect(effortEstimate(set({ loadKg: 97.5, reps: 1, planned }))).toBe(97.5)
+  })
+  it('at about the planned weight is a miss, and so is any failed attempt', () => {
+    expect(missedReps(set({ loadKg: 82.5, reps: 3, rir: 0, planned }))).toBe(true)
+    expect(missedReps(set({ loadKg: 80, reps: 3, planned }))).toBe(true)
+    expect(missedReps(set({ loadKg: 97.5, reps: 0, completed: false, failedReps: 1, planned }))).toBe(true)
+  })
+  it('is no miss when the athlete stopped with the planned reps in hand', () => {
+    expect(missedReps(set({ loadKg: 80, reps: 4, rir: 1, planned }))).toBe(false)
+    expect(missedReps(set({ loadKg: 80, reps: 4, rir: 0, planned }))).toBe(true)
+    expect(missedReps(set({ loadKg: 80, reps: 4, rpe: 9, planned }))).toBe(false)
+  })
+  it('is another set at an open weight when it is two or more short, but never for body weight', () => {
+    const open = { targetReps: 8, targetRir: 2, targetLoadKg: null }
+    expect(anotherSet(set({ reps: 5, rir: 1, planned: open }))).toBe(true)
+    expect(missedReps(set({ reps: 7, rir: 0, planned: open }))).toBe(true)
+    for (const loadKg of [null, 0]) expect([anotherSet(set({ loadKg, reps: 5, planned: open })), missedReps(set({ loadKg, reps: 5, planned: open }))]).toEqual([false, true])
   })
 })
 

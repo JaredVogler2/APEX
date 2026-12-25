@@ -1,43 +1,83 @@
 /**
  * In-session adaptation: proposals only, each with a reason. Safety first (pain stops the
- * exercise; nothing else is suggested for it), then load (a miss or a much harder set lowers the
- * remaining sets ~5%; a much easier top set allows one small increment on back-offs, never more).
- * Consequential changes need confirmation. Running late is handled in session/refit.ts.
+ * exercise; nothing else is suggested for it), then load. A miss or a much harder set lowers the
+ * remaining sets by about 5%, or by what the set showed when it was far short. A much easier top set
+ * allows one small increment on back-offs, never more, never under a hold and never above a limit.
+ * A set the athlete made heavier on purpose says nothing about the planned ones. One side's sets
+ * never change the other's. Every change needs a tap. Running late is handled in session/refit.ts.
  */
 import type { PlannedSetLike } from '../session/state'
+import { anotherSet, loggedReserve, missedReps, shownReps, type EffortSet } from '../strength/estimate'
+import { farShort, usableLoad } from './progression'
 
-export interface AdaptInput {
+export interface AdaptInput<P extends PlannedSetLike = PlannedSetLike> {
   role: 'main' | 'secondary' | 'accessory' | 'resilience'
-  prescription: readonly PlannedSetLike[]
-  logged: readonly { setType: string; reps: number | null; loadKg: number | null; rir: number | null; completed: boolean; painScore: number | null }[]
+  prescription: readonly P[]
+  /** `planned` is what the plan asked for when the set was logged; null for an extra set. */
+  logged: readonly (Omit<EffortSet, 'planned' | 'rpe'> & { rpe?: number | null; setType: string; painScore: number | null; planned?: PlannedSetLike | null })[]
   incrementKg: number
   safety: 'ok' | 'hold' | 'blocked'
+  maxLoadKg?: number | null
 }
 
-export type Adjustment =
+export type Adjustment<P extends PlannedSetLike = PlannedSetLike> =
   | { kind: 'stop-exercise'; reason: string; consequential: false }
-  | { kind: 'reduce-load'; pct: number; reason: string; consequential: true }
-  | { kind: 'increase-load'; kg: number; reason: string; consequential: true }
+  /** `prescription` is the whole exercise after a yes; `loadKg` the weight of the next set it changes. */
+  | { kind: 'reduce-load' | 'increase-load'; reason: string; consequential: true; loadKg: number; prescription: P[] }
 
-export function adaptSession(i: AdaptInput): Adjustment[] {
-  const out: Adjustment[] = []
+/** Below this share of the planned weight the athlete chose another one; above it, it is the plates at hand. */
+const LIGHTER = 0.95
+
+export function adaptSession<P extends PlannedSetLike>(i: AdaptInput<P>): Adjustment<P>[] {
   if (i.safety === 'blocked' || i.logged.some((s) => (s.painScore ?? 0) >= 4)) {
     return [{ kind: 'stop-exercise', reason: 'Pain or a safety restriction: stop this exercise for today. Don’t push through pain.', consequential: false }]
   }
-  const planned = i.prescription.filter((p) => p.setType !== 'warmup')
   const done = i.logged.filter((s) => s.setType !== 'warmup')
-  const last = done[done.length - 1]
-  const lastPlan = planned[done.length - 1]
-  const remainingSets = planned.length - done.length
-  if (last && lastPlan && remainingSets > 0 && i.role !== 'resilience') {
-    const targetReps = lastPlan.targetReps ?? 0
-    const targetRir = lastPlan.targetRir
-    const missed = !last.completed || (last.reps !== null && last.reps < targetReps)
-    if (missed) out.push({ kind: 'reduce-load', pct: 5, reason: `Missed reps on the last set (${last.reps ?? 0} of ${targetReps}): take about 5% off the remaining sets.`, consequential: true })
-    else if (targetRir !== null && last.rir !== null && last.rir < targetRir - 1) out.push({ kind: 'reduce-load', pct: 5, reason: `Harder than planned (RIR ${last.rir} vs ${targetRir}): about 5% lighter for the remaining sets.`, consequential: true })
-    else if (i.safety === 'ok' && lastPlan.setType === 'top' && targetRir !== null && last.rir !== null && last.rir >= targetRir + 2 && (last.reps ?? 0) >= targetReps) {
-      out.push({ kind: 'increase-load', kg: i.incrementKg, reason: `Top set moved easily (RIR ${last.rir} vs ${targetRir}): back-offs can go up by the smallest jump.`, consequential: true })
-    }
+  const last = done.at(-1)
+  const plan = last?.planned === undefined ? i.prescription.filter((p) => p.setType !== 'warmup')[done.length - 1] : last.planned
+  if (!last || !plan || plan.targetReps === null || last.reps === null || i.role === 'resilience') return []
+  const set: EffortSet = { ...last, rpe: last.rpe ?? null, planned: plan }
+  if (anotherSet(set)) return []
+
+  const { targetReps, targetRir, side } = plan
+  const ahead = (p: P, n: number) => n >= i.logged.length && p.setType !== 'warmup' && (p.side === side || p.side === 'both' || side === 'both')
+  const change = (kind: 'reduce-load' | 'increase-load', reason: string, to: (p: P) => number | null): Adjustment<P>[] => {
+    const prescription = i.prescription.map((p, n) => {
+      const kg = ahead(p, n) ? to(p) : null
+      return kg === null || kg === p.targetLoadKg ? p : { ...p, targetLoadKg: kg }
+    })
+    const next = prescription.find((p, n) => p !== i.prescription[n])
+    return next ? [{ kind, reason, consequential: true, loadKg: next.targetLoadKg!, prescription }] : []
   }
-  return out
+  /** The sets ahead at this share of their planned weight; at the weight just used where the plan left it open. */
+  const lower = (share: number, reason: string) =>
+    change('reduce-load', reason, (p) => {
+      const from = p.targetLoadKg ?? (p.targetReps === targetReps && last.loadKg ? last.loadKg : null)
+      return from === null || from <= 0 ? null : Math.min(from, usableLoad(from * share, i.incrementKg, from))
+    })
+
+  const share = plan.targetLoadKg && last.loadKg ? last.loadKg / plan.targetLoadKg : 1
+  const lighter = share < LIGHTER ? share : 1
+  const shown = shownReps(set)
+  const off = (x: number) => `about ${Math.round(100 * (1 - x))}%`
+  if (missedReps(set)) {
+    const to = lighter * (farShort(shown, targetReps) ?? 0.95)
+    return lower(to, `Missed reps on the last set (${last.reps} of ${targetReps}): take ${off(to)} off the remaining sets.`)
+  }
+  if (targetRir === null) return []
+  const reserve = loggedReserve(set) === null ? null : shown - targetReps
+  if (reserve !== null && reserve <= targetRir - 2)
+    return lower(lighter * 0.95, `Harder than planned (${reserve} left, ${targetRir} planned): ${off(lighter * 0.95)} lighter for the remaining sets.`)
+  if (lighter < 1) {
+    // Sets planned at the same weight follow the athlete's choice by themselves; the others don't.
+    const to = (lighter * (30 + shown)) / (30 + targetReps + targetRir)
+    const others = i.prescription.some((p, n) => ahead(p, n) && p.targetLoadKg !== null && p.targetLoadKg !== plan.targetLoadKg)
+    return others && to <= LIGHTER ? lower(to, `You took less weight than planned: ${off(to)} lighter for the remaining sets fits that.`) : []
+  }
+  if (i.safety === 'ok' && plan.setType === 'top' && reserve !== null && reserve >= targetRir + 2)
+    return change('increase-load', `Top set moved easily (${reserve} left, ${targetRir} planned): back-offs can go up by the smallest jump.`, (p) => {
+      const to = p.setType === 'backoff' && p.targetLoadKg !== null ? p.targetLoadKg + i.incrementKg : null
+      return to !== null && to <= (i.maxLoadKg ?? Infinity) + 1e-6 ? to : null
+    })
+  return []
 }

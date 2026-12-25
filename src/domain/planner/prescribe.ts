@@ -1,16 +1,17 @@
 /**
  * Turns one chosen exercise into planned sets: main and supporting lifts from their scheme,
  * accessories and tendon work from their own rep range or hold time. All targets come from
- * progression.ts, so every weight, rep and second carries its reason.
+ * progression.ts, so every weight, rep and second carries its reason. No set of any kind, warm-ups and
+ * extras included, goes above a weight limit.
  */
 import type { CatalogExercise } from '../catalog/types'
-import { defaultPrescription, defaultRest, expandUnilateral } from '../session/drafts'
+import { defaultPrescription, defaultRest } from '../session/drafts'
 import type { PlannedSetLike } from '../session/state'
 import { epley, loadForReps } from '../strength/e1rm'
 import { SUPPORT_LIFTS } from '../strength/ratios'
 import { warmupRamp } from '../warmup/warmup'
 import type { PlannedSlot, PlannerInput } from './generate'
-import { holdTarget, topTarget, type LoadChange, type Target } from './progression'
+import { breakStep, holdTarget, topTarget, type HoldTarget, type LoadChange, type Target } from './progression'
 import { SCHEMES, type LiftKey, type Phase, type Scheme, type SlotSpec } from './templates'
 
 export interface Work {
@@ -60,6 +61,15 @@ export function accessoryRange(ex: CatalogExercise): [number, number] {
   return [lo, clamp(ex.typical.repRange[1], lo + 2, 20)]
 }
 
+const EPS = 1e-6
+
+/** Every set within a weight limit: at the heaviest weight there is below it, or at the limit itself. */
+function withinLimit(sets: PlannedSetLike[], maxLoadKg: number | null, incrementKg: number): PlannedSetLike[] {
+  if (maxLoadKg === null) return sets
+  const most = Math.floor(maxLoadKg / incrementKg + EPS) * incrementKg || maxLoadKg
+  return sets.map((s) => (s.targetLoadKg !== null && s.targetLoadKg > maxLoadKg + EPS ? { ...s, targetLoadKg: most } : s))
+}
+
 const UNLOADED: Partial<Record<CatalogExercise['loadConvention'], 'bodyweight-plus' | 'other'>> = {
   'bodyweight-plus': 'bodyweight-plus',
   none: 'other',
@@ -92,16 +102,25 @@ export function supportWork(ex: CatalogExercise, input: PlannerInput, phase: Pha
   const base = defaultPrescription(ex, { sets: o.sets, role: o.role })
   if (ex.tracking === 'time') {
     const shortest = ex.resilience?.holdSec ?? ex.typical.repRange[0]
-    const t = holdTarget({
-      range: [shortest, Math.max(shortest, ex.typical.repRange[1])],
-      last: input.lastHold?.(ex.id) ?? null,
-      loadable: ex.loadConvention !== 'none' && ex.loadConvention !== 'band' && ex.loadConvention !== 'assistance',
-      incrementKg: inc,
-      hold: o.hold,
-      easier: phase === 'review' || input.readiness === 'low',
-    })
-    const holds = base.map((s) => ({ ...s, targetDurationSec: t.durationSec, targetLoadKg: t.loadKg }))
-    return { prescription: withExtraSide(holds, o.extraSide), rationale: t.reasons.join(' '), change: t.change }
+    const target = (side?: 'left' | 'right') =>
+      holdTarget({
+        range: [shortest, Math.max(shortest, ex.typical.repRange[1])],
+        last: input.lastHold?.(ex.id, side) ?? null,
+        loadable: ex.loadConvention !== 'none' && ex.loadConvention !== 'band' && ex.loadConvention !== 'assistance',
+        incrementKg: inc,
+        hold: o.hold,
+        easier: phase === 'review' || input.readiness === 'low',
+        daysSinceTrained: input.daysSinceTrained?.(ex.id, side) ?? null,
+      })
+    const planned = (t: HoldTarget, s: PlannedSetLike): PlannedSetLike => ({ ...s, targetDurationSec: t.durationSec, targetLoadKg: t.loadKg })
+    const work = ex.laterality === 'unilateral' ? eachSide(base, target, planned, (t) => [t.loadKg ?? 0, t.durationSec]) : null
+    const t = work?.weaker ?? target()
+    const capped = o.maxLoadKg !== null && (t.loadKg ?? 0) > o.maxLoadKg + EPS
+    return {
+      prescription: withinLimit(withExtraSide(work?.sets ?? base.map((s) => planned(t, s)), o.extraSide), o.maxLoadKg, inc),
+      rationale: `${work?.differ ? EACH_SIDE : ''}${t.reasons.join(' ')}${capped ? CAPPED : ''}`,
+      change: t.change,
+    }
   }
   const range = accessoryRange(ex)
   const rir = o.rir ?? 2
@@ -113,7 +132,7 @@ export function supportWork(ex: CatalogExercise, input: PlannerInput, phase: Pha
       ...topTarget({
         strategy: 'double-progression',
         scheme: { label: '', straight: { sets: o.sets, reps: range[0], repsMax: range[1], rir } },
-        e1rmKg: unloaded ? null : input.exerciseE1rm(ex.id),
+        e1rmKg: unloaded ? null : input.exerciseE1rm(ex.id, side),
         baseline: null,
         last,
         incrementKg: inc,
@@ -121,8 +140,12 @@ export function supportWork(ex: CatalogExercise, input: PlannerInput, phase: Pha
         maxLoadKg: o.maxLoadKg,
         readinessLow: input.readiness === 'low',
         phase,
-        daysSinceTrained: input.daysSinceTrained?.(ex.id) ?? null,
+        daysSinceTrained: input.daysSinceTrained?.(ex.id, side) ?? null,
+        newest: input.newestWork?.(ex.id, side) ?? null,
         repRange: range,
+        steady: o.role === 'resilience',
+        // Worth saying only when the other side has a log.
+        ...(side && input.newestWork?.(ex.id) ? { side } : {}),
         ...(unloaded ? { unloaded } : {}),
       }),
     }
@@ -137,27 +160,35 @@ export function supportWork(ex: CatalogExercise, input: PlannerInput, phase: Pha
   })
   if (ex.laterality !== 'unilateral') {
     const t = target()
-    return { prescription: base.map((s) => planned(t, s)), rationale: t.reasons.join(' '), change: t.change, ...(t.last ? { lastLoadKg: t.last.loadKg } : {}) }
+    return { prescription: withinLimit(base.map((s) => planned(t, s)), o.maxLoadKg, inc), rationale: t.reasons.join(' '), change: t.change, ...(t.last ? { lastLoadKg: t.last.loadKg } : {}) }
   }
-  // One-sided work follows each side's own log, so a weaker arm or leg is never handed the other
-  // side's weight. The weaker side goes first, while the athlete is fresh.
-  const left = target('left')
-  const right = target('right')
-  const differ = Math.abs((left.loadKg ?? 0) - (right.loadKg ?? 0)) > 1e-6
-  const weakerFirst = (left.loadKg ?? 0) <= (right.loadKg ?? 0) ? (['left', 'right'] as const) : (['right', 'left'] as const)
-  const t = weakerFirst[0] === 'left' ? left : right
-  const switchRest = base.find((s) => s.side === 'left')?.restSec ?? 15
-  const fullRest = base.find((s) => s.side === 'right')?.restSec ?? defaultRest(ex, o.role)
-  const pairs = base.filter((s) => s.side === 'left')
-  const sets = pairs.flatMap((s) =>
-    weakerFirst.map((side, i) => planned(side === 'left' ? left : right, { ...s, side, restSec: i === 0 ? switchRest : fullRest })),
-  )
+  const { sets, weaker: t, differ } = eachSide(base, target, planned, (x) => [x.loadKg ?? 0])
   return {
-    prescription: withExtraSide(sets, o.extraSide),
-    rationale: `${differ ? 'Each side follows its own log, weaker side first. ' : ''}${t.reasons.join(' ')}`,
+    prescription: withinLimit(withExtraSide(sets, o.extraSide), o.maxLoadKg, inc),
+    rationale: `${differ ? EACH_SIDE : ''}${t.reasons.join(' ')}`,
     change: t.change,
     ...(t.last ? { lastLoadKg: t.last.loadKg } : {}),
   }
+}
+
+const EACH_SIDE = 'Each side follows its own log, weaker side first. '
+const CAPPED = ' Capped by a restriction.'
+
+/**
+ * One-sided work follows each side's own log, so a weaker arm or leg is never handed the other side's
+ * weight or time. The weaker side goes first, while the athlete is fresh. `size` says how much a target
+ * asks for, most telling number first.
+ */
+function eachSide<T>(base: readonly PlannedSetLike[], target: (side: 'left' | 'right') => T, planned: (t: T, s: PlannedSetLike) => PlannedSetLike, size: (t: T) => number[]) {
+  const of = { left: target('left'), right: target('right') }
+  const right = size(of.right)
+  const diff = size(of.left).map((x, i) => x - right[i]!).find((d) => Math.abs(d) > EPS) ?? 0
+  const order = diff <= 0 ? (['left', 'right'] as const) : (['right', 'left'] as const)
+  const rest = (side: 'left' | 'right') => base.find((s) => s.side === side)?.restSec ?? 15
+  const sets = base
+    .filter((s) => s.side === 'left')
+    .flatMap((s) => order.map((side, i) => planned(of[side], { ...s, side, restSec: rest(i === 0 ? 'left' : 'right') })))
+  return { sets, weaker: of[order[0]], differ: diff !== 0 }
 }
 
 /** Adds one more set on the side that needs it, after a full rest. */
@@ -172,9 +203,10 @@ const LIFT_NAME: Record<LiftKey, string> = { bench: 'bench press', squat: 'back 
 
 /**
  * A test set: warm-ups, then five reps that stop about two short. An untested lift starts at the low
- * end of what is typical for this athlete, so nobody begins too heavy.
+ * end of what is typical for this athlete, so nobody begins too heavy. After weeks without this lift and
+ * the one it is compared with, it starts lighter, as any other work does.
  */
-export function checkWork(ex: CatalogExercise, input: PlannerInput, sets = 1, warm = false): SupportWork {
+export function checkWork(ex: CatalogExercise, input: PlannerInput, sets = 1, warm = false, maxLoadKg: number | null = null): SupportWork {
   const { reps, rir } = SCHEMES.check.straight!
   const inc = Math.max(0.5, input.incrementKg(ex.id))
   const roundDown = (kg: number) => Math.floor(kg / inc + 1e-6) * inc
@@ -183,15 +215,19 @@ export function checkWork(ex: CatalogExercise, input: PlannerInput, sets = 1, wa
   const own = input.exerciseE1rm(ex.id)
   const max = own ?? (against && main !== null ? (main * against.low) / 100 : null)
   const bar = input.barKg(ex.id)
-  const load = max === null ? null : Math.max(bar ?? 0, roundDown(loadForReps(max, reps, rir)))
+  const days = [ex.id, ...(against ? [COMPETITION[against.against]] : [])].flatMap((id) => input.daysSinceTrained?.(id) ?? [])
+  const wanted = max === null ? null : loadForReps(max, reps, rir) * (days.length ? (breakStep(Math.min(...days))?.factor ?? 1) : 1)
+  const start = wanted === null ? null : Math.max(bar ?? 0, roundDown(wanted))
+  const load = start === null || maxLoadKg === null ? start : Math.min(start, roundDown(maxLoadKg) || maxLoadKg)
   const base = { targetDurationSec: null, tempo: null, side: 'both' as const, targetRepsMax: null }
   const warmups = load === null ? [] : warmupRamp({ working: load, bar, round: roundDown, workingReps: reps, ...(warm ? { maxSets: 2 } : {}) })
+  const planned = [
+    ...warmups.map((wu): PlannedSetLike => ({ ...base, setType: 'warmup', targetReps: wu.reps, targetLoadKg: wu.load, targetRir: null, restSec: wu.restSec })),
+    ...Array.from({ length: Math.max(1, sets) }, (): PlannedSetLike => ({ ...base, setType: 'top', targetReps: reps, targetLoadKg: load, targetRir: rir, restSec: defaultRest(ex, 'accessory') })),
+  ]
   return {
-    prescription: [
-      ...warmups.map((wu): PlannedSetLike => ({ ...base, setType: 'warmup', targetReps: wu.reps, targetLoadKg: wu.load, targetRir: null, restSec: wu.restSec })),
-      ...Array.from({ length: Math.max(1, sets) }, (): PlannedSetLike => ({ ...base, setType: 'top', targetReps: reps, targetLoadKg: load, targetRir: rir, restSec: defaultRest(ex, 'accessory') })),
-    ],
-    rationale: `Test set${against ? `, to compare with your ${LIFT_NAME[against.against]}` : ''}: ${reps} reps with about ${rir} left. Log how many you had left. If it was easy, add weight and do one more.`,
+    prescription: withinLimit(planned, maxLoadKg, inc),
+    rationale: `Test set${against ? `, to compare with your ${LIFT_NAME[against.against]}` : ''}: ${reps} reps with about ${rir} left. Log how many you had left. ${load !== null && load < start! ? CAPPED.trim() : 'If it was easy, add weight and do one more.'}`,
     change: 'new',
   }
 }
@@ -231,9 +267,9 @@ export function buildSlot(w: Work, input: PlannerInput, phase: Phase): PlannedSl
   // A number picked for today is used as it is; the weekly number shrinks in lighter weeks.
   const exact = spec.today ? spec.sets : undefined
 
-  if (spec.scheme === 'check') return { ...common, role: 'accessory', scheme: 'check', ...checkWork(ex, input, spec.sets, w.warm) }
+  if (spec.scheme === 'check') return { ...common, role: 'accessory', scheme: 'check', ...checkWork(ex, input, spec.sets, w.warm, w.maxLoadKg) }
 
-  if (spec.role === 'resilience' || ex.category === 'resilience' || ex.tracking === 'time' || spec.scheme === 'accessory') {
+  if (spec.role === 'resilience' || ex.category === 'resilience' || ex.tracking === 'time' || spec.scheme === 'accessory' || ex.laterality === 'unilateral') {
     const role = spec.role === 'resilience' || ex.category === 'resilience' ? 'resilience' : 'accessory'
     const work = supportWork(ex, input, phase, {
       sets: exact ?? (role === 'resilience' ? (spec.sets ?? 2) : reviewSets(spec.sets ?? scheme.straight?.sets ?? 3, phase)),
@@ -274,11 +310,15 @@ export function buildSlot(w: Work, input: PlannerInput, phase: Phase): PlannedSl
     readinessLow: input.readiness === 'low',
     phase,
     daysSinceTrained: input.daysSinceTrained?.(ex.id) ?? null,
+    newest: input.newestWork?.(ex.id) ?? null,
   })
   rationale.push(...target.reasons)
   const sets: PlannedSetLike[] = []
   const base = { targetDurationSec: null, tempo: ex.resilience?.tempo ?? null, side: 'both' as const }
   const load = target.loadKg
+  // What a trial adds to a lift waits for a normal week, a normal day and a lift that is free to go up.
+  const full = phase !== 'review' && input.readiness !== 'low' && !w.hold
+  const moreSets = full ? w.moreSets : Math.min(0, w.moreSets)
   // Warm-ups: a full ramp before main work, a short one before a second lift, a search for the weight
   // when there is none yet.
   const warmsUp = spec.role === 'main' || w.coldStart
@@ -294,11 +334,12 @@ export function buildSlot(w: Work, input: PlannerInput, phase: Phase): PlannedSl
   }
   if (scheme.top) {
     sets.push({ ...base, setType: 'top', targetReps: scheme.top.reps, targetRepsMax: null, targetLoadKg: load, targetRir: target.rir, restSec: rest({ reps: scheme.top.reps, rir: target.rir }) })
-    if (w.extra.includes('heavy-single') && e1rm !== null)
-      sets.push({ ...base, setType: 'top', targetReps: 1, targetRepsMax: null, targetLoadKg: roundDown(Math.min(loadForReps(e1rm, 1, 2), (load ?? 0) * 1.08)), targetRir: 2, restSec: rest({ reps: 1, rir: 2 }) })
+    const single = e1rm === null || load === null ? 0 : roundDown(Math.min(loadForReps(e1rm, 1, 2), load * 1.08, w.maxLoadKg ?? Infinity))
+    if (full && w.extra.includes('heavy-single') && single > (load ?? 0) + EPS)
+      sets.push({ ...base, setType: 'top', targetReps: 1, targetRepsMax: null, targetLoadKg: single, targetRir: 2, restSec: rest({ reps: 1, rir: 2 }) })
     // One work set in total means the top set alone.
     const backoffs = spec.sets !== undefined ? spec.sets - 1 : scheme.backoff!.sets
-    const n = backoffs === 0 || exact ? backoffs : Math.max(1, fewer(reviewSets(backoffs, phase), w) + w.moreSets - (input.readiness === 'low' ? 1 : 0))
+    const n = backoffs === 0 || exact ? backoffs : Math.max(1, fewer(reviewSets(backoffs, phase), w) + moreSets - (input.readiness === 'low' ? 1 : 0))
     // The weight that really leaves one more rep than the top set, so the plan and the bar agree. When
     // the last top set was harder than planned, what it showed counts, not what the plan hoped for.
     const back = { reps: scheme.backoff!.reps, rir: target.rir + 1 }
@@ -309,17 +350,17 @@ export function buildSlot(w: Work, input: PlannerInput, phase: Phase): PlannedSl
       sets.push({ ...base, setType: 'backoff', targetReps: back.reps, targetRepsMax: null, targetLoadKg: backoffLoad, targetRir: back.rir, restSec: rest(back) })
   } else {
     const st = scheme.straight!
-    const n = exact ?? Math.max(1, fewer(reviewSets(spec.sets ?? st.sets, phase), w) + w.moreSets - (spec.role === 'main' && input.readiness === 'low' ? 1 : 0))
+    const n = exact ?? Math.max(1, fewer(reviewSets(spec.sets ?? st.sets, phase), w) + moreSets - (spec.role === 'main' && input.readiness === 'low' ? 1 : 0))
     for (let i = 0; i < n; i++)
       sets.push({ ...base, setType: 'working', targetReps: st.reps, targetRepsMax: target.repsMax, targetLoadKg: load, targetRir: target.rir, restSec: rest({ reps: st.reps, rir: target.rir }) })
   }
-  if (w.extra.includes('technique') && load !== null)
+  if (full && w.extra.includes('technique') && load !== null)
     for (let i = 0; i < 2; i++)
       sets.push({ ...base, setType: 'working', targetReps: 3, targetRepsMax: null, targetLoadKg: roundDown(load * 0.8), targetRir: 4, restSec: rest({ reps: 3, rir: 4 }) })
   return {
     ...common,
     role: spec.role,
-    prescription: ex.laterality === 'unilateral' ? expandUnilateral(sets) : sets,
+    prescription: withinLimit(sets, w.maxLoadKg, inc),
     rationale: rationale.join(' '),
     change: target.change,
     ...(last ? { lastLoadKg: last.loadKg } : {}),

@@ -1,6 +1,6 @@
 # ADR 0017 — Progression follows the log, and every athlete starts with a plan
 
-Date: 2026-12-25 · Status: accepted
+Date: 2026-12-25 · Status: accepted · Break, limit and side rules refined by ADR 0030
 
 ## Context
 Following the plan exactly made it get easier every week. Top-set targets came from an estimated max

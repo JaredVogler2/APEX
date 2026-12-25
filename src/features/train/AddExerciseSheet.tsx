@@ -22,6 +22,7 @@ export function AddExerciseSheet({ state, onClose }: { state: PlannerState; onCl
   const [picked, setScope] = useState<'today' | 'week'>('today')
   const [sets, setSets] = useState(3)
   const [times, setTimes] = useState(2)
+  const [busy, setBusy] = useState(false)
   const days = state.template.days
   const has = (id: string) => days.filter((d) => d.slots.some((s) => s.exerciseId === id))
   // An exercise that is in today's workout can still go on more days.
@@ -31,13 +32,15 @@ export function AddExerciseSheet({ state, onClose }: { state: PlannerState; onCl
   const landsOn = ex ? [...has(ex.id).map((d) => d.key), ...spreadDays(days, ex, times)] : []
 
   async function add() {
-    if (!ex) return
+    if (!ex || busy) return
+    setBusy(true)
     try {
       const edit = { kind: 'add' as const, exerciseId: ex.id, sets }
       const undo = await (scope === 'today' ? changeForToday(ctx(), state, [edit]) : changeEveryWeek(ctx(), state, { ...edit, timesPerWeek: Math.min(times, days.length) }))
       onClose()
       toast({ message: `${ex.name} added ${scope === 'today' ? 'for today' : 'to your plan'}.`, action: { label: 'Undo', run: undo } })
     } catch (e) {
+      setBusy(false)
       toast({ message: e instanceof RepoError ? e.userMessage : 'Could not add it. Try again.', tone: 'bad' })
     }
   }
@@ -52,7 +55,7 @@ export function AddExerciseSheet({ state, onClose }: { state: PlannerState; onCl
         ex ? (
           <div className="flex gap-2">
             <Button variant="ghost" icon="chevronLeft" onClick={() => setEx(null)}>Back</Button>
-            <Button variant="primary" className="flex-1" disabled={check?.mode === 'blocked'} onClick={() => void add()}>
+            <Button variant="primary" className="flex-1" loading={busy} disabled={check?.mode === 'blocked'} onClick={() => void add()}>
               {scope === 'today' ? 'Add for today' : 'Add every week'}
             </Button>
           </div>

@@ -23,7 +23,7 @@ import { listInterventions } from '../data/repositories/interventions'
 import { listPlanEdits } from '../data/repositories/planEdits'
 import { readFueling } from '../data/repositories/fueling'
 import { getProfile, listBaselines, listGoals } from '../data/repositories/profile'
-import { listPrograms } from '../data/repositories/programs'
+import { activeProgram, listPrograms } from '../data/repositories/programs'
 import { readFeelings } from '../data/repositories/readiness'
 import { listExperiments } from '../data/repositories/experiments'
 import { getActiveSession } from '../data/repositories/sessions'
@@ -139,7 +139,7 @@ export async function buildCoachEnv(
   const unit = profile?.unitSystem ?? 'lb'
   const judged = plateauState(dashboard, resilience, interventions, unit, { programs, profile, planEdits, prefs, experiments, inventory: inventoryOf(equipment), feelings })
   const exercises = allExercises()
-  const program = programs.find((p) => p.status === 'active') ?? null
+  const program = activeProgram(programs)
   const programSessions = program
     ? ((await db.sessions.toArray()).filter((s) => s.programId === program.id) as SessionRecord[])
     : []

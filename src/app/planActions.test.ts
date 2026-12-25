@@ -89,7 +89,53 @@ describe('changes for every week', () => {
     expect(activeEdits(await listPlanEdits(db))).toEqual([])
   })
 
-  it('a test set is for today; kept every week it becomes an ordinary exercise', async () => {
+  const press = { kind: 'swap' as const, exerciseId: 'db-bench', withExerciseId: 'machine-chest-press' }
+
+  it('a second swap for today still knows the lift it replaces', async () => {
+    const { db, ctx } = await onboardedDb()
+    await changeForToday(ctx, view(), [swap])
+    await changeForToday(ctx, view(), [press])
+    const today = (await getSetting(db, SETTINGS.today))!.edits
+    expect(today).toMatchObject([{ kind: 'swap', exerciseId: 'bench-press', withExerciseId: 'machine-chest-press', dayKey: 'U1' }])
+
+    const undo = await putBack(ctx, { exerciseId: 'machine-chest-press', today: true }, 'U1')
+    expect((await getSetting(db, SETTINGS.today))!.edits).toEqual([])
+    await undo()
+
+    await keepEveryWeek(ctx, view(), today, { exerciseId: 'machine-chest-press' })
+    expect(activeEdits(await listPlanEdits(db))).toMatchObject([{ kind: 'swap', exerciseId: 'bench-press', withExerciseId: 'machine-chest-press', dayKey: 'U1' }])
+    expect((await getSetting(db, SETTINGS.today))!.edits).toEqual([])
+  })
+
+  it('kept every week, a swap keeps the sets chosen for it', async () => {
+    const { db, ctx } = await onboardedDb()
+    await changeForToday(ctx, view(), [swap])
+    await changeForToday(ctx, view(), [{ kind: 'sets', exerciseId: 'db-bench', sets: 5 }])
+    const undo = await keepEveryWeek(ctx, view(), (await getSetting(db, SETTINGS.today))!.edits, { exerciseId: 'db-bench' })
+    const saved = activeEdits(await listPlanEdits(db))
+    expect(applyEdits(apex4, saved, getExercise).template.days[0]!.slots[0]).toMatchObject({ exerciseId: 'db-bench', sets: 5 })
+    await undo()
+    expect(activeEdits(await listPlanEdits(db))).toEqual([])
+    expect((await getSetting(db, SETTINGS.today))!.edits).toHaveLength(2)
+  })
+
+  it('what is put back or kept on one day leaves the other days alone', async () => {
+    const { db, ctx } = await onboardedDb()
+    await changeForToday(ctx, view(), [swap])
+    await changeForToday(ctx, view({ plan: { dayKey: 'U2' } }), [swap])
+    await putBack(ctx, { exerciseId: 'db-bench', today: true }, 'U2')
+    expect((await getSetting(db, SETTINGS.today))!.edits).toMatchObject([{ withExerciseId: 'db-bench', dayKey: 'U1' }])
+  })
+
+  it('keeping what stands in for the plan’s own extra work leaves that extra out today', async () => {
+    const { db, ctx } = await onboardedDb()
+    await changeForToday(ctx, view(), [{ kind: 'add', exerciseId: 'db-curl', sets: 2, insteadOf: 'rear-delt-fly' }])
+    await keepEveryWeek(ctx, view(), (await getSetting(db, SETTINGS.today))!.edits, { exerciseId: 'db-curl' })
+    expect(activeEdits(await listPlanEdits(db))).toMatchObject([{ kind: 'add', exerciseId: 'db-curl', sets: 2, dayKey: 'U1' }])
+    expect((await getSetting(db, SETTINGS.today))!.edits).toMatchObject([{ kind: 'remove', exerciseId: 'rear-delt-fly', dayKey: 'U1' }])
+  })
+
+  it('a test set is for today; kept every week it becomes an ordinary exercise on that day', async () => {
     const { db, ctx } = await onboardedDb()
     await changeForToday(ctx, view(), [{ kind: 'add', exerciseId: 'romanian-deadlift', check: true }])
     const today = (await getSetting(db, SETTINGS.today))!.edits
@@ -97,7 +143,7 @@ describe('changes for every week', () => {
     expect(applyEdits(apex4, today, getExercise).template.days[0]!.slots.find((s) => s.exerciseId === 'romanian-deadlift')).toMatchObject({ scheme: 'check' })
     await keepEveryWeek(ctx, view(), today, { exerciseId: 'romanian-deadlift' })
     const [saved] = activeEdits(await listPlanEdits(db))
-    expect(saved).toMatchObject({ kind: 'add', exerciseId: 'romanian-deadlift', timesPerWeek: 2, dayKey: null })
+    expect(saved).toMatchObject({ kind: 'add', exerciseId: 'romanian-deadlift', sets: null, dayKey: 'U1' })
     expect(saved).not.toHaveProperty('check', true)
     const weekly = applyEdits(apex4, [saved!], getExercise).template.days.flatMap((d) => d.slots).filter((s) => s.exerciseId === 'romanian-deadlift')
     expect(weekly.length).toBeGreaterThan(0)

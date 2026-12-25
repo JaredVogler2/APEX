@@ -5,7 +5,7 @@
  */
 import { getExercise } from '../../domain/catalog/catalog'
 import type { PlanVerdict } from '../../domain/planner/editReview'
-import { mergeEdit, type PlanEdit } from '../../domain/planner/edits'
+import { changesNothing, mergeEdit, type PlanEdit } from '../../domain/planner/edits'
 import { templateById } from '../../domain/planner/templates'
 import { addDays, dayNumber, localDateOf, type LocalDate } from '../../domain/time/time'
 import type { ApexDB } from '../db'
@@ -117,6 +117,10 @@ async function end(ctx: RepoCtx, ids: readonly string[], endReason: 'stopped' | 
   }
 }
 
+const JUST_NOW = 60_000
+const SAME = ['kind', 'exerciseId', 'withExerciseId', 'dayKey', 'templateId', 'sets', 'timesPerWeek', 'side'] as const
+const sameChange = (a: PlanEditRecord, b: PlanEditDraft) => SAME.every((k) => (a[k] ?? null) === (b[k] ?? null))
+
 /** Saves an accepted change. `templateId` is the plan the athlete was looking at. */
 export function acceptPlanEdit(ctx: RepoCtx, draft: PlanEditDraft, templateId: string): Promise<PlanEditResult> {
   const base = templateById(templateId)
@@ -124,6 +128,9 @@ export function acceptPlanEdit(ctx: RepoCtx, draft: PlanEditDraft, templateId: s
   return tx(ctx, [ctx.db.planEdits], async () => {
     const active = activeEdits(await listPlanEdits(ctx.db))
     const scoped = { ...draft, templateId: draft.dayKey ? templateId : null }
+    // The same change again, by a double tap or in another tab, counts once, and either Undo takes it back.
+    const same = active.findLast((e) => sameChange(e, scoped))
+    if (same && changesNothing(base, active, scoped)) return { created: ctx.clock.now() - same.createdAt < JUST_NOW ? same : null, endedIds: [] }
     const merged = mergeEdit(base, active, scoped)
     if (active.length - merged.end.length >= MAX_ACTIVE) throw new RepoError('state', `You have ${MAX_ACTIVE} plan changes. Stop one before adding another.`)
     await end(ctx, merged.end, 'replaced')

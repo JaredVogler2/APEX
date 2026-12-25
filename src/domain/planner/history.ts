@@ -6,12 +6,14 @@
  *    and a blank is taken as planned. Progression then asks for two clean sessions, not one.
  *  - Deliberately light sessions (lighter week, low readiness) are not mistaken for lost strength.
  *  - Back-offs, drop sets and warm-ups never set the next target.
+ *  - A set the athlete made heavier on purpose counts for the reps it had, never for the planned ones.
+ *  - One-sided work: each side has its own history, made of its own sets and those done with both.
  */
 import { getExercise, liftFamily } from '../catalog/catalog'
 import type { CatalogExercise } from '../catalog/types'
-import { effortEstimate, ESTIMATE_DAYS, estimateNow, isMainWork, loggedReserve, missedReps } from '../strength/estimate'
+import { anotherSet, effortEstimate, ESTIMATE_DAYS, estimateNow, isMainWork, loggedReserve, missedReps, shownReps } from '../strength/estimate'
 import { dayNumber, type LocalDate } from '../time/time'
-import type { LastHold, LastSet } from './progression'
+import type { LastHold, LastSet, NewestWork } from './progression'
 
 export interface LoggedWork {
   sessionId: string
@@ -33,15 +35,21 @@ export interface LoggedWork {
     targetRepsMax: number | null
     targetRir: number | null
     targetDurationSec: number | null
+    targetLoadKg?: number | null
   } | null
 }
+
+export type OneSide = 'left' | 'right'
 
 export interface LastSetQuery {
   repsMax?: number | null
   /** The effort this kind of set normally asks for (lighter week and low readiness not included). */
   rir?: number
-  side?: 'left' | 'right'
+  side?: OneSide
 }
+
+/** Work done with one side, or with both at once. */
+const doneWith = (side: OneSide | undefined) => (s: LoggedWork) => !side || s.side === undefined || s.side === 'both' || s.side === side
 
 /** A comparable set older than this no longer anchors the next target. */
 export const ANCHOR_DAYS = 42
@@ -91,6 +99,8 @@ export const estimateSessions = (sets: readonly LoggedWork[], asOf: LocalDate): 
 interface SessionAnchor {
   loadKg: number
   reps: number
+  /** Reps its best set at that weight showed, done and left. */
+  shown: number
   rir: number | null
   plannedRir: number | null
   missed: boolean
@@ -109,6 +119,7 @@ function anchorOf(sets: readonly LoggedWork[]): SessionAnchor {
   return {
     loadKg: heaviest,
     reps: Math.min(...at.map((s) => s.reps ?? 0)),
+    shown: Math.max(...at.map(shownReps)),
     rir: reserves.length ? Math.min(...reserves) : null,
     plannedRir: planned.length ? Math.max(...planned) : null,
     missed: at.some(missedReps),
@@ -124,13 +135,9 @@ function anchorOf(sets: readonly LoggedWork[]): SessionAnchor {
  */
 export function lastWork(sets: readonly LoggedWork[], reps: number, asOf: LocalDate, q: LastSetQuery = {}): LastSet | null {
   const since = dayNumber(asOf) - ANCHOR_DAYS
-  const eligible = sets.filter(
-    (s) =>
-      canAnchor(s) &&
-      s.reps !== null &&
-      dayNumber(s.localDate) >= since &&
-      (!q.side || s.side === undefined || s.side === 'both' || s.side === q.side),
-  )
+  const eligible = sets
+    .filter((s) => canAnchor(s) && s.reps !== null && dayNumber(s.localDate) >= since && doneWith(q.side)(s))
+    .map((s) => (anotherSet(s) ? { ...s, planned: null } : s))
   const top = q.repsMax ?? reps
   const plannedReps = (s: LoggedWork) => s.planned?.targetReps ?? null
   const inRange = (s: LoggedWork, slack: number) => s.reps! >= reps - slack && s.reps! <= top + slack
@@ -159,8 +166,10 @@ function anchorFrom(comparable: readonly LoggedWork[], q: LastSetQuery): LastSet
     .slice(0, idx)
     .some((a) => a.plannedRir !== null && q.rir !== undefined && a.plannedRir > q.rir && (a.missed || (a.rir !== null && a.rir <= a.plannedRir - 2)))
   return {
+    ...(same[1] ? { previousDate: same[1].localDate } : {}),
     loadKg: last.loadKg,
     reps: last.reps,
+    shownReps: last.shown,
     rir: last.rir,
     missed: last.missed,
     plannedRir: last.plannedRir,
@@ -192,19 +201,21 @@ export function lastHold(sets: readonly LoggedWork[], asOf: LocalDate): LastHold
 }
 
 export interface TrainingHistory {
-  estimateKg: (exerciseId: string) => number | null
+  estimateKg: (exerciseId: string, side?: OneSide) => number | null
   /** The workouts an estimate rests on, oldest first. */
   estimateSessions: (exerciseId: string) => { id: string; on: LocalDate }[]
   lastSet: (exerciseId: string, reps: number, q?: LastSetQuery) => LastSet | null
-  lastHold: (exerciseId: string) => LastHold | null
+  lastHold: (exerciseId: string, side?: OneSide) => LastHold | null
   /** Days since this exercise, or another version of the same competition lift, was trained. */
-  daysSinceTrained: (exerciseId: string) => number | null
+  daysSinceTrained: (exerciseId: string, side?: OneSide) => number | null
+  newestWork: (exerciseId: string, side?: OneSide) => NewestWork | null
   /** The same answers under the names PlannerInput uses. */
   plannerFields: {
     lastSet: TrainingHistory['lastSet']
     lastHold: TrainingHistory['lastHold']
     exerciseE1rm: TrainingHistory['estimateKg']
     daysSinceTrained: TrainingHistory['daysSinceTrained']
+    newestWork: TrainingHistory['newestWork']
   }
 }
 
@@ -218,31 +229,67 @@ export function trainingHistory(
   comparable: (s: LoggedWork) => boolean = () => true,
 ): TrainingHistory {
   const byExercise = new Map<string, LoggedWork[]>()
-  const lastByExercise = new Map<string, number>()
-  const lastByLift = new Map<string, number>()
+  /** Days an exercise was trained, by side; days a competition lift was trained in any version. */
+  const daysOf = new Map<string, Set<number>>()
+  const liftDays = new Map<string, Set<number>>()
+  const add = <T>(to: Map<string, Set<T>>, key: string, value: T) => void (to.get(key)?.add(value) ?? to.set(key, new Set([value])))
   const today = dayNumber(asOf)
   for (const s of sets) {
     const day = dayNumber(s.localDate)
     if (day > today || !isWork(s)) continue
-    lastByExercise.set(s.exerciseId, Math.max(day, lastByExercise.get(s.exerciseId) ?? -Infinity))
+    add(daysOf, `${s.exerciseId}|${s.side ?? 'both'}`, day)
     const lift = liftFamily(s.exerciseId)
-    if (lift) lastByLift.set(lift, Math.max(day, lastByLift.get(lift) ?? -Infinity))
+    if (lift) add(liftDays, lift, day)
     if (!comparable(s)) continue
     const list = byExercise.get(s.exerciseId)
     if (list) list.push(s)
     else byExercise.set(s.exerciseId, [s])
   }
-  const of = (id: string) => byExercise.get(id) ?? []
-  const estimateKg = (id: string) => (carriesNoLoad(getExercise(id)) ? null : planningEstimate(of(id), asOf))
-  const last = (id: string, reps: number, q?: LastSetQuery) => {
-    const ex = getExercise(id)
-    return lastWork(carriesNoLoad(ex) ? of(id) : of(id).filter((s) => s.loadKg !== null), reps, asOf, q)
-  }
-  const hold = (id: string) => lastHold(of(id), asOf)
-  const daysSinceTrained = (id: string) => {
+  const of = (id: string, side?: OneSide) => (byExercise.get(id) ?? []).filter(doneWith(side))
+  /** Days with this exercise, or another version of its competition lift, oldest first. */
+  const trainedDays = (id: string, side?: OneSide): number[] => {
     const lift = liftFamily(id)
-    const day = Math.max(lastByExercise.get(id) ?? -Infinity, lift ? (lastByLift.get(lift) ?? -Infinity) : -Infinity)
-    return Number.isFinite(day) ? today - day : null
+    const own = (['both', 'left', 'right'] as const).filter((x) => !side || x === 'both' || x === side)
+    return [...new Set([...own.flatMap((x) => [...(daysOf.get(`${id}|${x}`) ?? [])]), ...(lift ? (liftDays.get(lift) ?? []) : [])])].sort((a, b) => a - b)
+  }
+  const daysSinceTrained = (id: string, side?: OneSide) => {
+    const last = trainedDays(id, side).at(-1)
+    return last === undefined ? null : today - last
+  }
+  /**
+   * The longest rest the exercise had before its workout on a day, counted from the last comparable
+   * workout before it, and the longest one since.
+   */
+  const restsAround = (id: string, on: LocalDate, side?: OneSide, previous?: LocalDate) => {
+    const day = dayNumber(on)
+    const days = trainedDays(id, side)
+    const longest = (xs: readonly number[]) => (xs.length > 1 ? Math.max(...xs.slice(1).map((d, i) => d - xs[i]!)) : null)
+    const from = previous === undefined ? (days.findLast((d) => d < day) ?? day) : dayNumber(previous)
+    return {
+      daysBefore: longest(days.filter((d) => d >= from && d <= day)),
+      restSince: longest([...days.filter((d) => d >= day), today]) ?? 0,
+    }
+  }
+  const estimateKg = (id: string, side?: OneSide) => (carriesNoLoad(getExercise(id)) ? null : planningEstimate(of(id, side), asOf))
+  const last = (id: string, reps: number, q?: LastSetQuery): LastSet | null => {
+    const work = carriesNoLoad(getExercise(id)) ? of(id) : of(id).filter((s) => s.loadKg !== null)
+    const found = lastWork(work, reps, asOf, q)
+    return found && { ...found, ...restsAround(id, found.localDate!, q?.side, found.previousDate) }
+  }
+  const hold = (id: string, side?: OneSide): LastHold | null => {
+    const found = lastHold(of(id, side), asOf)
+    return found && { ...found, ...restsAround(id, found.localDate!, side) }
+  }
+  const newestWork = (id: string, side?: OneSide): NewestWork | null => {
+    const work = of(id, side).filter((s) => s.loadKg !== null && s.loadKg > 0)
+    const [newest, previous] = bySession(work)
+    if (!newest) return null
+    const shown = newest.map(effortEstimate).filter((x): x is number => x !== null)
+    return {
+      showedKg: shown.length && !newest.some((s) => canAnchor(s) && missedReps(s)) ? Math.max(...shown) : null,
+      ...restsAround(id, newest[0]!.localDate, side, previous?.[0]!.localDate),
+      heaviestKg: Math.max(...work.map((s) => s.loadKg!)),
+    }
   }
   return {
     estimateKg,
@@ -250,6 +297,7 @@ export function trainingHistory(
     lastSet: last,
     lastHold: hold,
     daysSinceTrained,
-    plannerFields: { lastSet: last, lastHold: hold, exerciseE1rm: estimateKg, daysSinceTrained },
+    newestWork,
+    plannerFields: { lastSet: last, lastHold: hold, exerciseE1rm: estimateKg, daysSinceTrained, newestWork },
   }
 }

@@ -8,7 +8,7 @@ import { deloadWindows, isTrial, listInterventions } from '../data/repositories/
 import { listPrefs } from '../data/repositories/exercises'
 import { listExperiments } from '../data/repositories/experiments'
 import { activeEdits, listPlanEdits } from '../data/repositories/planEdits'
-import { listPrograms } from '../data/repositories/programs'
+import { activeProgram, listPrograms } from '../data/repositories/programs'
 import { readFeelings, type Feelings } from '../data/repositories/readiness'
 import type { ExercisePref, Experiment, Intervention, PlanEditRecord, Profile, Program } from '../data/records'
 import { REGION_TISSUES } from '../domain/body/regions'
@@ -128,7 +128,7 @@ export function plateauState(
   { programs, profile, planEdits = [], prefs = [], experiments = [], inventory, feelings }: TrainingPlanLike,
 ): PlateauState {
   const level = levelOf(profile?.experience ?? 'unknown')
-  const program = programs.find((p) => p.status === 'active')
+  const program = activeProgram(programs)
   const base = (program && templateById(program.templateId)) || defaultTemplate(level, profile?.trainingDaysPerWeek ?? null)
   const edits = activeEdits(planEdits)
   const { template } = applyEdits(base, edits, getExercise)

@@ -32,9 +32,9 @@ import { addBalanceWork, chooseExtraWork, MAX_EXERCISES } from './balance'
 import { coverRules, coverScore, withPlanned, type RegionTargets } from './coverage'
 import { fitToTime, type Trim } from './fit'
 import { schemeAfterSwap } from './edits'
-import type { LastSetQuery } from './history'
+import type { LastSetQuery, OneSide } from './history'
 import { buildSlot, COMPETITION, supportWork, type Work } from './prescribe'
-import type { LastHold, LastSet, LoadChange } from './progression'
+import type { LastHold, LastSet, LoadChange, NewestWork } from './progression'
 import { swapOptions } from './swapOptions'
 import { tendonReason, tendonWorkFor, tissuesFor, type TendonPlan } from './tendon'
 import { restOfWeek, type WeekContext } from './week'
@@ -62,11 +62,13 @@ export interface PlannerInput {
   /** Last comparable top/working set of an exercise at about `reps` reps (see history.ts). */
   lastSet: (exerciseId: string, reps: number, query?: LastSetQuery) => LastSet | null
   /** Last timed hold or carry of an exercise. */
-  lastHold?: (exerciseId: string) => LastHold | null
+  lastHold?: (exerciseId: string, side?: OneSide) => LastHold | null
   /** Days since the exercise (or its competition lift) was last trained. */
-  daysSinceTrained?: (exerciseId: string) => number | null
-  /** Estimated max for any exercise with logged history (accessories, variations). */
-  exerciseE1rm: (exerciseId: string) => number | null
+  daysSinceTrained?: (exerciseId: string, side?: OneSide) => number | null
+  /** What the newest workout with an exercise showed and the heaviest recent weight. */
+  newestWork?: (exerciseId: string, side?: OneSide) => NewestWork | null
+  /** Estimated max for any exercise with logged history (accessories, variations), of one side if asked. */
+  exerciseE1rm: (exerciseId: string, side?: OneSide) => number | null
   incrementKg: (exerciseId: string) => number
   barKg: (exerciseId: string) => number | null
   interventions: readonly LiftChange[]
@@ -317,6 +319,12 @@ function planDay(input: PlannerInput, others?: MuscleSets): SessionPlan {
     const check = checkExercise(ex, constraints)
     const noEquipment = !!input.inventory && input.inventory.kinds.size > 0 && !equipmentAvailable(ex, input.inventory)
     const unwanted = !!input.avoid?.has(ex.id) && !spec.editId && !spec.today
+    // A test of another exercise says nothing, and neither does one of a sore area.
+    if (spec.scheme === 'check' && (check.mode !== 'ok' || noEquipment)) {
+      const sore = check.mode === 'ok' ? null : soreArea(ex, constraints)
+      warnings.push(`${ex.name}: the test set waits ${check.mode === 'ok' ? 'until you have the equipment' : sore ? `after your check-in: it loads your ${REGION_WORD[sore]}` : 'because of symptoms or a restriction'}.`)
+      continue
+    }
     if (check.mode === 'blocked' || noEquipment || unwanted) {
       const sore = check.mode === 'blocked' ? soreArea(ex, constraints) : null
       const alt = swapOptions(ex, wanted, { inventory, constraints, exclude: used, prefer: input.prefer }, 1)[0]?.exercise
@@ -376,9 +384,7 @@ function planDay(input: PlannerInput, others?: MuscleSets): SessionPlan {
   trimmed.push(...built.filter(tooMuch).map((s) => ({ exerciseId: s.exerciseId, what: exName(pool, s.exerciseId), reason: 'Lighter week: optional accessory left out' })))
   // A shorter focus prescription may use this optional slot even when its usual exercise is
   // too long for today's budget. Remember its prescription before the time pass trims it.
-  const originalAccessory = input.goalFocus || input.autoGoalWork
-    ? slots.findLast((slot) => slot.role === 'accessory' && slot.optional)
-    : undefined
+  const originalAccessory = input.goalFocus || input.autoGoalWork ? slots.findLast(givesWay) : undefined
 
   // The tendon work this week still needs.
   for (const d of input.tendon ? tendonWorkFor(input.tendon, day.key) : []) {
@@ -426,7 +432,8 @@ function planDay(input: PlannerInput, others?: MuscleSets): SessionPlan {
     const lifts = [...new Set(works.flatMap((w) => (w.spec.lift ? [w.spec.lift] : [])))]
     const extras = suggestConditioning({ pool: wanted.filter((e) => !complete.some((s) => s.exerciseId === e.id)), exposure: input.exposure, constraints, inventory: input.inventory, mainLifts: lifts, liftContext: 'today', maxSec: 6 * 60, covered: new Set(input.tendon?.items.flatMap((i) => i.tissues)) })
     for (const s of extras) {
-      const work = supportWork(s.exercise, input, phase, { sets: 2, role: 'resilience', hold: false, maxLoadKg: null })
+      const check = checkExercise(s.exercise, constraints)
+      const work = supportWork(s.exercise, input, phase, { sets: 2, role: 'resilience', hold: check.mode === 'hold', maxLoadKg: check.maxLoadKg })
       const slot: PlannedSlot = { exerciseId: s.exercise.id, role: 'resilience', priority: 4, optional: true, from: 'suggested', ...work, rationale: `${s.reason}. ${work.rationale}`.trim() }
       if (!tooMuch(slot) && complete.length < MAX_EXERCISES && complete.filter((x) => x.role === 'resilience').length < 2 && estimate([...complete, slot]).total <= budgetSec) complete.push(slot)
     }
@@ -436,6 +443,9 @@ function planDay(input: PlannerInput, others?: MuscleSets): SessionPlan {
   if (plan.feasible && budgetSec - plan.estimate.total > 12 * 60) plan.notes.push('Finishes early — that’s fine; extra filler isn’t added.')
   return plan
 }
+
+/** Optional work of the plan itself. What the athlete picked or agreed to stays. */
+const givesWay = (s: PlannedSlot) => s.role === 'accessory' && s.optional && !s.today && !s.editId && s.from !== 'plateau'
 
 function applyGoalFocus(input: PlannerInput, plan: SessionPlan, originalAccessory: PlannedSlot | undefined): SessionPlan {
   const automatic = input.goalFocus ? undefined : input.autoGoalWork
@@ -492,15 +502,16 @@ function applyGoalFocus(input: PlannerInput, plan: SessionPlan, originalAccessor
   }
   const index = existingIdx >= 0
     ? existingIdx
-    : plan.slots.findLastIndex((slot) => slot.role === 'accessory' && slot.optional)
+    : plan.slots.findLastIndex(givesWay)
+  // With nothing of the plan's own to trade for, the work is added if there is room.
   const sourceSlot = plan.slots[index] ?? originalAccessory
-  if (!sourceSlot) return defer('there is no optional accessory slot in today’s plan.')
+  if (!sourceSlot && plan.slots.length >= MAX_EXERCISES) return defer('today’s workout is full.')
 
   // Retain a compatible prescription when the movement is already scheduled. New focus work
   // trades for existing accessory sets and is kept submaximal, using catalog rests and tracking.
   const sets = Math.min(
     plan.phase === 'review' || maintenance ? 1 : input.goalFocus?.setsPerSession ?? 2,
-    sourceSlot.prescription.filter((set) => set.side !== 'left').length,
+    sourceSlot?.prescription.filter((set) => set.side !== 'left').length ?? Infinity,
   )
   const work = supportWork(ex, input, plan.phase, { sets, role: 'accessory', hold: false, maxLoadKg: null, rir: 3 })
   const prescription = existing && ex.tracking !== 'time' ? existing.prescription : work.prescription
@@ -523,12 +534,11 @@ function applyGoalFocus(input: PlannerInput, plan: SessionPlan, originalAccessor
   const estimate = estimateSession(slots.map((slot) => itemOf(input.pool.find((e) => e.id === slot.exerciseId)!, slot.prescription)), input.timeModel)
   if (estimate.total > plan.budgetSec) return defer(`${exerciseLabel} does not fit today’s time budget.`)
 
-  const replacedName = exName(input.pool, sourceSlot.exerciseId)
-  const notes = existing || sourceSlot.exerciseId === ex.id
+  const purpose = automatic ? (maintenance ? 'focus maintenance' : 'optional goal work') : 'your goal focus'
+  const replaced = sourceSlot && exName(input.pool, sourceSlot.exerciseId)
+  const notes = existing || sourceSlot?.exerciseId === ex.id
     ? plan.notes
-    : [...plan.notes, automatic
-        ? `${ex.name} replaces ${replacedName} as ${maintenance ? 'focus maintenance' : 'optional goal work'}.`
-        : `For your goal focus, ${ex.name} replaces ${replacedName}.`]
-  const trimmed = index >= 0 ? plan.trimmed : plan.trimmed.filter((item) => item.exerciseId !== sourceSlot.exerciseId)
+    : [...plan.notes, !replaced ? `${ex.name} is added as ${purpose}.` : automatic ? `${ex.name} replaces ${replaced} as ${purpose}.` : `For ${purpose}, ${ex.name} replaces ${replaced}.`]
+  const trimmed = index >= 0 ? plan.trimmed : plan.trimmed.filter((item) => item.exerciseId !== sourceSlot?.exerciseId)
   return { ...plan, slots, estimate, notes, trimmed, goalWork: { status: 'scheduled' } }
 }

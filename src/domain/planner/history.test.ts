@@ -61,6 +61,16 @@ describe('last comparable work', () => {
     expect(lastWork([set(43, { plan: [5, 2] })], 5, DAY)).toBeNull()
   })
 
+  it('goes on from the sets of five after a day the athlete did a heavy single instead', () => {
+    const plan = (kg: number) => ({ targetReps: 5, targetRir: 2, targetRepsMax: null, targetDurationSec: null, targetLoadKg: kg })
+    const sets = [set(3, { loadKg: 120, reps: 1, rir: 1, planned: plan(102.5) }), set(7, { rir: 2, planned: plan(100) })]
+    expect(lastWork(sets, 5, DAY, { rir: 2 })).toMatchObject({ loadKg: 100, reps: 5, missed: false })
+    // The single is still the best sign of a max there is.
+    expect(planningEstimate(sets, DAY)).toBeCloseTo(120 * (1 + 2 / 30), 5)
+    // It does steer the next single.
+    expect(lastWork(sets, 1, DAY)).toMatchObject({ loadKg: 120, reps: 1 })
+  })
+
   it('keeps each side separate for one-sided exercises', () => {
     const sets = [set(3, { side: 'left', loadKg: 20 }), set(3, { side: 'right', loadKg: 30 })]
     expect(lastWork(sets, 5, DAY, { side: 'left' })?.loadKg).toBe(20)
@@ -102,6 +112,27 @@ describe('training history', () => {
   })
   it('never estimates a max for body-weight or band work', () => {
     expect(trainingHistory([set(2, { exerciseId: 'pull-up', loadKg: 0, reps: 8 })], DAY).estimateKg('pull-up')).toBeNull()
+  })
+  it('knows the rest before and since the work a weight comes from', () => {
+    const plan = { plan: [5, 2] as [number, number], rir: 2 }
+    // Every three weeks, with a light day in between that is no comparable work.
+    const h = trainingHistory([set(21, plan), set(42, plan), set(9, { exerciseId: 'paused-bench', reps: 8 })], DAY)
+    expect(h.lastSet('bench-press', 5, { rir: 2 })).toMatchObject({ loadKg: 100, daysBefore: 21, restSince: 12 })
+    expect(trainingHistory([set(30, plan)], DAY).lastSet('bench-press', 5, { rir: 2 })).toMatchObject({ daysBefore: null, restSince: 30 })
+  })
+  it('answers for one side from its own sets', () => {
+    const row = (daysAgo: number, side: 'left' | 'right', loadKg: number, reps = 8) => set(daysAgo, { exerciseId: 'db-row', setType: 'working', side, loadKg, reps, rir: 2 })
+    const h = trainingHistory([row(50, 'left', 20), row(5, 'right', 30), row(12, 'right', 27.5)], DAY)
+    expect(h.estimateKg('db-row', 'left')).toBeCloseTo(20 * (1 + 10 / 30), 5)
+    expect(h.estimateKg('db-row', 'right')).toBeCloseTo(30 * (1 + 10 / 30), 5)
+    expect([h.daysSinceTrained('db-row', 'left'), h.daysSinceTrained('db-row', 'right'), h.daysSinceTrained('db-row')]).toEqual([50, 5, 5])
+    expect(h.newestWork('db-row', 'right')).toEqual({ showedKg: 30 * (1 + 10 / 30), daysBefore: 7, restSince: 5, heaviestKg: 30 })
+  })
+  it('takes no strength from a newest workout that missed its reps', () => {
+    const missed = set(4, { reps: 3, rir: 0, planned: { targetReps: 5, targetRir: 2, targetRepsMax: null, targetDurationSec: null, targetLoadKg: 100 } })
+    const h = trainingHistory([missed, set(11, { plan: [5, 2], loadKg: 102.5 })], DAY)
+    expect(h.newestWork('bench-press')).toMatchObject({ showedKg: null, heaviestKg: 102.5, daysBefore: 7, restSince: 4 })
+    expect(h.newestWork('deadlift')).toBeNull()
   })
   it('does not look into the future', () => {
     expect(trainingHistory([set(-1)], DAY).daysSinceTrained('bench-press')).toBeNull()

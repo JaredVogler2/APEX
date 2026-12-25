@@ -34,6 +34,7 @@ import { defaultPrescription, roleFor } from '../../domain/session/drafts'
 import {
   activeElapsedSec,
   initialDraft,
+  setBefore,
   isPaused,
   lastComparableSet,
   nextOpenSlot,
@@ -188,12 +189,13 @@ export function SessionRunner({ id }: { id: string }) {
         standard: currentStandard,
       })
     : ''
-  const lastInSession = activeSlot
-    ? ([...sets].reverse().find((s) => s.slotId === activeSlot.id && keyOf(s) === currentKey) ?? null)
-    : null
+  const doneHere = activeSlot ? sets.filter((s) => s.slotId === activeSlot.id && keyOf(s) === currentKey) : []
+  const lastInSession = doneHere.at(-1) ?? null
+  const before = setBefore(doneHere, planned?.side)
+  const side = planned?.side
   const lastComparable = useMemo(
-    () => (history && ex ? lastComparableSet(history, ex, currentKey, id) : null),
-    [history, ex, id, currentKey],
+    () => (history && ex ? lastComparableSet(history, ex, currentKey, id, side) : null),
+    [history, ex, id, currentKey, side],
   )
 
   const baseline = useMemo(() => {
@@ -238,7 +240,7 @@ export function SessionRunner({ id }: { id: string }) {
     }
     const init = initialDraft({
       planned,
-      lastInSession,
+      lastInSession: before,
       lastComparable,
       baseline,
       toUnit: (kg) => toUnit(kg, loading.unit),
@@ -263,13 +265,13 @@ export function SessionRunner({ id }: { id: string }) {
           : 'both'),
       assistance:
         ex.loadConvention === 'assistance'
-          ? lastInSession?.assistanceKg != null
-            ? toUnit(lastInSession.assistanceKg, loading.unit)
+          ? before?.assistanceKg != null
+            ? toUnit(before.assistanceKg, loading.unit)
             : lastComparable?.assistanceKg != null
               ? toUnit(lastComparable.assistanceKg, loading.unit)
               : null
           : null,
-      band: lastInSession?.bandLabel ?? lastComparable?.bandLabel ?? null,
+      band: before?.bandLabel ?? lastComparable?.bandLabel ?? null,
       source: init.source,
     })
   }, [
@@ -279,6 +281,7 @@ export function SessionRunner({ id }: { id: string }) {
     loading,
     planned,
     lastInSession,
+    before,
     lastComparable,
     baseline,
     baselines,
@@ -355,6 +358,7 @@ export function SessionRunner({ id }: { id: string }) {
   const readOnly = lock.state !== 'held'
   const unit = loading?.unit ?? unitPref
   const own = activeSlot ? sets.filter((s) => s.slotId === activeSlot.id) : []
+  const safety = resilience && ex ? checkExercise(ex, resilience.constraints) : null
   const say = (e: unknown, fallback: string) => toast({ message: e instanceof RepoError ? e.userMessage : fallback, tone: 'bad' })
 
   /** Shows an exercise: the next one to do, or a finished one to correct or add to. */
@@ -413,7 +417,7 @@ export function SessionRunner({ id }: { id: string }) {
     }
   }
 
-  async function applyAdjustment(a: Adjustment) {
+  async function applyAdjustment(a: Adjustment<PlannedSet>) {
     if (!activeSlot || !ex) return
     if (a.kind === 'stop-exercise') {
       try {
@@ -424,13 +428,7 @@ export function SessionRunner({ id }: { id: string }) {
       }
       return
     }
-    const inc = unitPref === 'lb' ? (ex.increments?.lb ?? 5) * 0.45359237 : (ex.increments?.kg ?? 2.5)
-    const next = activeSlot.prescription.map((p, i) => {
-      if (i < own.length || p.setType === 'warmup' || p.targetLoadKg === null) return p
-      if (a.kind === 'reduce-load') return { ...p, targetLoadKg: Math.max(0, Math.floor((p.targetLoadKg * (1 - a.pct / 100)) / inc + 1e-9) * inc) }
-      return p.setType === 'backoff' ? { ...p, targetLoadKg: p.targetLoadKg + a.kg } : p
-    })
-    await changeSets(activeSlot, next, a.kind === 'reduce-load' ? 'Remaining sets lowered.' : 'Back-offs nudged up.')
+    await changeSets(activeSlot, a.prescription, a.kind === 'reduce-load' ? 'Remaining sets lowered.' : 'Back-offs nudged up.')
   }
 
   async function doLog(d: Draft | null = draft) {
@@ -650,16 +648,18 @@ export function SessionRunner({ id }: { id: string }) {
                 </div>
               ) : null}
               {resilience ? <SafetyNotice ex={ex} constraints={resilience.constraints} onSwap={() => setSheet('swap')} /> : null}
-              {resilience && !readOnly && progress && progress.logged > 0 ? (
+              {safety && !readOnly && progress && progress.logged > 0 ? (
                 <AdaptNotice
                   key={`${activeSlot.id}:${progress.logged}`}
                   adjustments={adaptSession({
                     role: activeSlot.role,
                     prescription: activeSlot.prescription,
-                    logged: own.map((x) => ({ setType: x.setType, reps: x.reps, loadKg: x.loadKg, rir: x.rir ?? (x.rpe !== null ? 10 - x.rpe : null), completed: x.completed, painScore: x.painScore })),
+                    logged: own,
                     incrementKg: unitPref === 'lb' ? (ex.increments?.lb ?? 5) * 0.45359237 : (ex.increments?.kg ?? 2.5),
-                    safety: checkExercise(ex, resilience.constraints).mode,
+                    safety: safety.mode,
+                    maxLoadKg: safety.maxLoadKg,
                   })}
+                  unit={unitPref}
                   onApply={(a) => applyAdjustment(a)}
                 />
               ) : null}

@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import { getExercise } from '../../domain/catalog/catalog'
+import { applyEdits } from '../../domain/planner/edits'
+import { templateById } from '../../domain/planner/templates'
 import { applyImport, buildExport, previewImport } from '../exportImport'
 import { onboardedDb, testCtx, testDb } from '../../test/fixtures'
 import { acceptPlanEdit, activeEdits, declinePlanEdit, listPlanEdits, reviewPlanEdit, settledKeys, stopPlanEdit, suggestionSettled, undoEditReview, undoPlanEdit, type PlanEditDraft } from './planEdits'
@@ -52,10 +55,42 @@ describe('plan changes', () => {
 
   it('re-sizing keeps the purpose, the prediction and the review date', async () => {
     const { db, ctx, clock } = await onboardedDb()
-    await acceptPlanEdit(ctx, raises, 'apex-4')
+    await acceptPlanEdit(ctx, { ...raises, exerciseId: 'rear-delt-fly' }, 'apex-4')
     clock.advance(7 * DAY)
-    const { created } = await acceptPlanEdit(ctx, { kind: 'sets', exerciseId: 'lateral-raise', sets: 2, purpose: 'preference', origin: 'athlete', title: 'Lateral raise: 2 sets', reason: '' }, 'apex-4')
-    expect(created).toMatchObject({ kind: 'add', sets: 2, purpose: 'muscle', origin: 'balance', startedOn: '2026-11-02', reviewOn: '2026-11-30', prediction: raises.prediction })
+    const resize = (exerciseId: string): PlanEditDraft => ({ kind: 'sets', exerciseId, sets: 2, purpose: 'preference', origin: 'athlete', title: 'Lateral raise: 2 sets', reason: '' })
+    const { created } = await acceptPlanEdit(ctx, resize('rear-delt-fly'), 'apex-4')
+    const kept = { purpose: 'muscle', origin: 'balance', startedOn: '2026-11-02', reviewOn: '2026-11-30', prediction: raises.prediction }
+    expect(created).toMatchObject({ kind: 'add', sets: 2, ...kept })
+    expect(activeEdits(await listPlanEdits(db))).toHaveLength(1)
+  })
+
+  it('re-sizing an addition that is also in the plan itself reaches every day, and leaves its review alone', async () => {
+    const { db, ctx } = await onboardedDb()
+    await acceptPlanEdit(ctx, raises, 'apex-4')
+    await acceptPlanEdit(ctx, { kind: 'sets', exerciseId: 'lateral-raise', sets: 2, purpose: 'preference', origin: 'athlete', title: 'Lateral raise: 2 sets', reason: '' }, 'apex-4')
+    const active = activeEdits(await listPlanEdits(db))
+    expect(active).toMatchObject([{ kind: 'add', sets: 3, reviewOn: '2026-11-30' }, { kind: 'sets', sets: 2 }])
+    expect(applyEdits(templateById('apex-4')!, active, getExercise).template.days.flatMap((d) => d.slots.filter((s) => s.exerciseId === 'lateral-raise').map((s) => s.sets))).toEqual([2, 2])
+  })
+
+  it('the same change from two taps or two tabs counts once, and either Undo takes it back', async () => {
+    for (const draft of [swap, raises, { ...swap, kind: 'remove' as const, withExerciseId: null }, { ...swap, kind: 'sets' as const, withExerciseId: null, sets: 4 }]) {
+      const { db, ctx } = await onboardedDb()
+      const [a, b] = await Promise.all([acceptPlanEdit(ctx, draft, 'apex-4'), acceptPlanEdit(ctx, draft, 'apex-4')])
+      expect(activeEdits(await listPlanEdits(db))).toHaveLength(1)
+      expect(b).toEqual({ created: a.created, endedIds: [] })
+      await undoPlanEdit(ctx, { createdId: b.created!.id, endedIds: b.endedIds })
+      expect(activeEdits(await listPlanEdits(db))).toEqual([])
+    }
+  })
+
+  it('asking again later for what is already in the plan changes nothing, and neither does its Undo', async () => {
+    const { db, ctx, clock } = await onboardedDb()
+    await acceptPlanEdit(ctx, raises, 'apex-4')
+    clock.advance(DAY)
+    const again = await acceptPlanEdit(ctx, raises, 'apex-4')
+    expect(again).toEqual({ created: null, endedIds: [] })
+    await undoPlanEdit(ctx, { createdId: null, endedIds: [] })
     expect(activeEdits(await listPlanEdits(db))).toHaveLength(1)
   })
 
