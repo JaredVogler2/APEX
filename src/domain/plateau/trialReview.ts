@@ -111,8 +111,10 @@ export function reviewTrial(t: TrialLike, s: TrialSources): TrialReview {
       const at = (keep: (day: number) => boolean) => l.points.filter((p) => p.estimate !== null && dayNumber(p.localDate) <= dayNumber(s.asOf) && keep(dayNumber(p.localDate))).map((p) => p.estimate!)
       const before = at((d) => d < from && d >= from - BEFORE_DAYS)
       const after = at((d) => d >= from)
-      const best = s.reports.find((r) => r.lift === l.lift)?.analysis.metrics.bestDate ?? null
-      return { lift: l.lift, before, after, newBest: before.length > 0 && best !== null && dayNumber(best) >= from }
+      const best = s.reports.find((r) => r.lift === l.lift)?.analysis.metrics.newBestOn ?? null
+      // Beyond chance, and higher than what is shown next to it.
+      const newBest = best !== null && dayNumber(best) >= from && before.length > 0 && after.length > 0 && Math.max(...after) > Math.max(...before)
+      return { lift: l.lift, before, after, newBest }
     })
   const workouts = rows.reduce((n, r) => n + r.after.length, 0)
   const which = t.liftKey === 'all' ? 'lifts' : name(t.liftKey)

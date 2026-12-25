@@ -26,6 +26,7 @@ test.describe('what’s holding you back', () => {
 
     const title = action(page).getByRole('heading')
     const first = (await title.textContent())!.trim()
+    await expect(action(page)).toContainText('Next look: ')
     await action(page).getByRole('button', { name: 'Not now' }).click()
     await expect(page.getByText('Okay. APEX looks for something else.')).toBeVisible()
     await expect(title).not.toHaveText(first)
@@ -40,6 +41,43 @@ test.describe('what’s holding you back', () => {
     await page.getByRole('button', { name: 'Undo', exact: true }).click()
     await expect(answer(page).getByTestId('running-changes')).toHaveCount(0)
     await expect(title).toHaveText(first)
+  })
+
+  test('“not now” to everything says so, and what was put aside can come back', async ({ page }) => {
+    await onboardWithLifts(page)
+    await seedWorkouts(page, stalledBench())
+    await page.goto('/progress')
+    const title = action(page).getByRole('heading')
+    const first = (await title.textContent())!.trim()
+    const clear = answer(page).getByTestId('limiter-clear')
+    // One no at a time, until there is nothing left to suggest.
+    const top = answer(page).getByTestId('limiter')
+    for (let n = 0; n < 15 && !(await clear.count()); n++) {
+      const before = await top.allInnerTexts()
+      await top.getByRole('button', { name: 'Not now' }).click()
+      await expect.poll(() => top.allInnerTexts()).not.toEqual(before)
+    }
+    await expect(clear.getByRole('heading', { name: 'Nothing new to suggest' })).toBeVisible()
+    await expect(clear).toContainText('Your bench press still isn’t going up.')
+    await expectAccessible(page)
+    await answer(page).getByRole('button', { name: /^Show the .*I put aside$/ }).click()
+    await expect(title).toHaveText(first)
+    await expect(answer(page).getByTestId('limiters-bring-back')).toHaveCount(0)
+  })
+
+  test('longer workouts are suggested once, without a day on which APEX checks them', async ({ page }) => {
+    await onboardWithLifts(page)
+    await seedWorkouts(page, stalledBench())
+    await page.goto('/train/plan')
+    await page.getByRole('button', { name: 'Change plan', exact: true }).click()
+    await page.getByLabel('Minutes per session', { exact: true }).fill('30')
+    await page.getByRole('button', { name: 'Save minutes' }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await page.goto('/progress')
+    await expect(action(page).getByRole('heading', { name: /^Plan \d+-minute workouts$/ })).toBeVisible()
+    await expect(action(page)).not.toContainText('Next look')
+    await answer(page).getByText('Your bench press has stopped improving').click()
+    await expect(answer(page).getByTestId('limiter-more').getByTestId('limiter-action').getByRole('heading')).toHaveText('Make room first')
   })
 
   test('a new athlete is told what to log, and pain always comes first', async ({ page }) => {

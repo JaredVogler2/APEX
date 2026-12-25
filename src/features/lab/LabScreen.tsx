@@ -18,7 +18,7 @@ import {
   type ScenarioResult,
 } from '../../domain/lab/compare'
 import type { LiftKey } from '../../domain/lab/experiment'
-import { TEMPLATES } from '../../domain/planner/templates'
+import { SESSION_MINUTES, TEMPLATES } from '../../domain/planner/templates'
 import { formatLocalDate } from '../../domain/time/time'
 import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/Icon'
@@ -444,7 +444,7 @@ function CompareSection() {
           <label className="block space-y-1">
             <span className="text-[14px] font-semibold">Minutes per session</span>
             <Select value={String(minutes)} onChange={(e) => setAltMin(e.target.value)}>
-              {[30, 40, 50, 60, 75, 90].map((m) => (
+              {[...new Set([...SESSION_MINUTES, 90, currentMin])].sort((a, b) => a - b).map((m) => (
                 <option key={m} value={m}>
                   {m} min
                 </option>

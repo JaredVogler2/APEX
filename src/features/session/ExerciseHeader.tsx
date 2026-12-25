@@ -12,7 +12,7 @@ import type { LoadingContext } from './loading'
 
 const ROLE: Record<Slot['role'], string> = { main: 'Main lift', secondary: 'Supporting', accessory: 'Accessory', resilience: 'Tendon & stability' }
 
-const effort = (s: SetLog) => (s.rir != null ? ` @ RIR ${s.rir}` : s.rpe != null ? ` @ RPE ${s.rpe}` : '')
+const effort = (s: SetLog) => `${s.rir != null ? ` @ RIR ${s.rir}` : s.rpe != null ? ` @ RPE ${s.rpe}` : ''}${s.reps === 0 ? ' (missed)' : s.failedReps ? ` · ${s.failedReps} missed` : ''}`
 
 /**
  * The exercise and what was done last time. Why it is here and how it is judged only show before its
@@ -59,7 +59,14 @@ export function ExerciseHeader({
         <div className="min-w-0 flex-1">
           <h1 id="ex-name" className="text-[22px] font-bold leading-tight">{ex.name}</h1>
           <p className="num mt-0.5 text-[14px] leading-snug text-text-2">
-            {lastComparable ? `Last: ${formatLoggedSet(lastComparable, unit)}${effort(lastComparable)} · ${formatLocalDate(lastComparable.localDate)}` : 'No comparable sets yet'}
+            {lastComparable ? (
+              <>
+                Last: {formatLoggedSet(lastComparable, unit)}
+                {effort(lastComparable)}&nbsp;· <span className="whitespace-nowrap">{formatLocalDate(lastComparable.localDate)}</span>
+              </>
+            ) : (
+              'No comparable sets yet'
+            )}
           </p>
         </div>
         <IconButton icon="arrowLeftRight" label="Swap exercise" onClick={onSwap} variant="secondary" />

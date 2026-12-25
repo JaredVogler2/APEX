@@ -122,7 +122,7 @@ describe('the on-device review', () => {
 
   it('says so when nothing is in the way, and names what goes up', async () => {
     const { r } = await review(CASES.onTrack)
-    expect(r.answer.headline).toBe('Nothing is holding you back right now. Keep going.')
+    expect(r.answer.headline).toBe('Nothing stands out.')
     expect(r.answer.summary).toMatch(/Bench.*\. .*[Ss]quat.*\.$/)
     expect(r.proposals).toEqual([])
   })

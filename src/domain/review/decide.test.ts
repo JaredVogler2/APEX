@@ -7,7 +7,7 @@ import { decisionWords } from './words'
 const asOf = '2026-11-23'
 const item = (kind: LimiterKind, action: 'edit' | 'trial' | 'plan' | 'open' | null = 'trial'): Limiter =>
   ({ key: kind, kind, title: `About ${kind}`, why: 'Because.', action: action && { type: action } }) as Limiter
-const answer = (items: Limiter[], state: LimiterAnswer['state'] = 'holding'): LimiterAnswer => ({ state, items, trying: ['bench'], waitingFor: 'change', good: [], unclear: [], needs: [] })
+const answer = (items: Limiter[], state: LimiterAnswer['state'] = 'holding'): LimiterAnswer => ({ state, items, trying: ['bench'], waitingFor: 'change', stuck: [], aside: [], good: [], unclear: [], needs: [] })
 const change = (over: Partial<PlanChange> = {}): PlanChange => ({
   id: 'c', kind: 'plan', title: 'Lateral raise on Day A', why: '', by: 'Muscle balance', since: '2026-11-02', reviewOn: '2026-12-07', due: false, paused: false, note: null, exerciseId: null, kept: false, ...over,
 })
@@ -66,5 +66,18 @@ describe('the one decision of the week', () => {
     const words = (lifts: LimiterAnswer['unclear'][number]['lift'][]) => decisionWords({ kind: 'steady' }, { ...answer([], 'on-track'), unclear: lifts.map((lift) => ({ lift, text: '' })) })
     expect(words(['bench'])).toEqual({ title: 'Nothing stands out so far', text: 'Good and bad days still hide whether your bench press goes up. Keep going: every workout makes it clearer.' })
     expect(words(['bench', 'squat']).text).toContain('whether your bench press and squat go up')
+  })
+
+  it('says it when a lift can’t be judged yet, or when the answer was put aside', () => {
+    const words = (over: Partial<LimiterAnswer>, state: LimiterAnswer['state'] = 'on-track') => decisionWords({ kind: 'steady' }, { ...answer([], state), ...over })
+    expect(words({ needs: [{ lift: 'deadlift', text: '2 more workouts to judge it' }] })).toEqual({ title: 'Nothing stands out so far', text: 'There aren’t enough recent workouts to judge your deadlift yet.' })
+    // A no isn't the same as "all is well".
+    expect(decide([], [], 'aside')).toEqual({ kind: 'steady' })
+    expect(words({ stuck: [{ lift: 'bench', text: '' }], aside: ['stall:bench'] }, 'aside')).toEqual({
+      title: 'Nothing new to suggest',
+      text: 'Your bench press still isn’t going up. You turned down or stopped what APEX suggested. It comes back in a few weeks if nothing changes.',
+    })
+    expect(words({ stuck: [{ lift: 'bench', text: '' }, { lift: 'squat', text: '' }] }, 'aside').text).toMatch(/^Your bench press and squat still aren’t going up\./)
+    expect(words({ aside: ['effort'] }, 'aside').text).toMatch(/^There is still something to gain, but you turned down or stopped/)
   })
 })

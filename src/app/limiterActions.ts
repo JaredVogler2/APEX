@@ -3,10 +3,11 @@
  * athlete makes the change on its own screen, and both can be undone.
  */
 import type { RepoCtx } from '../data/repo'
-import type { InterventionDraft } from '../data/repositories/interventions'
+import { takeBackRejected, type InterventionDraft } from '../data/repositories/interventions'
+import { takeBackDecline } from '../data/repositories/planEdits'
 import { getSetting, setSetting } from '../data/repositories/settings'
 import { SETTINGS } from '../data/settings'
-import type { Limiter, LimiterAction } from '../domain/insights/limiters'
+import type { Limiter, LimiterAction, LimiterAnswer } from '../domain/insights/limiters'
 import { acceptChange, declineChange, declineTrial, startLighterWeek, startPlan, startTrial, type PlanView, type Undo } from './planActions'
 import { limiterHideKey } from './useLimiters'
 
@@ -49,6 +50,15 @@ export async function declineLimiter(ctx: RepoCtx, item: Limiter): Promise<Undo>
   if (a?.type === 'edit') return declineChange(ctx, a.edit)
   if (a?.type === 'trial' && a.lift !== 'all') return declineTrial(ctx, trialDraft(item, a))
   return putAside(ctx, limiterHideKey(item.key), item.kind === 'all-lifts' ? TOGETHER_DAYS : AWAY_DAYS[a?.type ?? 'open'])
+}
+
+/** Takes back every "not now" and "no" to what was put aside, so it shows up again with all it suggested. */
+export async function bringBack(ctx: RepoCtx, { aside, stuck }: Pick<LimiterAnswer, 'aside' | 'stuck'>): Promise<void> {
+  const away = new Set(aside.map(limiterHideKey))
+  const hidden = await getSetting(ctx.db, SETTINGS.suggestionsHidden)
+  await setSetting(ctx, SETTINGS.suggestionsHidden, Object.fromEntries(Object.entries(hidden).filter(([id]) => !away.has(id))))
+  for (const key of aside) await takeBackDecline(ctx, key)
+  for (const { lift } of stuck) await takeBackRejected(ctx, lift)
 }
 
 /** Hides a suggestion for some days. */

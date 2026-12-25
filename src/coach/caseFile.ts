@@ -98,7 +98,7 @@ export async function caseFile(env: CoachEnv): Promise<ToolResult & { data: Case
       heaviestSingleDone: l.bestSingleAllTime !== null ? kg(l.bestSingleAllTime) : null,
       neededForGoal: l.targetKg !== null ? est(l.targetKg) : null,
       trend: l.trend.slopePerWeek !== null ? formatTrend(l.trend.slopePerWeek, unit) : 'not enough workouts to say',
-      lastNewBest: m?.bestDate ? { on: day(m.bestDate), weeksAgo: m.weeksSinceBest, workoutsSince: m.exposuresSinceBest } : null,
+      lastNewBest: m?.newBestOn ? { on: day(m.newBestOn), trainingWeeksSince: m.weeksSinceNewBest, workoutsSince: m.exposuresSinceNewBest } : null,
       againstWhatWasExpected: check ? `${CHECK_RESULT[check.result]}. ${checkText(check, est)}` : null,
       setsPerWeek: { lastFourFullWeeks: setsPerWeek(lift, lastFour), theFourBefore: setsPerWeek(lift, starts.slice(-8, -4)) },
       daysWithTendonWork: `${lastFour.reduce((t, w) => t + (metrics(w)?.tendonDays[lift] ?? 0), 0)} in the last ${lastFour.length} full weeks`,

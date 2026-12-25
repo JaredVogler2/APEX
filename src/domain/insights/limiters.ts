@@ -8,19 +8,19 @@
  * first. Nothing changes until the athlete accepts it. Pure.
  */
 import type { Dashboard, LiftSummary } from '../analytics/dashboard'
-import { muscleBalance, REGION_INFO, regionOfExercise, type BodyRegionId } from '../body/muscleBalance'
+import { lastWeeks, muscleBalance, recentWeeks, REGION_INFO, regionOfExercise, type BodyRegionId } from '../body/muscleBalance'
 import { REGION_TISSUES, REGION_WORD } from '../body/regions'
 import { exerciseName, getExercise, inSentence } from '../catalog/catalog'
 import { inEffect } from '../planner/changes'
 import { regionWeight, targetsFor } from '../planner/coverage'
-import { fixSide, liftFix, liftKey, muscleFix, setsAWeek, sideKey, type PlanContext } from '../planner/fixes'
-import { inWords } from '../words'
+import { covers, fixSide, hasExtraSet, liftFix, liftKey, muscleFix, setsAWeek, sideKey, type PlanContext } from '../planner/fixes'
+import { capitalized, inWords } from '../words'
 import { regionKey, type SuggestedEdit } from '../planner/suggest'
 import { recommendedTemplate, templateById, type Level, type LiftKey } from '../planner/templates'
 import { tendonWithoutRoom } from '../planner/tendon'
 import { liftSets } from '../planner/week'
 import { LIFT_REGIONS, type Hypothesis, type HypothesisId } from '../plateau/diagnose'
-import { inTenths, oddsText, type DateRange, type PlateauStatus } from '../plateau/engine'
+import { inTenths, oddsText, PLATEAU_DEFAULTS, type DateRange, type PlateauStatus } from '../plateau/engine'
 import { noneGainedOdds } from '../plateau/odds'
 import { fitReport, needsTimeText, needyLifts, optionDetail } from '../plateau/onPlan'
 import type { InterventionKind } from '../plateau/interventions'
@@ -32,7 +32,7 @@ import { comparedName, comparisonText, COMPETITION_LIFT, weakLifts, type LiftCom
 import type { SideGap } from '../strength/sideBalance'
 import type { WeaknessInvestigation } from '../strength/weaknessInvestigation'
 import { addDays, dayNumber, formatLocalDate, weekStart, type LocalDate } from '../time/time'
-import { enoughMinutes, liftRoom, planForDays } from './room'
+import { enoughMinutes, fewestMinutes, liftRoom, minutesOn, planForDays } from './room'
 
 export type LimiterKind = 'stop' | 'pain' | 'consistency' | 'time' | 'all-lifts' | 'lift' | 'weak-lift' | 'weak-link' | 'muscle' | 'room' | 'side' | 'effort'
 /** Where the details are. */
@@ -86,17 +86,22 @@ export interface Limiter {
 
 export interface LimiterAnswer {
   /**
-   * stop, limited: pain decides. holding: something keeps the lifts from going up. improve: the lifts
-   * are fine, and this is the best place for extra work. trying: a change for the stalled lifts runs
-   * already. learning: too little logged to judge a lift.
+   * stop, limited: pain decides. holding: something keeps the lifts from going up. improve: nothing
+   * does, and this is the best place for extra work. trying: a change for the stalled lifts runs
+   * already. aside: nothing new, because the athlete turned down or stopped what would help. learning:
+   * too little logged to judge a lift.
    */
-  state: 'stop' | 'limited' | 'holding' | 'improve' | 'trying' | 'on-track' | 'learning'
+  state: 'stop' | 'limited' | 'holding' | 'improve' | 'trying' | 'on-track' | 'aside' | 'learning'
   /** Best first. */
   items: Limiter[]
   /** Stalled lifts that a running change or a lighter week is for. */
   trying: LiftKey[]
   /** What those lifts wait for. Null when none do. */
   waitingFor: 'change' | 'lighter-week' | null
+  /** Stalled lifts nothing is done about, because the athlete put the answers aside. */
+  stuck: { lift: LiftKey; text: string }[]
+  /** Findings that still hold and that the athlete turned down or put aside, by key. */
+  aside: string[]
   /** Lifts that are going up. */
   good: { lift: LiftKey; text: string }[]
   /** Lifts whose workouts fit progress and none about as well, with the odds. */
@@ -137,12 +142,16 @@ export interface LimiterInput {
   withoutPain?: boolean
   /** The muscle group of the athlete's current focus. */
   focusRegion: BodyRegionId | null
-  /** Suggestions turned down lately, and answers the athlete put aside. */
+  /** Suggestions left alone for now: turned down, stopped or still running. */
   declined: ReadonlySet<string>
+  /** Of these, the ones the athlete turned down. */
+  turnedDown: ReadonlySet<string>
+  /** Answers the athlete put aside. */
   hidden: ReadonlySet<string>
-  /** An estimated max, and a small difference. */
   formatMax: (kg: number) => string
-  formatChange: (kg: number) => string
+  formatToGo: (kg: number) => string
+  /** A weekly gain, as "1.9 lb a week"; null when it would read as none. */
+  formatGain: (kgPerWeek: number) => string | null
 }
 
 const LIFTS: readonly LiftKey[] = ['bench', 'squat', 'deadlift']
@@ -194,13 +203,14 @@ interface Candidate {
   step: Step
   /** Within the step, the highest first. */
   weight: number
+  /** It still holds, but the athlete turned it down or stopped the change for it lately. */
+  aside?: boolean
   /** Works out the full answer; null when there turns out to be nothing to say. */
   make: () => Limiter | null
 }
 
 const lower = (lift: LiftKey) => inSentence(LIFT_NAMES[lift])
 const names = (lifts: readonly LiftKey[]) => inWords(lifts.map(lower))
-const upperFirst = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 const r1 = (x: number) => Math.round(x * 10) / 10
 const percent = (x: number) => `${Math.round(x * 100)}%`
 const worth = (l: LiftSummary) => l.now?.kg ?? null
@@ -232,7 +242,7 @@ function goalLine(i: LimiterInput, lift: LiftKey, kg?: number): Limiter['evidenc
   const l = i.dash.lifts.find((x) => x.lift === lift)
   const best = kg ?? (l && worth(l))
   if (!best || !l?.targetKg || best >= l.targetKg) return []
-  return [{ label: 'Goal', value: `${i.formatMax(l.targetKg)}, about ${i.formatMax(l.targetKg - best)} to go` }]
+  return [{ label: l.targetBasis === 'goal' ? 'Goal' : 'For your total goal', value: `${i.formatMax(l.targetKg)}, about ${i.formatToGo(l.targetKg - best)} to go` }]
 }
 
 const base = { judged: null, cause: null, others: [], tried: [], lifts: [], sessionIds: [], alternatives: [], details: null, evidence: [] } satisfies Partial<Limiter>
@@ -255,7 +265,7 @@ function pain(i: LimiterInput, f: Facts): Candidate[] {
       confidence: 'clear' as const,
       first: HOW_IT_RANKS[0]!.why,
       lifts: [...lifts],
-      evidence: [...(seen ? [{ label: 'Latest check-in', value: `${seen.pain} out of 10 on ${formatLocalDate(seen.localDate)}` }] : []), ...(lifts.length ? [{ label: 'On hold', value: upperFirst(names(lifts)) }] : [])],
+      evidence: [...(seen ? [{ label: 'Latest check-in', value: `${seen.pain} out of 10 on ${formatLocalDate(seen.localDate)}` }] : []), ...(lifts.length ? [{ label: 'On hold', value: capitalized(names(lifts)) }] : [])],
       details: 'resilience' as const,
     }
     const make = (): Limiter =>
@@ -263,7 +273,7 @@ function pain(i: LimiterInput, f: Facts): Candidate[] {
         ? { ...shared, kind: 'stop', title: 'Stop and get urgent care', why: i.safety.messages.find((m) => m.level === 'urgent' && m.region === r.region)?.body ?? 'You reported signs that need prompt medical attention. Stop training.', action: null }
         : r.level === 'stop'
           ? { ...shared, kind: 'stop', title: `Your ${area} needs attention first`, why: 'Exercises that load it are paused until a calm check-in. Have sharp or sudden pain, weakness or numbness looked at by a clinician.', action: open('resilience', 'Check in again', 'When it has settled, a new check-in lets your plan load it again. Until then you can train what doesn’t load it.') }
-          : { ...shared, kind: 'pain', title: `${upperFirst(area)} pain is holding back your ${names(lifts)}`, why: 'Your weights stay where they are until a check-in shows the pain is gone, or until 7 days pass without it.', action: open('resilience', 'Check in again', 'A quick check-in tells your plan whether it can add weight.') }
+          : { ...shared, kind: 'pain', title: `${capitalized(area)} pain is holding back your ${names(lifts)}`, why: 'Your weights stay where they are until a check-in shows the pain is gone, or until 7 days pass without it.', action: open('resilience', 'Check in again', 'A quick check-in tells your plan whether it can add weight.') }
     return [{ key: shared.key, step: STEP.pain, weight: r.level === 'urgent' ? 3 : serious ? 2 : 1 + lifts.length / 10, make }]
   })
   const explained = new Set(byArea.flatMap((c) => c.make()?.lifts ?? []))
@@ -318,8 +328,11 @@ function missedWorkouts(i: LimiterInput, f: Facts): Candidate[] {
       weight: 1 - count / planned,
       make: () => {
         const c = i.context()
-        const template = planForDays(i.plan.level, target, count / weeks.length)
-        const shorter = !template && c.usualMin >= 45 ? 30 : null
+        // Neither fewer days nor fewer minutes may leave a lift without its sets.
+        const liftsFit = (m: PlanContext) => !cutShort(f, m).length
+        const fewer = planForDays(i.plan.level, target, count / weeks.length)
+        const minutes = fewer && minutesOn(c, fewer, liftsFit)
+        const shorter = fewer ? null : fewestMinutes(c, liftsFit)
         return {
           ...shared,
           key,
@@ -327,11 +340,20 @@ function missedWorkouts(i: LimiterInput, f: Facts): Candidate[] {
           why: `You did ${count} of ${planned} in the last ${weeks.length} weeks, so each lift is trained less often than your plan counts on.`,
           evidence: done.map((w) => ({ label: `Week of ${formatLocalDate(w.start)}`, value: `${w.n} of ${target}` })),
           others: [{ title: 'A busy stretch', detail: 'If this was a holiday, travel or illness, keep your plan. It carries on where you left off.' }],
-          action: template
-            ? { type: 'plan', templateId: template.id, minutes: c.usualMin, title: `Switch to a plan for ${template.daysPerWeek} days`, detail: `${template.days.map((d) => d.label).join(', ')}. Every lift then gets its turn each week, even in a week with ${template.daysPerWeek} workouts.`, test: `Worked if you do ${template.daysPerWeek} workouts in most of the next four weeks.`, reviewDays: 28 }
-            : shorter
-              ? { type: 'plan', templateId: i.plan.templateId, minutes: shorter, title: `Plan ${shorter}-minute workouts`, detail: 'A shorter workout you do beats a longer one you skip. You can still pick more minutes on any day.', test: 'Worked if you do both workouts in most of the next four weeks.', reviewDays: 28 }
-              : open('plan', 'Do a short one', 'Even 20 minutes counts. Pick the minutes you have before you start.'),
+          action:
+            fewer && minutes
+              ? {
+                  type: 'plan',
+                  templateId: fewer.id,
+                  minutes,
+                  title: `Switch to a plan for ${fewer.daysPerWeek} days`,
+                  detail: `${fewer.days.map((d) => d.label).join(', ')}. Every lift then gets its turn each week, even in a week with ${fewer.daysPerWeek} workouts.${minutes > c.usualMin ? ` Each one takes ${minutes} minutes instead of ${Math.round(c.usualMin)}, so that every lift fits.` : ''}`,
+                  test: `Worked if you do ${fewer.daysPerWeek} workouts in most of the next four weeks.`,
+                  reviewDays: 28,
+                }
+              : shorter
+                ? { type: 'plan', templateId: i.plan.templateId, minutes: shorter, title: `Plan ${shorter}-minute workouts`, detail: 'A shorter workout you do beats a longer one you skip, and your lifts still fit. You can pick more minutes on any day.', test: `Worked if you do ${target === 1 ? 'your workout' : target === 2 ? 'both workouts' : `your ${target} workouts`} in most of the next four weeks.`, reviewDays: 28 }
+                : open('plan', 'Do a short one', 'On a busy day, even 20 minutes counts. Pick the minutes you have before you start, and your plan makes the most of them.'),
         }
       },
     },
@@ -359,17 +381,25 @@ const crowdedWords = (x: Crowded) =>
 const hasRoomFor = (x: Crowded) => (c: PlanContext) =>
   x.muscles.every((m) => c.week.sets(m.region) >= m.target * CLOSE) && !tendonWithoutRoom(c.input.tendon, c.week.days).some((l) => x.tendons.includes(l))
 
+/** The lifts that count, and how many of their sets a normal week has room for. */
+const roomForLifts = (f: Facts, c: PlanContext) => liftRoom(c).filter((x) => f.matters(x.lift) && !f.held.has(x.lift))
+const cutShort = (f: Facts, c: PlanContext) => roomForLifts(f, c).filter((x) => x.sets / x.full < CUT_SHORT)
+
 /** Lifts a normal week has too little time for; `crowded` adds what it has no room for at all. */
 function shortOfTime(i: LimiterInput, f: Facts): { slows: boolean; item: (crowded: Crowded) => Candidate } | null {
   if (i.safety.trainingBlocked) return null
   const c = i.context()
-  const room = liftRoom(c).filter((x) => f.matters(x.lift) && !f.held.has(x.lift))
+  const room = roomForLifts(f, c)
   const cut = room.filter((x) => x.sets / x.full < CUT_SHORT)
   if (!cut.length) return null
   const none = cut.filter((x) => !x.sets).map((x) => x.lift)
   // A lift that goes up on fewer sets has enough for now, and a new one gets time to show it.
   const slows = none.length > 0 || cut.some((x) => !f.improving.has(x.lift) && !f.unjudged.has(x.lift))
   const normal = `a normal week of ${Math.round(c.usualMin)}-minute workouts`
+  const [these, many] = [names(cut.map((x) => x.lift)), cut.length > 1]
+  const leavesOut = cut.every((x) => f.improving.has(x.lift))
+    ? `Your ${these} still ${many ? 'go' : 'goes'} up, but ${normal} leaves out some of ${many ? 'their' : 'its'} sets`
+    : `${capitalized(normal)} leaves out some of the sets for your ${these}`
   const liftsFit = (m: PlanContext) => cut.every((x) => liftSets(m.week, x.lift) / x.full >= NEARLY_ALL)
   const item = (crowded: Crowded): Candidate => ({
     key: 'time',
@@ -384,12 +414,12 @@ function shortOfTime(i: LimiterInput, f: Facts): { slows: boolean; item: (crowde
         ...base,
         key: 'time',
         kind: 'time',
-        title: slows ? `Your workouts are too short for your ${names(none.length ? none : cut.map((x) => x.lift))}` : 'Longer workouts would fit more of your plan',
+        title: slows ? `Your workouts are too short for your ${none.length ? names(none) : these}` : 'Longer workouts would fit more of your plan',
         why: none.length
           ? `There is no room for ${none.length > 1 ? 'them' : 'it'} in ${normal}.`
           : slows
             ? `In ${normal}, some of your main lifts’ sets don’t fit.`
-            : `Your lifts still go up, but ${normal} leaves out some of their sets${isCrowded(crowded) ? ` and has no room for ${crowdedWords(crowded)}` : ''}.`,
+            : `${leavesOut}${isCrowded(crowded) ? ` and has no room for ${crowdedWords(crowded)}` : ''}.`,
         confidence: slows ? 'likely' : 'possible',
         first: HOW_IT_RANKS[slows ? 2 : 6]!.why,
         evidence: [...room.map((x) => ({ label: LIFT_NAMES[x.lift], value: `${x.sets} of ${x.full} sets a week` })), ...crowdedLines(crowded)],
@@ -444,12 +474,10 @@ function stalls(i: LimiterInput, f: Facts): Candidate[] {
   const judged = i.reports.filter((r) => r.analysis.metrics.odds && r.analysis.status !== 'deload' && !f.held.has(r.lift))
   const open = judged.filter((r) => !f.trying(r.lift))
   const odds = noneGainedOdds(judged.map((r) => r.analysis.metrics.odds!))
+  const shared = open.length >= 2 && odds >= TOGETHER.possible && !f.improving.size && shortOfWork.length * 2 < free.length ? together(i, open, odds) : null
+  if (shared && !i.hidden.has(shared.key)) return [shared]
   // Put aside, each lift gets its own answer instead.
-  if (open.length >= 2 && odds >= TOGETHER.possible && !f.improving.size && shortOfWork.length * 2 < free.length && !i.hidden.has('all-lifts')) {
-    const shared = together(i, open, odds)
-    if (shared) return [shared]
-  }
-  return free.map((r) => stalledLift(i, f, r))
+  return [...(shared ? [shared] : []), ...free.map((r) => stalledLift(i, f, r))]
 }
 
 /** Days since the last lighter week ended; null when there was none. */
@@ -549,7 +577,8 @@ function stalledLift(i: LimiterInput, f: Facts, r: PlateauReport): Candidate {
       const [cause, ...rest] = plausible(r)
       const turnedDown = new Set(i.interventions.filter((x) => x.liftKey === lift && x.status === 'rejected' && dayNumber(i.asOf) - dayNumber(x.startedOn) < TURNED_DOWN_DAYS).map((x) => x.kind))
       const [first, ...alternatives] = options
-        .filter((o) => !turnedDown.has(o.kind))
+        // Sleep and food were the answer for all lifts, which the athlete put aside.
+        .filter((o) => !turnedDown.has(o.kind) && !(o.kind === 'recovery-focus' && i.hidden.has('all-lifts')))
         .map((o): Extract<LimiterAction, { type: 'trial' }> => ({ type: 'trial', lift, kind: o.kind, exerciseId: o.exerciseId ?? null, ...(o.dayKey ? { dayKey: o.dayKey } : {}), hypothesis: o.addresses[0] ?? null, status: a.status, title: o.title, detail: optionDetail(o), test: o.test.replace(/^Success: /, 'Worked if you see: '), reviewDays: o.reviewDays }))
       const usual = Math.round(i.context().usualMin)
       const longer: LimiterAction | null =
@@ -570,7 +599,7 @@ function stalledLift(i: LimiterInput, f: Facts, r: PlateauReport): Candidate {
         judged: odds ? { asked, odds } : null,
         first: `${HOW_IT_RANKS[4]!.why}${furthest ? ` Of the ones that stopped, your ${lower(lift)} is furthest from its goal.` : ''}`,
         evidence: [
-          ...(m.best !== null && m.bestDate ? [{ label: 'Best estimate', value: `${i.formatMax(m.best)} on ${formatLocalDate(m.bestDate)}` }] : []),
+          ...(m.best !== null && m.bestOn ? [{ label: 'Best estimate', value: `${i.formatMax(m.best)} on ${formatLocalDate(m.bestOn)}` }] : []),
           ...goalLine(i, lift, m.best ?? undefined),
         ],
         cause: cause ? { title: CAUSE[cause.id], facts: cause.for.map((e) => e.text).slice(0, 3) } : null,
@@ -601,7 +630,7 @@ function roomFor(i: LimiterInput, c: PlanContext, what: string, works: (c: PlanC
 function behind(i: LimiterInput, f: Facts): Candidate[] {
   const answered = new Set(f.lighterWeek ? [] : f.stalled.filter((r) => !i.hidden.has(`stall:${r.lift}`)).map((r) => r.lift))
   const lifts = weakLifts(i.comparisons)
-    .filter((w) => !i.running.has(liftKey(w.exerciseId)) && !i.declined.has(liftKey(w.exerciseId)) && !f.held.has(w.lift) && !f.trying(w.lift) && !(w.kind === 'total' && answered.has(w.lift)))
+    .filter((w) => !i.running.has(liftKey(w.exerciseId)) && !f.held.has(w.lift) && !f.trying(w.lift) && !(w.kind === 'total' && answered.has(w.lift)))
     .map((w): Candidate => {
       const key = liftKey(w.exerciseId)
       const name = inSentence(comparedName(w))
@@ -609,6 +638,7 @@ function behind(i: LimiterInput, f: Facts): Candidate[] {
         key,
         step: f.matters(w.lift) ? STEP.behind : STEP.outside,
         weight: f.toGo(w.lift) + (w.behindPct / 20) * (w.basis === 'convention' ? 0.7 : 1),
+        aside: i.declined.has(key),
         make: () => {
           const c = i.context()
           const { fix, because } = liftFix(w, c)
@@ -621,7 +651,7 @@ function behind(i: LimiterInput, f: Facts): Candidate[] {
             confidence: w.basis === 'convention' ? 'possible' : 'likely',
             first: HOW_IT_RANKS[5]!.why,
             evidence: [
-              ...(w.kg !== null ? [{ label: upperFirst(name), value: `${i.formatMax(w.kg)} est.` }] : []),
+              ...(w.kg !== null ? [{ label: capitalized(name), value: `${i.formatMax(w.kg)} est.` }] : []),
               ...(w.againstKg !== null ? [{ label: w.kind === 'total' ? 'Three lifts together' : LIFT_NAMES[w.lift], value: `${i.formatMax(w.againstKg)} est.` }] : []),
               ...(w.kind === 'total' && w.kg !== null ? goalLine(i, w.lift, w.kg) : []),
               { label: 'Based on', value: w.sessions.length ? `${w.sessions.length} workouts` : 'the max you entered' },
@@ -676,19 +706,23 @@ function gaps(i: LimiterInput, f: Facts, time: ReturnType<typeof shortOfTime>): 
   const { status, regions } = muscleBalance({ weeks: i.dash.weeks, asOf: i.asOf })
   const targets = targetsFor((r) => regions[r].weeklySets ?? 0)
   const lagging = LIFTS.filter(f.matters).sort((a, b) => f.toGo(b) - f.toGo(a))
-  const short = (status === 'ok' ? (Object.keys(regions) as BodyRegionId[]) : [])
-    .flatMap((region) => {
+  const short = (status === 'ok' ? (Object.keys(regions) as BodyRegionId[]) : []).filter((region) => (regions[region].weeklySets ?? 0) < targets[region] * SHORT && !i.running.has(regionKey(region)))
+  const left = (region: BodyRegionId) => i.declined.has(regionKey(region)) || i.hidden.has(regionKey(region))
+  // Not needed any more once the plan covers it.
+  const asides = short.filter((region) => left(region) && !covers(region, i.context())).map((region): Candidate => ({ key: regionKey(region), step: STEP.gaps, weight: 0, aside: true, make: () => null }))
+  const biggest = short
+    .filter((region) => !left(region))
+    .map((region) => {
       const sets = regions[region].weeklySets ?? 0
       const target = Math.round(targets[region])
       const key = regionKey(region)
-      if (sets >= targets[region] * SHORT || i.running.has(key) || i.declined.has(key) || i.hidden.has(key)) return []
       const lifts = lagging.filter((l) => LIFT_REGIONS[l].includes(region))
       const weight = (1 - sets / targets[region]) * regionWeight(region) * (lifts[0] === lagging[0] && lifts.length ? 1.5 : lifts.length ? 1.2 : 1)
-      return [{ region, key, sets, target, lifts, weight, label: REGION_INFO[region].label.toLowerCase() }]
+      return { region, key, sets, target, lifts, weight, label: REGION_INFO[region].label.toLowerCase() }
     })
     .sort((a, b) => b.weight - a.weight)
     .slice(0, MOST_MUSCLES)
-  const tried = short.map((m) => ({ ...m, ...muscleFix(m.region, i.context()) }))
+  const tried = biggest.map((m) => ({ ...m, ...muscleFix(m.region, i.context()) }))
   // A muscle the plan already covers only has to catch up, so it is left out here.
   const muscles = tried.flatMap(({ fix, region, key, sets, target, lifts, weight, label }): Candidate[] => {
     if (!fix) return []
@@ -703,7 +737,7 @@ function gaps(i: LimiterInput, f: Facts, time: ReturnType<typeof shortOfTime>): 
           key,
           kind: 'muscle',
           title: `Your ${label} ${ONE.has(region) ? 'gets' : 'get'} too little work`,
-          why: `${upperFirst(setsAWeek(sets))} over the last four weeks. ${against ? `With the ${against} you do, at least ${target} fits better.` : `A typical week has at least ${target}.`}`,
+          why: `${capitalized(setsAWeek(sets))} over the ${lastWeeks(recentWeeks(i.dash.weeks, i.asOf).length)}. ${against ? `With the ${against} you do, at least ${target} fits better.` : `A typical week has at least ${target}.`}`,
           confidence: 'possible',
           first: HOW_IT_RANKS[6]!.why,
           evidence: [{ label: 'In your plan', value: setsAWeek(i.context().week.sets(region)) }, ...(lifts.length ? [{ label: 'Works in your', value: names(lifts) }] : [])],
@@ -743,15 +777,16 @@ function gaps(i: LimiterInput, f: Facts, time: ReturnType<typeof shortOfTime>): 
     const limb = `${g.weaker} ${LEGS.has(ex ? regionOfExercise(ex) : null) ? 'leg' : 'arm'}`
     limbs.set(limb, [...(limbs.get(limb) ?? []), g])
   }
-  const settled = (g: SideGap) => [i.running, i.declined, i.hidden].some((keys) => keys.has(sideKey(g.exerciseId)))
   const sides = [...limbs.values()]
-    .filter((group) => !group.some(settled))
+    .filter((group) => !group.some((g) => i.running.has(sideKey(g.exerciseId))))
     .map((group): Candidate => {
       const first = group[0]!
+      const no = group.find((g) => i.declined.has(sideKey(g.exerciseId)) || i.hidden.has(sideKey(g.exerciseId)))
       return {
-        key: sideKey(first.exerciseId),
+        key: sideKey((no ?? first).exerciseId),
         step: STEP.gaps,
         weight: first.gapPct / 20,
+        aside: !!no,
         make: () => {
           // The clearest gap leads, unless only another one has a change that fits.
           const [best] = group.flatMap((g) => fixSide(g, i.context()) ?? [])
@@ -769,13 +804,15 @@ function gaps(i: LimiterInput, f: Facts, time: ReturnType<typeof shortOfTime>): 
             evidence: group.filter((x) => x !== g).slice(0, 3).map((x) => ({ label: 'Also behind', value: `${exerciseName(x.exerciseId)}, about ${Math.round(x.gapPct)}%` })),
             others: [{ title: 'Form', detail: 'The side you do last is more tired. Start with the weaker side for a few weeks and compare again.' }],
             sessionIds: [...g.sessionIds],
-            action: edit ? { type: 'edit', edit } : open('muscles', `Start with your ${g.weaker} side`, 'Your workouts have no room for more sets. Do that side first, then stop the other side at the same number.'),
+            action: edit
+              ? { type: 'edit', edit }
+              : open('muscles', `Start with your ${g.weaker} side`, `${hasExtraSet(g, i.context()) ? 'Your plan already gives it one more set.' : 'Your workouts have no room for more sets.'} Do that side first, then stop the other side at the same number.`),
             details: 'muscles',
           }
         },
       }
     })
-  return [...muscles, ...room, ...sides]
+  return [...muscles, ...room, ...sides, ...asides]
 }
 
 function unseenEffort(i: LimiterInput): Candidate[] {
@@ -804,11 +841,12 @@ function unseenEffort(i: LimiterInput): Candidate[] {
   ]
 }
 
+/** With the weekly trend that every screen shows. It counts lighter weeks, which the judgement leaves out. */
 function goodNews(i: LimiterInput): LimiterAnswer['good'] {
   return i.reports.flatMap((r) => {
     if (r.analysis.status !== 'progressing') return []
-    const week = r.analysis.metrics.slopePerWeek ?? 0
-    return [{ lift: r.lift, text: week > 0 ? `Up about ${i.formatChange(r1(week))} a week` : 'More reps at the same weight' }]
+    const gain = i.formatGain(i.dash.lifts.find((l) => l.lift === r.lift)?.trend.slopePerWeek ?? 0)
+    return [{ lift: r.lift, text: gain ? `Up about ${gain}` : 'Going up, lighter weeks left out' }]
   })
 }
 
@@ -821,30 +859,48 @@ function notClear(i: LimiterInput, items: readonly Limiter[]): LimiterAnswer['un
   })
 }
 
-function stillNeeded(i: LimiterInput): LimiterAnswer['needs'] {
+function stillNeeded(i: LimiterInput, f: Facts): LimiterAnswer['needs'] {
   return i.reports.flatMap((r) => {
-    if (r.analysis.status !== 'insufficient') return []
     const { exposures, spanDays } = r.analysis.metrics
-    const text = exposures === 0 ? 'No workouts logged yet' : exposures < 4 ? `${exposures} of 4 workouts` : `${exposures} workouts, over ${Math.max(1, Math.round(spanDays / 7))} of 3 weeks`
+    const last = r.analysis.evidence.points.at(-1)?.localDate
+    // A lift that no goal needs and that was never trained isn't missing.
+    if (r.analysis.status !== 'insufficient' || (!last && !f.matters(r.lift))) return []
+    const { minExposures, minSpanDays, recentDays } = PLATEAU_DEFAULTS
+    const [n, unit] = exposures < minExposures ? [minExposures - exposures, 'workout'] : [Math.max(1, Math.ceil((minSpanDays - spanDays) / 7)), 'week']
+    const text = !last
+      ? 'No workouts logged yet'
+      : dayNumber(i.asOf) - dayNumber(last) > recentDays
+        ? `Last trained on ${formatLocalDate(last)}`
+        : `${n} more ${unit}${n === 1 ? '' : 's'} to judge it`
     return [{ lift: r.lift, text }]
   })
 }
+
+/** Said instead of a second change to the plan. */
+const MAKE_ROOM = open('plan', 'Make room first', 'Your workouts are full. With more minutes or another day, there is a change for this too.')
+const PLAN_FIRST = open('plan', 'Settle your plan first', 'How often and how long you train comes first. After that, APEX looks again at what this needs.')
 
 /** What holds the athlete back, the most important first. */
 export function findLimiters(i: LimiterInput, limit = 4): LimiterAnswer {
   const f = facts(i)
   const found: { step: Step; item: Limiter }[] = []
+  const left: string[] = []
+  /** The same plan with more minutes. */
+  const longer = (a?: LimiterAction | null) => a?.type === 'plan' && a.templateId === i.plan.templateId && a.minutes > i.context().usualMin
   const take = (candidates: readonly Candidate[]) => {
     for (const c of [...candidates].sort((a, b) => a.step - b.step || b.weight - a.weight || a.key.localeCompare(b.key))) {
-      if (found.length === limit) return
       // Pain can't be put aside.
-      if (c.step !== STEP.pain && i.hidden.has(c.key)) continue
+      if (c.step !== STEP.pain && (c.aside || i.hidden.has(c.key))) {
+        left.push(c.key)
+        continue
+      }
+      if (found.length === limit) continue
       const item = c.make()
       if (!item) continue
-      // Longer workouts are asked for once. What they would also make room for says so.
-      const asked = item.action?.type === 'plan' && found.some((x) => x.item.action?.type === 'plan')
-      if (asked && item.kind === 'room') continue
-      found.push({ step: c.step, item: asked ? { ...item, action: open('plan', 'Make room first', 'Your workouts are full. With more minutes or another day, there is a change for this too.') } : item })
+      // One answer about days and minutes is enough, and asking for more of them doesn't go with missed workouts.
+      const first = item.action?.type === 'plan' ? found.find((x) => x.item.action?.type === 'plan' || x.item.kind === 'consistency')?.item : undefined
+      if (first && (item.kind === 'room' || (item.kind === 'time' && first.action?.type === 'plan'))) continue
+      found.push({ step: c.step, item: first ? { ...item, action: longer(first.action) ? MAKE_ROOM : PLAN_FIRST } : item })
     }
   }
   const time = shortOfTime(i, f)
@@ -856,9 +912,10 @@ export function findLimiters(i: LimiterInput, limit = 4): LimiterAnswer {
   const top = found[0]
   const trying = f.stalled.filter((r) => f.lighterWeek || f.trying(r.lift)).map((r) => r.lift)
   const waitingFor = !trying.length ? null : trying.some(f.trying) ? 'change' : 'lighter-week'
+  const stuck = f.stalled.filter((r) => !trying.includes(r.lift) && left.includes(`stall:${r.lift}`)).map((r) => ({ lift: r.lift, text: howItStands(r) }))
   const judged = i.reports.some((r) => r.analysis.status !== 'insufficient')
   const state: LimiterAnswer['state'] =
-    top?.item.kind === 'stop' ? 'stop' : top?.step === STEP.pain ? 'limited' : top && top.step <= STEP.stalled ? 'holding' : !judged ? 'learning' : top ? 'improve' : trying.length ? 'trying' : 'on-track'
+    top?.item.kind === 'stop' ? 'stop' : top?.step === STEP.pain ? 'limited' : top && top.step <= STEP.stalled ? 'holding' : !judged ? 'learning' : top ? 'improve' : trying.length ? 'trying' : left.length ? 'aside' : 'on-track'
   const items = found.map((x) => x.item)
-  return { state, items, trying, waitingFor, good: goodNews(i), unclear: notClear(i, items), needs: stillNeeded(i) }
+  return { state, items, trying, waitingFor, stuck, aside: left.filter((key) => i.hidden.has(key) || i.turnedDown.has(key)), good: goodNews(i), unclear: notClear(i, items), needs: stillNeeded(i, f) }
 }

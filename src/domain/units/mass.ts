@@ -87,6 +87,9 @@ export function formatMass(
 /** An estimate, in whole numbers from 50 up: it isn't more exact than that. */
 export const formatEstimate = (kg: number, unit: MassUnit): string => formatMass(kg, unit, { decimals: fromKg(kg, unit) >= 50 ? 0 : 1 })
 
+/** How far an estimate is from its target, as exact as the estimate itself. */
+export const formatToGo = (kg: number, unit: MassUnit): string => formatMass(kg, unit, { decimals: fromKg(kg, unit) >= 1 ? 0 : 1 })
+
 /** A weekly trend: "+1.9 lb/week", or "steady" when it would read as zero. */
 export function formatTrend(perWeekKg: number, unit: MassUnit): string {
   const v = Math.round(Math.abs(fromKg(perWeekKg, unit)) * 10) / 10

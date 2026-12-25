@@ -15,8 +15,9 @@ import { baseMeta, tx, updateRecord, validate, writeAudit, type RepoCtx } from '
 import { PlanEditSchema } from '../schema'
 
 const MAX_ACTIVE = 40
-/** A declined suggestion stays away this long. */
+/** A declined suggestion stays away this long, and what was tried and stopped a little longer. */
 export const DECLINED_DAYS = 56
+const STOPPED_DAYS = 84
 
 export type PlanEditDraft = Omit<PlanEdit, 'id'> &
   Pick<PlanEditRecord, 'purpose' | 'origin' | 'title' | 'reason'> &
@@ -41,16 +42,19 @@ export async function listPlanEdits(db: ApexDB): Promise<PlanEditRecord[]> {
 
 export const activeEdits = (all: readonly PlanEditRecord[]) => all.filter((e) => e.status === 'active')
 
-/** Whether a finding was turned down recently, or is already being acted on. */
+/** It had its review and stays in the plan. If the finding behind it still holds, there is room for another change. */
+export const isKeptEdit = (e: Pick<PlanEditRecord, 'status' | 'reviews' | 'reviewOn'>) => e.status === 'active' && e.reviews.length > 0 && e.reviewOn === null
+
+/** Whether a finding was turned down or its change stopped recently, or is being acted on right now. */
 export function suggestionSettled(all: readonly PlanEditRecord[], key: string, asOf: LocalDate): boolean {
   return all.some(
     (e) =>
       e.suggestionKey === key &&
-      (e.status === 'active' || dayNumber(asOf) - dayNumber(e.endedOn ?? e.startedOn) < DECLINED_DAYS),
+      (e.status === 'active' ? !isKeptEdit(e) : dayNumber(asOf) - dayNumber(e.endedOn ?? e.startedOn) < (e.endReason === 'stopped' ? STOPPED_DAYS : DECLINED_DAYS)),
   )
 }
 
-/** What shouldn't be suggested again yet: turned down, stopped, or already in the plan. */
+/** What shouldn't be suggested again yet: turned down, stopped, or running. */
 export const settledKeys = (all: readonly PlanEditRecord[], asOf: LocalDate): ReadonlySet<string> =>
   new Set(all.flatMap((e) => (e.suggestionKey && suggestionSettled(all, e.suggestionKey, asOf) ? [e.suggestionKey] : [])))
 

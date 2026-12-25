@@ -77,7 +77,7 @@ describe('the facts', () => {
       inOrder(f.changes.map((x) => x.what))
     }
     // APEX is quite sure of this one, and has odds for it. The facts put it as an open question.
-    expect(stalled.answer.items[0]).toMatchObject({ title: 'Your bench press has stopped improving', confidence: 'clear' })
+    expect(stalled.answer.items[0]).toMatchObject({ title: 'Your bench press has stopped improving', judged: { odds: 'About 8 in 10 that it didn’t gain over the last four weeks' } })
     expect(findings[0]!.finding).toBe('Your bench press may have stopped improving')
     expect(JSON.stringify(data)).not.toMatch(/in 10 that|how likely/i)
     // The stall comes with what else it could be and with every safe change, not only APEX's pick.

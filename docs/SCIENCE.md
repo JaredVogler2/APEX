@@ -60,7 +60,7 @@ practice-based convention. Citations were curated from the literature as known t
 ## Plateau diagnostics (stage 06)
 | Topic | Use | Sources | Confidence / limits |
 | --- | --- | --- | --- |
-| Has a lift stalled? | Odds that the lift gained at least half the usual pace of its level (0.39%, 0.25% and 0.13% a week for the first year, intermediate and advanced) over the last four weeks. Comparable workouts only, from 4 workouts over 3 weeks. The log is held against possible stories: one pace all along, or a change of pace some weeks ago, each weighted by how common it is at that level. Workouts are assumed to scatter by 3% until the log shows how much they do; an odd day counts, but only up to 2.5 times the usual distance. "May have stopped" from 50%, stalled from 60%, sure from 80% with effort logged; "progressing" from 70%; between them "not clear yet". Two weeks of much less work read as a lighter period and are never judged. | How much one workout can tell: a meta-analysis of test–retest 1RM found a median variation of 4.2% between days ([Grgic et al. 2020](https://pubmed.ncbi.nlm.nih.gov/32681399/), 32 studies, abstract read), and people misjudge the reps they have left by about one ([Halperin et al. 2022](https://pubmed.ncbi.nlm.nih.gov/34542869/), 12 studies, abstract read). Usual pace: the usual gains above | Own check on 768 simulated lifts that the rule was not tuned on, below. Moderate with effort logged, low without. |
+| Has a lift stalled? | Odds that the lift gained at least half the usual pace of its level (0.39%, 0.25% and 0.13% a week for the first year, intermediate and advanced) over the last four weeks. Comparable workouts only, from 4 workouts over 3 weeks. The log is held against possible stories: one pace all along, or a change of pace some weeks ago, each weighted by how common it is at that level. Workouts are assumed to scatter by 3% until the log shows how much they do; an odd day counts, but only up to 2.5 times the usual distance. "May have stopped" from 50%, stalled from 60%, sure from 80% with effort logged; "progressing" from 70%; between them "not clear yet". Two weeks of much less work read as a lighter period and are never judged. The lift is judged on the day it was last trained, so rest days change nothing; after four weeks without it, it isn't judged at all (ADR 0031). | How much one workout can tell: a meta-analysis of test–retest 1RM found a median variation of 4.2% between days ([Grgic et al. 2020](https://pubmed.ncbi.nlm.nih.gov/32681399/), 32 studies, abstract read), and people misjudge the reps they have left by about one ([Halperin et al. 2022](https://pubmed.ncbi.nlm.nih.gov/34542869/), 12 studies, abstract read). Usual pace: the usual gains above | Own check on 768 simulated lifts that the rule was not tuned on, below. Moderate with effort logged, low without. |
 | Several lifts at once | What lifts share, such as sleep, food or tiredness, stops them together. So the odds that *none* of them gained are worked out from all logs at once; beforehand, a shared stop counts as likely as one lift's own. | Product rule. On 72 simulated athletes whose three lifts had all stalled this found 31% (15% before); it was wrong for none of those who gained or had one stalled lift, and for 4% of those with one falling lift | Low to moderate. |
 | A lift that goes down | Only what changed counts as a cause: fewer hard sets or days than before, or easier ones. Without that, less work comes first and more work isn't offered. | Common coaching practice: a drop under unchanged work is more often tiredness than too little work | Low; the change gets a review like any other. |
 | What comes first | Pain → missed workouts → workouts too short for the lifts → lifts stalling together → one lift stalling → a lift or muscle behind → gaps in muscles and sides → missing information. | Common coaching practice; no study ranks these against each other | A product decision, shown to the athlete as such (ADR 0021). |
@@ -73,53 +73,59 @@ Days differ by 3% and reps left are misjudged by 0.7. None of them were used to 
 
 | It said: didn't gain over the last four weeks | 0–9% | 10s | 20s | 30s | 40s | 50s | 60s | 70s | 80s | 90s |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| It really didn't | 8% | 15% | 22% | 32% | 44% | 54% | 59% | 74% | 89% | 98% |
+| It really didn't | 9% | 14% | 23% | 30% | 43% | 51% | 59% | 72% | 87% | 96% |
 
 | What the lift really did | Progressing | Not clear yet | Stalled | Going down |
 | --- | --- | --- | --- | --- |
-| gained steadily | 66% | 23% | 9% | 2% |
-| flat for 5–7 weeks | 38% | 30% | 27% | 4% |
-| flat for 8–10 weeks | 19% | 32% | 39% | 10% |
-| flat for 11–14 weeks | 16% | 31% | 41% | 12% |
-| fell for 5–7 weeks | 4% | 17% | 22% | 57% |
-| fell for 8–10 weeks | 1% | 4% | 10% | 82% |
+| gained steadily | 67% | 21% | 10% | 2% |
+| flat for 5–7 weeks | 35% | 29% | 26% | 10% |
+| flat for 8–10 weeks | 21% | 27% | 36% | 16% |
+| flat for 11–14 weeks | 15% | 29% | 39% | 18% |
+| fell for 5–7 weeks | 7% | 10% | 28% | 56% |
+| fell for 8–10 weeks | 0% | 3% | 12% | 85% |
 
-- **How sure it was:** a stall it called "clear" was one 91% of the time, "likely" 64%, "possible" 55%. A
-  falling lift: 96%, 66%, 37%. The old rule's "high confidence" stalls were right 75% of the time.
-- **By level:** stalls of 8 weeks or more are named in 75% of beginners, 51% of intermediate and 30% of
-  advanced lifters. The slower a lifter gains, the longer a stall looks like a normal month. About one in ten
-  lifts that gain is called stalled or falling.
-- **Without logged effort** only 32% of the stalls of 11–14 weeks are named.
+- **How sure it was:** a stall it called "clear" was one 85% of the time, "likely" 60%, "possible" 52%. A
+  falling lift: 95%, 76%, 33%. The old rule's "high confidence" stalls were right 75% of the time.
+- **By level:** stalls of 8 weeks or more are named, as stalled or as going down, in 77% of beginners, 53% of
+  intermediate and 33% of advanced lifters. The slower a lifter gains, the longer a stall looks like a normal
+  month. About one in eight lifts that gain is called stalled or falling.
+- **Without logged effort** 45% of the stalls of 11–14 weeks are named, against 57% with it, and only 28% of
+  those of 8–10 weeks, against 52%.
+- **Rest days:** on 1,440 simulated logs, nine days without a workout changed no verdict and no odds. Before, 12%
+  of the verdicts changed within six days. On the tenth day 3% change, because a whole week without the lift
+  reads as a lighter period.
 - One workout's estimated max misses the true max by 3.4% in this simulation (0.7% with identical days). After
   nine flat weeks the trend is known to about ±0.36% a week, and an intermediate lifter gains 0.25%. That
   is a limit of the log, for any rule.
 
 ### How often the first finding is right
 320 simulated athletes with one known problem each, on four plans and with four ways of logging effort, after 10
-to 17 weeks (`npm run eval:coach`, the athletes that no rule was tuned on). Days differ by 3%. "Right" means
-that the *first* finding names the problem.
+to 17 weeks (`EVAL_REPEATS=2 npm run eval:coach`, the athletes that no rule was tuned on). Days differ by 3%.
+"Right" means that the *first* finding names the problem. Each line rests on 32 athletes, the first on 24 and
+"effort never logged" on 8, so a line can be off by 15 points or more. The last one is what counts.
 
 | Problem | Right | Asks for effort first | Says it isn't clear yet |
 | --- | --- | --- | --- |
-| None: every lift goes up | 92% | – | – |
+| None: every lift goes up | 83% | – | – |
 | Every second workout missed | 100% | – | – |
 | Elbow pain | 100% | – | – |
+| Effort never logged | 100% | – | – |
 | Workouts too short for the squat | 97% | – | – |
-| The bench press was always far behind | 94% | – | – |
-| Effort never logged | 88% | – | – |
-| The left arm is a quarter weaker | 63% | 6% | – |
-| The squat falls for 5 weeks | 59% | 22% | 13% |
-| The bench press stopped 7 to 12 weeks ago | 25% | 13% | 28% |
-| The deadlift stopped 7 to 12 weeks ago | 19% | 25% | 31% |
-| All lifts stopped 7 to 12 weeks ago | 16% | 22% | 44% |
-| **All** | **66%** (61–71%) | 9% | 12% |
+| The bench press was always far behind | 88% | – | – |
+| The squat falls for 5 weeks | 66% | 19% | 6% |
+| The left arm is a quarter weaker | 59% | 3% | – |
+| The deadlift stopped 7 to 12 weeks ago | 31% | 19% | 25% |
+| The bench press stopped 7 to 12 weeks ago | 25% | 9% | 28% |
+| All lifts stopped 7 to 12 weeks ago | 9% | 19% | 56% |
+| **All** | **66%** (61–71%) | 7% | 12% |
 
-- With days that don't differ at all it is right 79% of the time, so the log's scatter costs the most.
-- **How sure it was:** "clear" was right 99% of the time, "likely" 81%, "possible" 52%.
-- The left arm is missed mostly on the three-day plan, which has no one-armed exercise. Strength balance offers to
-  add one.
+- With days that don't differ at all it is right 79% of the time, and 70% with days that differ by 1.5%, so the
+  log's scatter costs the most. That is why a stall is the hardest to see, and why "not clear yet" is an answer.
+- **How sure it was:** "clear" was right 96% of the time, "likely" 76%, "possible" 56%.
+- The left arm is missed on the three-day APEX plan, which has no one-armed exercise (0 of 8, against 19 of 24 on
+  the other plans). Strength balance offers to add one.
 - **What a second opinion could add:** very little here. An AI picks from the same list. On the 288 athletes it
-  would be asked about, the best pick there was is right 66% of the time, and APEX's own answer 63%. What APEX
+  would be asked about, the best pick there was is right 67% of the time, and APEX's own answer 63%. What APEX
   misses isn't in the log yet, so an AI can explain and weigh, but hardly be more often right.
 - Real athletes have several problems at once and messier logs. These numbers compare versions of APEX with each
   other; they don't promise how often it is right about a person.

@@ -10,7 +10,7 @@ const points = (after: number[], before = [100, 101, 100, 102, 101, 101]) => [
   ...before.map((estimate, k) => ({ localDate: addDays(START, 7 * (k - before.length)), estimate })),
   ...after.map((estimate, k) => ({ localDate: addDays(START, 7 * k + 1), estimate })),
 ]
-const analysis = (over: Partial<PlateauReport['analysis']['metrics']> = {}, status: PlateauReport['analysis']['status'] = 'plateau') => ({ status, metrics: { bestDate: '2026-10-19', exposures: 9, ...over } }) as unknown as PlateauReport['analysis']
+const analysis = (over: Partial<PlateauReport['analysis']['metrics']> = {}, status: PlateauReport['analysis']['status'] = 'plateau') => ({ status, metrics: { newBestOn: '2026-10-19', exposures: 9, ...over } }) as unknown as PlateauReport['analysis']
 const sources = (after: number[], over: Partial<TrialSources> = {}): TrialSources => ({
   asOf: '2026-11-23',
   reports: [{ lift: 'bench', analysis: analysis() }],
@@ -19,7 +19,7 @@ const sources = (after: number[], over: Partial<TrialSources> = {}): TrialSource
   formatMax: (kg) => `${kg} kg`,
   ...over,
 })
-const newBest = { reports: [{ lift: 'bench' as const, analysis: analysis({ bestDate: '2026-11-10' }) }] }
+const newBest = { reports: [{ lift: 'bench' as const, analysis: analysis({ newBestOn: '2026-11-10' }) }] }
 
 describe('reviewing a change that was tried on a lift', () => {
   it('a new best since it began: keep it', () => {
@@ -33,6 +33,12 @@ describe('reviewing a change that was tried on a lift', () => {
       extendDays: 28,
       over: false,
     })
+  })
+
+  it('a step up that the week before began isn’t a new best of the change', () => {
+    // The best since it began is below what came before.
+    expect(reviewTrial(trial(), sources([104, 103, 104], { ...newBest, lifts: [{ lift: 'bench', points: points([104, 103, 104], [100, 101, 100, 102, 104, 106]) }] }))).toMatchObject({ outcome: 'no-change', headline: 'No new best yet.' })
+    expect(reviewTrial(trial(), sources([106], { ...newBest, lifts: [{ lift: 'bench', points: points([]) }] })).outcome).toBe('inconclusive')
   })
 
   it('no new best: one more round first, then something else', () => {
@@ -51,7 +57,7 @@ describe('reviewing a change that was tried on a lift', () => {
   })
 
   it('a falling lift that turned around counts, without a new best', () => {
-    const falling = { reports: [{ lift: 'bench' as const, analysis: analysis({ bestDate: '2026-09-14' }, 'regression') }], lifts: [{ lift: 'bench' as const, points: points([99, 100, 101], [104, 102, 100, 98, 97, 96]) }] }
+    const falling = { reports: [{ lift: 'bench' as const, analysis: analysis({ newBestOn: '2026-09-14' }, 'regression') }], lifts: [{ lift: 'bench' as const, points: points([99, 100, 101], [104, 102, 100, 98, 97, 96]) }] }
     expect(reviewTrial(trial({ kind: 'variation', analysisStatus: 'regression' }), sources([], falling))).toMatchObject({ outcome: 'improved', headline: 'Your bench press is going up again.', suggested: 'keep' })
     expect(reviewTrial(trial({ kind: 'variation' }), sources([], falling)).outcome).toBe('no-change')
   })
@@ -95,9 +101,9 @@ describe('reviewing a change that was tried on a lift', () => {
       { lift: 'deadlift' as const, points: points([150, 160], []) },
     ]
     const reports = [
-      { lift: 'bench' as const, analysis: analysis({ bestDate: '2026-11-10' }) },
+      { lift: 'bench' as const, analysis: analysis({ newBestOn: '2026-11-10' }) },
       { lift: 'squat' as const, analysis: analysis() },
-      { lift: 'deadlift' as const, analysis: analysis({ bestDate: '2026-11-10' }) },
+      { lift: 'deadlift' as const, analysis: analysis({ newBestOn: '2026-11-10' }) },
     ]
     const r = reviewTrial(all, sources([], { lifts, reports }))
     expect(r).toMatchObject({ outcome: 'improved', headline: 'Your bench press has a new best since then.' })

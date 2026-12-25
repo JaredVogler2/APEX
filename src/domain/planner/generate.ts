@@ -27,6 +27,7 @@ import type { TissueExposure } from '../resilience/exposure'
 import type { MuscleSets } from '../load/metrics'
 import { checkExercise, soreArea, type SafetyConstraints } from '../resilience/safety'
 import type { PlannedSetLike } from '../session/state'
+import type { LocalDate } from '../time/time'
 import { estimateSession, type TimeBreakdown, type TimedItem, type TimeModelOptions } from '../timing/timeModel'
 import { addBalanceWork, chooseExtraWork, MAX_EXERCISES } from './balance'
 import { coverRules, coverScore, withPlanned, type RegionTargets } from './coverage'
@@ -127,8 +128,8 @@ export interface PlannedSlot {
   rationale: string
   /** Main target compared with last time, for a glanceable "up / same / down". */
   change?: LoadChange
-  /** Last comparable load (kg), when there is one. */
-  lastLoadKg?: number
+  /** The day of the workout its weight comes from, when there is one. */
+  lastOn?: LocalDate
   lift?: LiftKey
   scheme?: SchemeKey
   substitutedFor?: string

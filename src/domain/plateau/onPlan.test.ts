@@ -57,6 +57,8 @@ describe('options for a stalled lift, tried on the athlete’s own week', () => 
   it('knows which lifts have no sets to spare', () => {
     const with_ = (lift: PlateauReport['lift'], status: string) => ({ lift, analysis: { status } as never })
     expect(needyLifts([with_('bench', 'plateau'), with_('squat', 'progressing'), with_('deadlift', 'regression')])).toEqual(['bench', 'deadlift'])
+    // Not clearly going up is not enough to give one away.
+    expect(needyLifts([with_('bench', 'stable'), with_('squat', 'insufficient'), with_('deadlift', 'deload')])).toEqual(['bench', 'squat', 'deadlift'])
   })
 
   it('keeps four at most and recommends nothing when nothing fits', () => {

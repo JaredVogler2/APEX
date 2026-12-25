@@ -3,21 +3,21 @@
  * first, so the suggestion can say what it really adds, what it takes the place of, and what should
  * be different at the review. Nothing changes until the athlete accepts it. Pure.
  */
-import { BODY_REGIONS, REGION_INFO, regionWeeklySets, VOLUME_RANGES, type BodyRegionId } from '../body/muscleBalance'
+import { BODY_REGIONS, lastWeeks, recentWeeks, REGION_INFO, regionWeeklySets, VOLUME_RANGES, type BodyRegionId } from '../body/muscleBalance'
 import { getExercise, liftFamily } from '../catalog/catalog'
 import { equipmentAvailable } from '../catalog/graph'
 import type { CatalogExercise } from '../catalog/types'
 import { checkExercise } from '../resilience/safety'
 import { comparedName, comparisonText, typicalRange, type LiftCheck, type LiftComparison } from '../strength/ratios'
 import type { SideGap } from '../strength/sideBalance'
-import { inWords } from '../words'
+import { capitalized, inWords } from '../words'
 import { directExercise } from './balance'
 import type { MeasureSources } from './changes'
 import { coverRules, coverScore, type RegionTargets } from './coverage'
 import { applyEdits, describeEdit, type PlanEdit } from './edits'
 import { workSets } from './fit'
 import { planSession, type LiftChange, type PlannedSlot, type PlannerInput, type SessionPlan } from './generate'
-import { lastFullWeeks, regionKey, REVIEW_DAYS, type SuggestedEdit } from './suggest'
+import { regionKey, REVIEW_DAYS, type SuggestedEdit } from './suggest'
 import { liftSets, plannedWeek, type PlannedWeek } from './week'
 
 export interface PlanContext {
@@ -204,14 +204,18 @@ const opensGap = (before: PlannedWeek, after: PlannedWeek, targets: RegionTarget
   regions.some((r) => before.sets(r) >= targets[r] * share && after.sets(r) < targets[r] * share)
 const MAJOR = BODY_REGIONS.filter((r) => REGION_INFO[r].tier === 'major')
 
+const rulesFor = (c: PlanContext) => coverRules(c.week.muscles, { raise: c.input.moreFor })
+/** Whether a normal week comes close to what a muscle needs. */
+export const covers = (region: BodyRegionId, c: PlanContext): boolean => c.week.sets(region) >= Math.round(rulesFor(c).targets[region]) * SHORT
+
 /** More work for a muscle the plan leaves short, or why there is nothing to suggest. */
 export function muscleFix(region: BodyRegionId, c: PlanContext): { fix: SuggestedEdit; because?: undefined } | { fix: null; because: NoFix } {
+  if (covers(region, c)) return { fix: null, because: 'enough' }
   const planned = c.week.sets(region)
-  const rules = coverRules(c.week.muscles, { raise: c.input.moreFor })
+  const rules = rulesFor(c)
   const { targets } = rules
   const target = Math.round(targets[region])
   const short = target - planned
-  if (planned >= target * SHORT) return { fix: null, because: 'enough' }
   const ex = directExercise(region, c.input, new Set())
   if (!ex) return { fix: null, because: 'no-exercise' }
   const label = REGION_INFO[region].label
@@ -255,7 +259,8 @@ export function muscleFix(region: BodyRegionId, c: PlanContext): { fix: Suggeste
     // The week doesn't have it yet and the days that suit it best are full: perhaps another one has room.
     (has ? null : bestOf(c.week.days.flatMap((d) => [2, 3].map((sets) => ({ ...add, dayKey: d.dayKey, sets })))))
   if (!best) return { fix: null, because: 'no-room' }
-  const lately = r1(regionWeeklySets(c.measure.weeks, lastFullWeeks(c.measure.asOf), region))
+  const weeks = recentWeeks(c.measure.weeks, c.measure.asOf)
+  const lately = r1(regionWeeklySets(c.measure.weeks, weeks, region))
   const range = VOLUME_RANGES[REGION_INFO[region].tier]
   const fix: SuggestedEdit = {
     ...best.edit,
@@ -266,7 +271,7 @@ export function muscleFix(region: BodyRegionId, c: PlanContext): { fix: Suggeste
     cost: costOf(c.week, best.week, best.edit),
     suggestionKey: regionKey(region),
     evidence: [
-      { label: 'Last four weeks', value: setsAWeek(lately) },
+      ...(weeks.length ? [{ label: capitalized(lastWeeks(weeks.length)), value: setsAWeek(lately) }] : []),
       { label: 'In your plan', value: setsAWeek(planned) },
       { label: 'With this change', value: setsAWeek(best.sets) },
       { label: 'Typical range', value: `${range.low} to ${range.high} sets a week` },
@@ -294,14 +299,21 @@ export function sideValue(g: SideGap, side: 'left' | 'right', formatKg: (kg: num
   return g.by === 'load' ? `${formatKg(v)} est. max` : g.by === 'reps' ? `${r1(v)} ${v === 1 ? 'rep' : 'reps'}` : `${Math.round(v)} s`
 }
 
+/** Whether the weaker side already gets its extra set wherever the plan has the exercise. */
+export function hasExtraSet(g: Pick<SideGap, 'exerciseId' | 'weaker'>, c: PlanContext): boolean {
+  const slots = c.input.template.days.flatMap((d) => d.slots.filter((s) => s.exerciseId === g.exerciseId))
+  return slots.length > 0 && slots.every((s) => s.extraSide === g.weaker)
+}
+
 /**
  * More work for a side that is clearly behind, on the exercise that showed it: one extra set, or on a
  * full day one set less for the stronger side. Null while the gap is small or already closing, when
- * the exercise isn't an option right now, or when too much would have to give way.
+ * the exercise isn't an option right now, when that side has its extra set, or when too much would
+ * have to give way.
  */
 export function fixSide(g: SideGap, c: PlanContext): SuggestedEdit | null {
   const ex = c.input.pool.find((e) => e.id === g.exerciseId)
-  if (g.status !== 'act' || g.trend === 'closing' || !canTrain(ex, c.input)) return null
+  if (g.status !== 'act' || g.trend === 'closing' || !canTrain(ex, c.input) || hasExtraSet(g, c)) return null
   const inPlan = c.input.template.days.some((d) => d.slots.some((s) => s.exerciseId === ex.id))
   const now = c.week.days.flatMap((d) => d.slots.flatMap((s) => (s.exerciseId === ex.id ? [workSets(s.prescription)] : [])))
   const more: PlanEdit = { kind: 'sets', exerciseId: ex.id, side: g.weaker }

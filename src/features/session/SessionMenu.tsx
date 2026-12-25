@@ -11,7 +11,6 @@ import {
   setActiveSlot,
   skipSlot,
   type EndReason,
-  type SkipReason,
 } from '../../data/repositories/sessions'
 import type { SessionRecord, SetLog, Slot } from '../../data/records'
 import { getExercise } from '../../domain/catalog/catalog'
@@ -21,6 +20,7 @@ import { Chip, Field, ListRow, TextArea } from '../../ui/primitives'
 import { Sheet } from '../../ui/Sheet'
 import { useToast } from '../../ui/Toast'
 import { useOnOpen } from '../../ui/useOnOpen'
+import { SKIP_REASON, SKIP_REASONS } from './skipReasons'
 import { TimeLeftView, type WorkoutTime } from './TimeLeft'
 
 type MenuView = 'main' | 'end' | 'cancel' | 'time' | 'reorder' | 'skip'
@@ -32,15 +32,6 @@ const END_REASONS: { value: EndReason; label: string }[] = [
   { value: 'pain', label: 'Pain' },
   { value: 'equipment', label: 'Equipment' },
   { value: 'other', label: 'Other' },
-]
-
-const SKIP_REASONS: { value: SkipReason; label: string }[] = [
-  { value: 'time', label: 'Short on time' },
-  { value: 'equipment-busy', label: 'Equipment busy' },
-  { value: 'equipment-missing', label: 'No equipment' },
-  { value: 'fatigue', label: 'Fatigue' },
-  { value: 'pain', label: 'Pain' },
-  { value: 'preference', label: 'Not today' },
 ]
 
 export function SessionMenu({
@@ -269,17 +260,17 @@ export function SessionMenu({
         <div className="grid grid-cols-2 gap-2 pb-2">
           {SKIP_REASONS.map((r) => (
             <Button
-              key={r.value}
+              key={r}
               variant="secondary"
               onClick={async () => {
                 const skip = async () => {
-                  await skipSlot(ctx(), activeSlot.id, r.value)
+                  await skipSlot(ctx(), activeSlot.id, r)
                   return () => setActiveSlot(ctx(), session.id, activeSlot.id)
                 }
                 if (await attempt(skip, 'Skipped. It stays in the log with your reason.')) close()
               }}
             >
-              {r.label}
+              {SKIP_REASON[r]}
             </Button>
           ))}
         </div>

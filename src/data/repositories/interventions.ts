@@ -115,9 +115,24 @@ export async function stopIntervention(ctx: RepoCtx, id: string): Promise<TrialD
   const after = await updateRecord(ctx, ctx.db.interventions, InterventionSchema, id, (cur) => {
     if (cur.status !== 'active') throw new RepoError('state', 'This change has already ended.')
     before = cur
-    return { status: isKept(cur) ? ('completed' as const) : ('abandoned' as const), decidedAt: ctx.clock.now() }
+    const now = ctx.clock.now()
+    // A lighter week that ends early was lighter until today.
+    const cutShort = cur.kind === 'deload' ? { reviewOn: localDateOf(now, ctx.clock.timeZone()) } : {}
+    return { status: isKept(cur) ? ('completed' as const) : ('abandoned' as const), decidedAt: now, ...cutShort }
   }, { entity: 'intervention', summary: 'Stopped' })
   return { before: before!, after }
+}
+
+/** Takes back every "no" to a change for this lift, so all of them can be suggested again. */
+export function takeBackRejected(ctx: RepoCtx, liftKey: Intervention['liftKey']): Promise<void> {
+  return tx(ctx, [ctx.db.interventions], async () => {
+    const now = ctx.clock.now()
+    const said = (await listInterventions(ctx.db)).filter((i) => i.status === 'rejected' && i.liftKey === liftKey)
+    for (const i of said) {
+      await ctx.db.interventions.put({ ...i, deletedAt: now, rev: i.rev + 1, updatedAt: now })
+      await writeAudit(ctx, { entity: 'intervention', entityId: i.id, action: 'restore', summary: `Allowed again: ${i.title}` })
+    }
+  })
 }
 
 /** Takes back a yes or a no from a moment ago, as if it was never said. */
@@ -137,9 +152,10 @@ export function planDeload(ctx: RepoCtx, days = 7): Promise<Intervention> {
   )
 }
 
-/** Deload windows (active or completed) for the engine. */
+/** Lighter weeks the athlete asked for, with the last day of each. Normal training is back on the review day. */
 export function deloadWindows(list: readonly Intervention[]): { from: LocalDate; to: LocalDate }[] {
   return list
-    .filter((i) => i.kind === 'deload' && (i.status === 'active' || i.status === 'completed'))
-    .map((i) => ({ from: i.startedOn, to: i.reviewOn ?? i.startedOn }))
+    .filter((i) => i.kind === 'deload' && i.status !== 'rejected')
+    .map((i) => ({ from: i.startedOn, to: i.reviewOn ? addDays(i.reviewOn, -1) : i.startedOn }))
+    .filter((w) => w.from <= w.to)
 }

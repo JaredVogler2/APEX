@@ -110,15 +110,28 @@ describe('plan changes', () => {
     await expect(undoEditReview(ctx, stop)).rejects.toMatchObject({ code: 'conflict' })
   })
 
-  it('what was stopped at its review isn’t suggested again for eight weeks', async () => {
+  it('what was stopped at its review isn’t suggested again for twelve weeks', async () => {
     const { db, ctx, clock } = await onboardedDb()
     const { created } = await acceptPlanEdit(ctx, raises, 'apex-4')
     clock.advance(28 * DAY)
     await reviewPlanEdit(ctx, created!.id, { verdict: 'not-yet', measured: 1, sessionsDone: 8, action: 'stop' })
     const settled = async (on: string) => [...settledKeys(await listPlanEdits(db), on)]
     expect(await settled('2026-12-01')).toEqual([raises.suggestionKey])
-    expect(await settled('2027-01-24')).toEqual([raises.suggestionKey])
-    expect(await settled('2027-01-25')).toEqual([])
+    expect(await settled('2027-02-21')).toEqual([raises.suggestionKey])
+    expect(await settled('2027-02-22')).toEqual([])
+  })
+
+  it('a kept change no longer stands for the finding behind it', async () => {
+    const { db, ctx, clock } = await onboardedDb()
+    const { created } = await acceptPlanEdit(ctx, raises, 'apex-4')
+    const settled = async () => [...settledKeys(await listPlanEdits(db), '2026-11-30')]
+    expect(await settled()).toEqual([raises.suggestionKey])
+    clock.advance(28 * DAY)
+    await reviewPlanEdit(ctx, created!.id, { verdict: 'partly', measured: 3, sessionsDone: 8, action: 'extend' })
+    expect(await settled()).toEqual([raises.suggestionKey])
+    await reviewPlanEdit(ctx, created!.id, { verdict: 'partly', measured: 3, sessionsDone: 8, action: 'keep' })
+    expect(activeEdits(await listPlanEdits(db))).toHaveLength(1)
+    expect(await settled()).toEqual([])
   })
 
   it('refuses exercises that don’t exist and swaps with themselves', async () => {

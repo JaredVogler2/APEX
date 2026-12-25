@@ -91,6 +91,7 @@ function makeSlot(
       supersetGroup: d.supersetGroup ?? null,
       addedMidSession,
       ...(d.rationale ? { rationale: d.rationale } : {}),
+      ...(d.lastOn ? { lastOn: d.lastOn } : {}),
       ...(d.focusId && d.focusTrial ? { focusId: d.focusId, focusTrial: d.focusTrial } : {}),
       ...(d.planEditId ? { planEditId: d.planEditId } : {}),
       ...(d.test ? { test: true } : {}),

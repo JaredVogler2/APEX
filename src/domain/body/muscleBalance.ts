@@ -113,6 +113,17 @@ type MuscleWeek = { week: string; muscleSets: MuscleSets }
 /** Sets a region gets: its best-trained muscle counts. */
 export const regionSets = (m: MuscleSets, region: BodyRegionId): number => Math.max(0, ...REGION_INFO[region].muscles.map((x) => m[x] ?? 0))
 
+/** The four full weeks before this one, oldest first, from the first of them with a workout on. */
+export function recentWeeks(weeks: readonly MuscleWeek[], asOf: LocalDate): string[] {
+  const keys = [4, 3, 2, 1].map((k) => isoWeekKey(addDays(asOf, -7 * k)))
+  const trained = new Set(weeks.flatMap((w) => (Object.values(w.muscleSets).some((v) => (v ?? 0) > 0) ? [w.week] : [])))
+  const first = keys.findIndex((k) => trained.has(k))
+  return first === -1 ? [] : keys.slice(first)
+}
+
+/** "last four weeks", for the weeks above. */
+export const lastWeeks = (n: number): string => (n === 1 ? 'last week' : `last ${['two', 'three', 'four'][n - 2] ?? n} weeks`)
+
 /** Average weekly sets a region got over the given ISO weeks. */
 export function regionWeeklySets(weeks: readonly MuscleWeek[], keys: readonly string[], region: BodyRegionId): number {
   if (!keys.length) return 0
@@ -147,15 +158,8 @@ export function muscleBalance(args: {
   sticking?: Partial<Record<LiftKey, Record<string, number>>>
   lifts?: readonly { lift: LiftKey; currentKg: number | null; targetKg: number | null; targetBasis: 'goal' | 'supporting' | null }[]
 }): MuscleBalance {
-  // The four full ISO weeks before the current one, oldest first.
-  const keys = [4, 3, 2, 1].map((k) => isoWeekKey(addDays(args.asOf, -7 * k)))
-  const byKey = new Map(args.weeks.map((w) => [w.week, w]))
-  const firstIdx = keys.findIndex((k) => {
-    const w = byKey.get(k)
-    return !!w && Object.values(w.muscleSets).some((v) => (v ?? 0) > 0)
-  })
-  const window = firstIdx === -1 ? [] : keys.slice(firstIdx)
-  const weeksWithData = window.filter((k) => byKey.has(k)).length
+  const window = recentWeeks(args.weeks, args.asOf)
+  const weeksWithData = window.filter((k) => args.weeks.some((w) => w.week === k)).length
   const status: MuscleBalance['status'] = weeksWithData >= 2 ? 'ok' : 'insufficient'
 
   const weekly = (id: BodyRegionId) => regionWeeklySets(args.weeks, window, id)

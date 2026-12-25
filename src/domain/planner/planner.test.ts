@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { allExercises, getExercise } from '../catalog/catalog'
 import type { Inventory } from '../catalog/graph'
 import { checkExercise, evaluateSafety, type SymptomLike } from '../resilience/safety'
+import type { PlannedSetLike } from '../session/state'
 import { estimateSession } from '../timing/timeModel'
 import { adaptSession } from './adapt'
 import { planSession, type PlannerInput, type SessionPlan } from './generate'
@@ -459,6 +460,22 @@ describe('in-session adaptation', () => {
     const far = adaptSession({ ...common, prescription: [five, { ...five }], logged: [{ ...set, reps: 3, rir: 0, loadKg: 100 }] })
     // Three reps show 110; eight with one over need 130: 85% of the planned weight.
     expect(far[0]).toMatchObject({ kind: 'reduce-load', loadKg: Math.floor((top.targetLoadKg! * 110) / 130 / 2.5) * 2.5 })
+  })
+
+  it('one set asks once: taken back and logged again, it lowers or raises nothing further', () => {
+    const again = (a: ReturnType<typeof adaptSession>, over: Partial<typeof set>) => after(over, { prescription: (a[0] as { prescription: typeof rx }).prescription })
+    for (const over of [{ reps: 2, rir: 0 }, { reps: 3, rir: 0 }, { reps: 3, rir: 2, loadKg: top.targetLoadKg! * 0.88 }, { reps: 3, rir: 4 }]) {
+      const first = after(over)
+      expect(first, JSON.stringify(over)).toHaveLength(1)
+      expect(again(first, over), JSON.stringify(over)).toEqual([])
+    }
+    const five = { ...top, targetReps: 5, targetRir: 3, targetLoadKg: 125 }
+    const missed = (prescription: PlannedSetLike[], loads: number[]) => adaptSession({ ...common, prescription, logged: loads.map((loadKg, n) => ({ ...set, reps: 3, rir: 0, loadKg, planned: { ...five, targetLoadKg: n ? 112.5 : 125 } })) })
+    expect(missed([five, five, five], [125])[0]).toMatchObject({ kind: 'reduce-load', loadKg: 112.5 })
+    const lowered = [five, { ...five, targetLoadKg: 112.5 }, { ...five, targetLoadKg: 112.5 }]
+    expect(missed(lowered, [125])).toEqual([])
+    // The lighter one missed as well is news.
+    expect(missed(lowered, [125, 112.5])[0]).toMatchObject({ kind: 'reduce-load', loadKg: 102.5 })
   })
 
   it('a heavier single by choice changes nothing', () => {

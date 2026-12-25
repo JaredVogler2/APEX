@@ -363,8 +363,10 @@ function ProgramSheet({ open, onClose, currentId, recommended, minutes, onStart,
   const best = recommended.template.id
   const [pick, setPick] = useState<string>(currentId ?? best)
   const [mins, setMins] = useState<number | null>(minutes)
+  // Never greyed out: typed minutes count from the moment the field is left, which can be the tap on this button.
+  const save = () => (pick === currentId && mins === minutes ? onClose() : void onStart(pick, mins ?? 50))
   return (
-    <Sheet open={open} onClose={onClose} title="Weekly plan" size="tall" footer={<Button variant="primary" block size="lg" disabled={pick === currentId && mins === minutes} onClick={() => void onStart(pick, mins ?? 50)}>{!currentId ? 'Start plan' : pick === currentId ? 'Save minutes' : 'Save as new version'}</Button>}>
+    <Sheet open={open} onClose={onClose} title="Weekly plan" size="tall" footer={<Button variant="primary" block size="lg" onClick={save}>{!currentId ? 'Start plan' : pick === currentId ? 'Save minutes' : 'Save as new version'}</Button>}>
       <div className="space-y-3 pb-2">
         {recommended.note ? <Banner tone="info">{recommended.note}</Banner> : null}
         <div role="radiogroup" aria-label="Program" className="space-y-2">

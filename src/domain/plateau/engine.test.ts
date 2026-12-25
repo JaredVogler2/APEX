@@ -33,8 +33,8 @@ describe('plateau engine — synthetic histories', () => {
   it('true stagnation reads as a potential plateau with evidence', () => {
     const a = analyzeSeries(history(12, () => 150, { noise: 1.5 }), AS_OF)
     expect(a.status).toBe('plateau')
-    expect(a.metrics.weeksSinceBest).toBeGreaterThanOrEqual(4)
-    expect(a.metrics.exposuresSinceBest).toBeGreaterThanOrEqual(3)
+    expect(a.metrics.weeksSinceNewBest).toBeGreaterThanOrEqual(4)
+    expect(a.metrics.exposuresSinceNewBest).toBeGreaterThanOrEqual(3)
     expect(a.headline).toMatch(/Potential plateau/)
     expect(a.evidence.setIds.length).toBe(24)
     expect(a.confidence).toBe('high')
@@ -183,9 +183,9 @@ describe('plateau engine — what does not count as progress or as a stall', () 
     const rising = history(12, (t) => 140 + 0.7 * t, { noise: 0.4 }).map((p, i, xs) => (inLighter(Math.round((xs.length - 1 - i) * 3.5)) ? { ...p, estimate: p.estimate! - 12 } : p))
     expect(analyzeSeries(rising, AS_OF, { lighterWeeks: lighter }).status).toBe('progressing')
     const flat = history(12, () => 150, { noise: 0.4 })
-    expect(analyzeSeries(flat, AS_OF, { lighterWeeks: lighter }).metrics.weeksSinceBest!).toBeLessThan(analyzeSeries(flat, AS_OF).metrics.weeksSinceBest!)
+    expect(analyzeSeries(flat, AS_OF, { lighterWeeks: lighter }).metrics.weeksSinceNewBest!).toBeLessThan(analyzeSeries(flat, AS_OF).metrics.weeksSinceNewBest!)
     const best = flat.map((p, i) => (i >= flat.length - 2 ? { ...p, estimate: 158 } : p))
-    expect(analyzeSeries(best, AS_OF, { lighterWeeks: lighter }).metrics).toMatchObject({ best: 158, weeksSinceBest: 0 })
+    expect(analyzeSeries(best, AS_OF, { lighterWeeks: lighter }).metrics).toMatchObject({ best: 158, weeksSinceNewBest: 0 })
   })
 
   it('time away is not a stall, and the first weeks back are not judged', () => {
@@ -197,5 +197,51 @@ describe('plateau engine — what does not count as progress or as a stall', () 
     const a = analyzeSeries(back, AS_OF, {}, FOR_LEVEL.intermediate)
     expect(a.status).toBe('deload')
     expect(a.headline).toMatch(/Back since .* after a break/)
+  })
+})
+
+describe('plateau engine — judged on the day of the last workout', () => {
+  const later = (pts: SeriesInput[], days: number, ctx = {}) => analyzeSeries(pts, addDays(AS_OF, days), ctx, FOR_LEVEL.intermediate)
+
+  it('rest days change nothing about the same log', () => {
+    const logs = [
+      history(12, () => 150, { noise: 4.5, seed: 4 }),
+      history(12, (t) => 150 * 1.0025 ** t, { noise: 4.5, seed: 9 }),
+      history(12, (t) => 140 + 1.5 * Math.min(t, 6), { noise: 3, seed: 2 }),
+      history(9, (t) => 150 - 1.2 * Math.max(0, t - 5), { noise: 2, seed: 6 }),
+    ]
+    for (const log of logs) {
+      const verdict = later(log, 0)
+      expect(verdict.metrics.odds).not.toBeNull()
+      for (let days = 1; days <= 9; days++) expect(later(log, days), `${days} days later`).toEqual(verdict)
+    }
+  })
+
+  it('after four weeks without the lift it says when it was last trained, not what it does', () => {
+    const log = history(12, () => 150, { noise: 1.5 })
+    expect(later(log, 28).status).toBe('plateau')
+    const old = later(log, 29)
+    expect(old).toMatchObject({ status: 'insufficient', headline: 'Last trained on Nov 28, so the last four weeks say nothing about it.', missing: ['A workout with this lift in the last four weeks.'] })
+    expect(old.metrics.odds).toBeNull()
+    // Never trained is something else.
+    expect(analyzeSeries([], AS_OF).headline).toBe('Not enough comparable sessions to judge yet.')
+  })
+
+  it('the best estimate comes with its own day, the last clear step up with another', () => {
+    const log = history(12, (t) => (t < 4 ? 140 : 150), { noise: 0.4 })
+    const top = log.length - 3
+    log[top] = { ...log[top]!, estimate: 150.9 }
+    const { best, bestOn, newBestOn } = analyzeSeries(log, AS_OF).metrics
+    expect({ best, bestOn }).toEqual({ best: 150.9, bestOn: log[top]!.localDate })
+    expect(newBestOn! < bestOn!).toBe(true)
+  })
+
+  it('a short log has no usual volume to compare with', () => {
+    const week = (weeksAgo: number, sets: number) => ({ start: addDays(weekStart(AS_OF), -7 * weeksAgo), sets })
+    const ratio = (...sets: number[]) => analyzeSeries(history(12, () => 150), AS_OF, { weeks: sets.map((n, k) => week(sets.length - k, n)) as never }).metrics.volumeRatio
+    // Began on a Friday four weeks ago, with one workout in that week.
+    expect(ratio(3, 9, 9, 9)).toBeNull()
+    expect(ratio(3, 9, 9, 9, 9)).toBe(1)
+    expect(ratio(3, 10, 10, 10, 10, 15, 15)).toBe(1.5)
   })
 })

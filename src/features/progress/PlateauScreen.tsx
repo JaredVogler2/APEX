@@ -72,7 +72,7 @@ export function PlateauScreen() {
       ) : null}
       <div className="mt-4">
         {deload ? (
-          <Banner tone="info" title={`Lighter week until ${formatLocalDate(deload.reviewOn ?? deload.startedOn)}`} action={<Button size="sm" variant="secondary" onClick={() => void attempt(() => stopTrial(ctx(), deload.id), 'Your lighter week has ended.')}>End it now</Button>}>
+          <Banner tone="info" title={`Lighter week through ${formatLocalDate(deload.reviewOn ? addDays(deload.reviewOn, -1) : deload.startedOn)}`} action={<Button size="sm" variant="secondary" onClick={() => void attempt(() => stopTrial(ctx(), deload.id), 'Your lighter week has ended.')}>End it now</Button>}>
             Fewer sets and lighter weights. Workouts in it aren’t judged as a plateau or a step back.
           </Banner>
         ) : (

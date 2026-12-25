@@ -18,9 +18,9 @@ export const optionDetail = (o: Pick<InterventionOption, 'detail' | 'cost'>): st
 /** What there is no room for, and how long workouts would have to be. */
 export const needsTimeText = (n: NonNullable<PlateauReport['needsTime']>, usualMin: number): string => `“${n.title}” would be the first choice, but your ${Math.round(usualMin)} minutes are full. It fits from ${n.minutes} minutes.`
 
-/** Lifts that need all their sets themselves. */
+/** Lifts that need all their sets themselves: only one that clearly goes up can spare some. */
 export const needyLifts = (reports: readonly Pick<PlateauReport, 'lift' | 'analysis'>[]): PlateauReport['lift'][] =>
-  reports.filter((r) => r.analysis.status === 'plateau' || r.analysis.status === 'regression').map((r) => r.lift)
+  reports.filter((r) => r.analysis.status !== 'progressing').map((r) => r.lift)
 
 /** `needy`: lifts that can't spare a set for this one. */
 export function fitReport(r: PlateauReport, c: PlanContext, needy: readonly PlateauReport['lift'][] = []): PlateauReport {

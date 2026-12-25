@@ -1,10 +1,14 @@
 import type { ReactNode } from 'react'
+import { useDb } from '../../app/db-context'
+import { bringBack } from '../../app/limiterActions'
+import { useAttempt } from '../../app/useAttempt'
 import { useLimiters } from '../../app/useLimiters'
 import type { PlannerState } from '../../app/usePlanner'
 import { usePlanChanges } from '../../app/usePlanChanges'
 import { HOW_IT_RANKS, type Limiter, type LimiterAnswer } from '../../domain/insights/limiters'
 import { onTrial } from '../../domain/review/decide'
 import { clearWords } from '../../domain/review/words'
+import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/Icon'
 import { Card, SectionTitle, Skeleton } from '../../ui/primitives'
 import { Findings, HowSure, LiftNotes, RunningChanges } from './Findings'
@@ -53,7 +57,7 @@ export function HoldingBack({ planner }: { planner: PlannerState | null }) {
         ) : (
           <AllClear answer={answer} />
         )}
-        {answer.state === 'improve' && answer.good.length + answer.unclear.length ? <YourLifts answer={answer} /> : null}
+        {answer.state === 'improve' && answer.good.length + answer.unclear.length + answer.stuck.length ? <YourLifts answer={answer} /> : null}
         {running.length ? <RunningChanges changes={running} /> : null}
         {rest.length ? (
           <div className="card divide-y divide-[var(--line)] p-0">
@@ -69,6 +73,7 @@ export function HoldingBack({ planner }: { planner: PlannerState | null }) {
             ))}
           </div>
         ) : null}
+        {answer.aside.length ? <PutAside answer={answer} /> : null}
         <details className="group px-1">
           <summary className="flex min-h-11 cursor-pointer items-center gap-1 text-[14px] font-semibold text-text-2">
             How APEX decides what comes first
@@ -93,6 +98,17 @@ const Summary = ({ children }: { children: ReactNode }) => (
   </summary>
 )
 
+function PutAside({ answer }: { answer: LimiterAnswer }) {
+  const { ctx } = useDb()
+  const attempt = useAttempt()
+  const n = answer.aside.length
+  return (
+    <Button variant="quiet" block data-testid="limiters-bring-back" onClick={() => void attempt(() => bringBack(ctx(), answer))}>
+      {n === 1 ? 'Show the one I put aside' : `Show the ${n} I put aside`}
+    </Button>
+  )
+}
+
 function AllClear({ answer }: { answer: LimiterAnswer }) {
   const { title, text } = clearWords(answer)
   return (
@@ -108,7 +124,7 @@ function AllClear({ answer }: { answer: LimiterAnswer }) {
 
 const YourLifts = ({ answer }: { answer: LimiterAnswer }) => (
   <Card as="div" className="space-y-2">
-    <h3 className="text-[14px] font-semibold text-text-2">{answer.unclear.length ? 'Your lifts' : 'Going well'}</h3>
+    <h3 className="text-[14px] font-semibold text-text-2">{answer.unclear.length + answer.stuck.length ? 'Your lifts' : 'Going well'}</h3>
     <LiftNotes answer={{ ...answer, needs: [] }} />
   </Card>
 )

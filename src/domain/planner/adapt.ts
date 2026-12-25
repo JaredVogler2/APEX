@@ -4,7 +4,9 @@
  * remaining sets by about 5%, or by what the set showed when it was far short. A much easier top set
  * allows one small increment on back-offs, never more, never under a hold and never above a limit.
  * A set the athlete made heavier on purpose says nothing about the planned ones. One side's sets
- * never change the other's. Every change needs a tap. Running late is handled in session/refit.ts.
+ * never change the other's. Every change needs a tap, and one set asks for it once: sets that were
+ * changed for it already stay as they are when it is logged again. Running late is handled in
+ * session/refit.ts.
  */
 import type { PlannedSetLike } from '../session/state'
 import { anotherSet, loggedReserve, missedReps, shownReps, type EffortSet } from '../strength/estimate'
@@ -25,6 +27,7 @@ export type Adjustment<P extends PlannedSetLike = PlannedSetLike> =
   /** `prescription` is the whole exercise after a yes; `loadKg` the weight of the next set it changes. */
   | { kind: 'reduce-load' | 'increase-load'; reason: string; consequential: true; loadKg: number; prescription: P[] }
 
+const EPS = 1e-6
 /** Below this share of the planned weight the athlete chose another one; above it, it is the plates at hand. */
 const LIGHTER = 0.95
 
@@ -49,11 +52,19 @@ export function adaptSession<P extends PlannedSetLike>(i: AdaptInput<P>): Adjust
     const next = prescription.find((p, n) => p !== i.prescription[n])
     return next ? [{ kind, reason, consequential: true, loadKg: next.targetLoadKg!, prescription }] : []
   }
+  /** The weight for a set ahead that goes with what this set was planned at, however it was changed since. */
+  const asPlanned = (p: P): number | null => {
+    const at = plan.targetLoadKg ?? last.loadKg
+    return at && p.targetReps !== null ? (at * (30 + targetReps + (targetRir ?? 2))) / (30 + p.targetReps + (p.targetRir ?? 2)) : null
+  }
   /** The sets ahead at this share of their planned weight; at the weight just used where the plan left it open. */
   const lower = (share: number, reason: string) =>
     change('reduce-load', reason, (p) => {
       const from = p.targetLoadKg ?? (p.targetReps === targetReps && last.loadKg ? last.loadKg : null)
-      return from === null || from <= 0 ? null : Math.min(from, usableLoad(from * share, i.incrementKg, from))
+      if (from === null || from <= 0) return null
+      const planned = asPlanned(p)
+      const enough = p.targetLoadKg !== null && planned !== null && from <= usableLoad(planned * share, i.incrementKg, planned) + EPS
+      return enough ? null : Math.min(from, usableLoad(from * share, i.incrementKg, from))
     })
 
   const share = plan.targetLoadKg && last.loadKg ? last.loadKg / plan.targetLoadKg : 1
@@ -76,8 +87,8 @@ export function adaptSession<P extends PlannedSetLike>(i: AdaptInput<P>): Adjust
   }
   if (i.safety === 'ok' && plan.setType === 'top' && reserve !== null && reserve >= targetRir + 2)
     return change('increase-load', `Top set moved easily (${reserve} left, ${targetRir} planned): back-offs can go up by the smallest jump.`, (p) => {
-      const to = p.setType === 'backoff' && p.targetLoadKg !== null ? p.targetLoadKg + i.incrementKg : null
-      return to !== null && to <= (i.maxLoadKg ?? Infinity) + 1e-6 ? to : null
+      const to = p.setType === 'backoff' && p.targetLoadKg !== null && p.targetLoadKg <= (asPlanned(p) ?? Infinity) + EPS ? p.targetLoadKg + i.incrementKg : null
+      return to !== null && to <= (i.maxLoadKg ?? Infinity) + EPS ? to : null
     })
   return []
 }

@@ -41,6 +41,7 @@ import { ConfirmSheet, Sheet } from '../../ui/Sheet'
 import { useToast } from '../../ui/Toast'
 import { BackButton } from '../settings/SettingsPage'
 import { SetDetailsSheet } from './SetDetailsSheet'
+import { skipReasonText } from './skipReasons'
 import { TestResult } from './TestResult'
 import { screenIntents, type IntentCall } from '../../coach/intents'
 import { AskApex } from '../coach/AskApex'
@@ -317,16 +318,14 @@ export function SessionReview({ id }: { id: string }) {
           const ex = getExercise(sl.exerciseId)
           const slotSets = sets.filter((s) => s.slotId === sl.id)
           const exerciseEnergy = energyBySlot.get(sl.id)
+          const skipped = sl.status === 'skipped' ? skipReasonText(sl.skipReason) : null
           return (
             <Card key={sl.id}>
               <div className="flex items-baseline justify-between gap-2">
                 <p className="font-semibold">{ex?.name ?? 'Exercise'}</p>
-                {sl.status === 'skipped' ? (
-                  <Badge tone="warn">
-                    Skipped{sl.skipReason ? `: ${sl.skipReason.replace('-', ' ')}` : ''}
-                  </Badge>
-                ) : null}
+                {sl.status === 'skipped' ? <Badge tone="warn">Skipped</Badge> : null}
               </div>
+              {skipped ? <p className="mt-1 text-[14px] text-text-2">{skipped}</p> : null}
               {exerciseEnergy ? (
                 <p className="num mt-1 text-[13px] text-text-2">
                   Estimated {formatEnergyRange(exerciseEnergy)} active kcal

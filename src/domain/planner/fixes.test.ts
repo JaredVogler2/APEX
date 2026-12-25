@@ -6,7 +6,7 @@ import { COMPETITION_LIFT, SUPPORT_LIFTS, type LiftComparison } from '../strengt
 import type { SideGap } from '../strength/sideBalance'
 import type { MeasureSources } from './changes'
 import { applyEdits } from './edits'
-import { checkOffer, fixMuscle, fixSide, liftFix, muscleFix, sideStart, sideValue, weekWith, type PlanContext } from './fixes'
+import { checkOffer, fixMuscle, fixSide, hasExtraSet, liftFix, muscleFix, sideStart, sideValue, weekWith, type PlanContext } from './fixes'
 import { planSession, type PlannerInput } from './generate'
 import { TEMPLATES } from './templates'
 import { plannedWeek } from './week'
@@ -129,6 +129,18 @@ describe('more work for the weaker side', () => {
     expect(fix.title).toMatch(/^Step-up once a week, 2 sets and one more on the left$/i)
     const { template } = applyEdits(context().input.template, [{ ...fix, id: 'x' }], getExercise)
     expect(template.days.flatMap((d) => d.slots).find((s) => s.exerciseId === 'step-up')).toMatchObject({ extraSide: 'left', sets: 2 })
+  })
+
+  it('isn’t offered again once the plan has it, but the other side still can be', () => {
+    const c = context({}, 60)
+    expect(hasExtraSet(gap(), c)).toBe(false)
+    const { template } = applyEdits(c.input.template, [{ ...fixSide(gap(), c)!, id: 'x' }], getExercise)
+    const after = context({ template }, 60)
+    expect(hasExtraSet(gap(), after)).toBe(true)
+    expect(fixSide(gap(), after)).toBeNull()
+    expect(hasExtraSet(gap({ weaker: 'right' }), after)).toBe(false)
+    // An exercise that isn't in the plan has nothing extra.
+    expect(hasExtraSet(gap({ exerciseId: 'step-up' }), after)).toBe(false)
   })
 
   it('stays quiet about small or closing gaps and exercises that are not an option', () => {

@@ -209,7 +209,8 @@ export function ChangeExerciseSheet({ slot, state, today, onClose }: {
                 <div className="min-w-0 flex-1">
                   <Stepper value={sets} onChange={(v) => setSets(v ?? 1)} step={1} min={1} max={8} decimals={0} label="Work sets" size="md" testId="sets-stepper" />
                 </div>
-                <Button variant="primary" disabled={sets === current} onClick={() => void saveSets()}>Save</Button>
+                {/* Never greyed out: a typed number counts from the moment the field is left, which can be this very tap. */}
+                <Button variant="primary" onClick={() => (sets === current ? onClose() : void saveSets())}>Save</Button>
               </div>
               {week ? <p className="mt-1 text-[13px] text-text-2">Lighter weeks still use fewer sets.</p> : null}
             </section>

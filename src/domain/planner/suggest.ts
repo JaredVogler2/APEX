@@ -3,10 +3,9 @@
  * starts, so its review can check it against the log. Pure; the numbers are planning targets, not
  * promises.
  */
-import { REGION_INFO, regionOfExercise, regionWeeklySets, type BodyRegionId } from '../body/muscleBalance'
+import { recentWeeks, REGION_INFO, regionOfExercise, regionWeeklySets, type BodyRegionId } from '../body/muscleBalance'
 import { TISSUE_LABEL } from '../body/regions'
 import type { CatalogExercise } from '../catalog/types'
-import { addDays, isoWeekKey, weekStart, type LocalDate } from '../time/time'
 import type { MeasureSources } from './changes'
 import type { PlanPrediction } from './editReview'
 import type { EditPurpose, EditSource, PlanEdit } from './edits'
@@ -32,9 +31,6 @@ export const REVIEW_DAYS: Record<EditPurpose, number> = { preference: 28, muscle
 
 const r1 = (x: number) => Math.round(x * 10) / 10
 
-/** The four full weeks before this one, oldest first. */
-export const lastFullWeeks = (asOf: LocalDate): string[] => [4, 3, 2, 1].map((k) => isoWeekKey(addDays(weekStart(asOf), -7 * k)))
-
 /** Sets an exercise gets on each plan day that has it; accessories without a number get three. */
 const setsPerDay = (template: ProgramTemplate, exerciseId: string) =>
   new Map(template.days.flatMap((d) => d.slots.flatMap((s) => (s.exerciseId === exerciseId ? [[d.key, s.sets ?? SCHEMES[s.scheme].straight?.sets ?? 3] as const] : []))))
@@ -51,7 +47,7 @@ export function addedSets(template: ProgramTemplate, exerciseId: string, sets: n
  * had the exercise only add the difference.
  */
 export function predictEdit(edit: PlanEdit, purpose: EditPurpose, ex: CatalogExercise, days: readonly string[], template: ProgramTemplate, now: MeasureSources): PlanPrediction | null {
-  const weeks = lastFullWeeks(now.asOf)
+  const weeks = recentWeeks(now.weeks, now.asOf)
   const target = edit.withExerciseId ?? edit.exerciseId
   if (edit.kind === 'remove' || purpose === 'preference' || purpose === 'comfort') return null
   if (edit.side || purpose === 'side') {

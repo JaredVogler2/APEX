@@ -42,7 +42,7 @@ how good its answers were.
 
 ## Consequences
 - **A second opinion can explain, but hardly be more often right.** On 288 simulated athletes APEX's own answer
-  is right 63% of the time, and the best pick from the same list 66%. What APEX misses isn't in the log yet.
+  is right 63% of the time, and the best pick from the same list 67%. What APEX misses isn't in the log yet.
   That is why the weekly review never waits for an AI and the second opinion is an extra tap.
 - How good a real model is **has not been measured yet:** `eval:ai` costs money and needs the owner's approval
   and key. Without a limit in dollars it only says what it would cost.

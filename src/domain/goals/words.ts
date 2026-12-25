@@ -6,7 +6,7 @@ import { REGION_INFO } from '../body/muscleBalance'
 import type { LiftGroup } from '../strength/goals'
 import { typicalShare, type SexCategory } from '../strength/norms'
 import { dayNumber, formatLocalDate, formatMonth, type LocalDate } from '../time/time'
-import { formatEstimate, formatMass, fromKg, type MassUnit } from '../units/mass'
+import { formatEstimate, formatMass, formatToGo, fromKg, type MassUnit } from '../units/mass'
 import { inWords } from '../words'
 import type { GoalView, HabitView, StrengthView } from './board'
 import type { GoalContent, StrengthGoal } from './types'
@@ -95,15 +95,12 @@ const sets = (n: number) => Math.round(n * 2) / 2
 const habitUnit = (v: HabitView, n: number) =>
   v.goal.kind === 'muscle' ? (n === 1 ? 'set' : 'sets') : v.goal.kind === 'tendon' ? (n === 1 ? 'day' : 'days') : n === 1 ? 'workout' : 'workouts'
 
-/** As exact as the estimate it is taken from. */
-const toGo = (kg: number, unit: MassUnit) => formatMass(kg, unit, { decimals: fromKg(kg, unit) >= 1 ? 0 : 1 })
-
 /** Where it stands, in numbers. */
 export function goalNumbers(v: GoalView, unit: MassUnit): string {
   if (v.habit) return `This week ${sets(v.thisWeek)} of ${v.wanted} ${habitUnit(v, v.wanted)}`
   if (v.nowKg === null) return `No estimated max yet for ${inWords(v.missing.map((l) => LIFT_WORD[l]))}`
   if (v.state === 'reached') return `${formatMass(v.status.achievedKg, unit)} confirmed`
-  return v.nowKg < v.goal.targetKg ? `Estimated ${formatEstimate(v.nowKg, unit)} · ${toGo(v.goal.targetKg - v.nowKg, unit)} to go` : `Estimated ${formatEstimate(v.nowKg, unit)}`
+  return v.nowKg < v.goal.targetKg ? `Estimated ${formatEstimate(v.nowKg, unit)} · ${formatToGo(v.goal.targetKg - v.nowKg, unit)} to go` : `Estimated ${formatEstimate(v.nowKg, unit)}`
 }
 
 const hitsText = (v: HabitView) => {

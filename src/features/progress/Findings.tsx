@@ -92,7 +92,8 @@ function WhatToDo({ item, action: a, planner, running, headingLevel }: { item: L
   const { ctx } = useDb()
   const { title, detail, test, reviewDays } = a.type === 'edit' ? { title: a.edit.title, detail: a.edit.cost, test: null, reviewDays: a.edit.reviewDays } : a
   const today = localDateOf(useNow(60_000), systemClock.timeZone())
-  const reviewOn = reviewDays ? addDays(today, reviewDays) : null
+  // Another plan has no review of its own. The next answer looks at how it goes.
+  const reviewOn = reviewDays && a.type !== 'plan' ? addDays(today, reviewDays) : null
   // Pain is settled with a check-in, not put aside.
   const no = item.kind === 'stop' || item.kind === 'pain' ? undefined : { label: 'Not now', done: a.type === 'trial' && a.lift !== 'all' ? 'Okay. APEX looks for something else.' : a.type === 'edit' ? 'Okay. APEX won’t suggest this again for 8 weeks.' : 'Okay. APEX leaves this for now.', run: () => declineLimiter(ctx(), item) }
   const crowded = running.length >= MANY_CHANGES && (a.type === 'edit' || a.type === 'trial')
@@ -114,9 +115,9 @@ function WhatToDo({ item, action: a, planner, running, headingLevel }: { item: L
   )
 }
 
-/** The lifts that go up, those that aren't clear yet, and what it takes to judge the others. */
-export function LiftNotes({ answer: { good, unclear, needs } }: { answer: Pick<LimiterAnswer, 'good' | 'unclear' | 'needs'> }) {
-  if (!good.length && !unclear.length && !needs.length) return null
+/** The lifts that go up, those that don't, those that aren't clear yet, and what it takes to judge the others. */
+export function LiftNotes({ answer: { good, stuck, unclear, needs } }: { answer: Pick<LimiterAnswer, 'good' | 'stuck' | 'unclear' | 'needs'> }) {
+  if (!good.length && !stuck.length && !unclear.length && !needs.length) return null
   return (
     <ul className="space-y-1.5 text-[14px]">
       {good.map((g) => (
@@ -126,7 +127,7 @@ export function LiftNotes({ answer: { good, unclear, needs } }: { answer: Pick<L
           <span className="num ml-auto text-right text-text-2">{g.text}</span>
         </li>
       ))}
-      {[...unclear, ...needs].map((n) => (
+      {[...stuck, ...unclear, ...needs].map((n) => (
         <li key={n.lift} className="flex items-center gap-2">
           <Icon name="clipboardList" size={16} className="shrink-0 text-text-3" />
           <span className="font-semibold">{LIFT_NAMES[n.lift]}</span>

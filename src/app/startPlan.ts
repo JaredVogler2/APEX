@@ -34,6 +34,7 @@ export const slotDraft = (x: PlannedSlot): SlotDraft => ({
   supersetGroup: null,
   priority: x.priority,
   ...(x.rationale ? { rationale: clipReason(x.rationale) } : {}),
+  ...(x.lastOn ? { lastOn: x.lastOn } : {}),
   ...(x.focusId ? { focusId: x.focusId, focusTrial: x.focusTrial } : {}),
   ...(x.editId ? { planEditId: x.editId } : {}),
   ...(x.scheme === 'check' ? { test: true } : {}),

@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { SimAthlete, type EffortLogging } from '../../test/athlete'
 import { followPlan, plannedLoads, type Followed } from '../../test/followPlan'
+import { getExercise } from '../catalog/catalog'
+import { comparableKey } from '../lifts/comparable'
+import { lastComparableSet } from '../session/state'
 import { dayNumber } from '../time/time'
 import { workSets } from './fit'
 import { TEMPLATES } from './templates'
@@ -81,6 +84,29 @@ describe('following a plan for 8 weeks', () => {
       })
     })
   }
+
+  it('the set shown as last time is the one today’s weight comes from', () => {
+    let told = 0
+    for (const t of TEMPLATES) {
+      const f = followPlan({ templateId: t.id, athlete: lifter(t.level), weeks: 8, balance: true })
+      const log = f.log.map((s, i) => ({ ...s, id: String(i), slotId: null, side: s.side ?? 'both', setType: s.setType as 'top', equipmentId: null, standard: null }))
+      for (const s of f.sessions)
+        for (const slot of s.plan.slots) {
+          const ex = getExercise(slot.exerciseId)!
+          const next = slot.prescription.find((p) => p.setType !== 'warmup')!
+          if (!slot.lastOn || next.targetLoadKg === null) continue
+          const key = comparableKey(ex, { exerciseId: ex.id, equipmentId: null, standard: null })
+          const before = log.filter((x) => x.localDate < s.date)
+          const last = lastComparableSet(before, ex, key, 'now', next.side, { reps: next.targetReps, on: slot.lastOn })!
+          const story = `${t.id} ${s.date} ${ex.id}: last ${lb(last.loadKg ?? 0)} × ${last.reps} on ${last.localDate}, today ${lb(next.targetLoadKg)}. ${slot.rationale}`
+          expect(last.localDate, story).toBe(slot.lastOn)
+          const change = Math.sign(Math.round((next.targetLoadKg - (last.loadKg ?? 0)) * 100))
+          if (slot.change === 'up' || slot.change === 'down' || slot.change === 'same') expect(change, story).toBe({ up: 1, same: 0, down: -1 }[slot.change])
+          told++
+        }
+    }
+    expect(told).toBeGreaterThan(800)
+  })
 
   it('a lifter who is not getting stronger holds steady instead of sliding down', () => {
     const f = followPlan({ templateId: 'apex-3', athlete: new SimAthlete({ maxKg: TRAINED, weeklyGain: 0 }), weeks: 8 })

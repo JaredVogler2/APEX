@@ -213,8 +213,8 @@ describe('session state', () => {
 describe('lastComparableSet', () => {
   const bench = getExercise('bench-press')!
   const legPress = getExercise('leg-press-slow')!
-  const mk = (over: Partial<{ id: string; exerciseId: string; sessionId: string; setType: string; completed: boolean; completedAt: number; equipmentId: string | null }>) => ({
-    id: 'x', exerciseId: 'bench-press', sessionId: 'old', setType: 'working', completed: true, completedAt: 1, equipmentId: null, standard: null, ...over,
+  const mk = (over: Partial<LoggedSetLike> & { sessionId?: string; localDate?: string } = {}) => ({
+    ...logged('slot'), sessionId: 'old', localDate: '2026-11-02', equipmentId: null, standard: null, ...over,
   })
   it('looks at the same side only, and at every side when the next set is two-sided', () => {
     const row = getExercise('db-row')!
@@ -243,6 +243,51 @@ describe('lastComparableSet', () => {
       mk({ id: 'same-session', completedAt: 10, sessionId: 'now' }),
     ]
     expect(lastComparableSet(history, bench, key, 'now')?.id).toBe('b')
+  })
+  describe('goes by the set the next one follows from', () => {
+    const key = comparableKey(bench, { exerciseId: bench.id, equipmentId: null, standard: null })
+    const asked = (targetReps: number) => ({ targetReps, targetRir: 2 })
+    // A hard Monday with back-offs, then an easy Friday.
+    const monday = { sessionId: 'mon', localDate: '2026-11-02' }
+    const friday = { sessionId: 'fri', localDate: '2026-11-06' }
+    const history = [
+      mk({ ...monday, id: 'top', loadKg: 120, reps: 3, rir: 1, completedAt: 1, planned: asked(3) }),
+      mk({ ...monday, id: 'back-1', loadKg: 105, reps: 5, rir: 3, completedAt: 2, planned: asked(5) }),
+      mk({ ...monday, id: 'back-2', loadKg: 105, reps: 5, rir: 2, completedAt: 3, planned: asked(5) }),
+      mk({ ...friday, id: 'light', loadKg: 95, reps: 5, rir: 4, completedAt: 9, planned: asked(5) }),
+    ]
+    const last = (reps: number | null, on?: string, sets = history) => lastComparableSet(sets, bench, key, 'now', 'both', { reps, on })?.id
+    it('the workout its weight comes from, and there the same reps, heaviest first, then the hardest', () => {
+      expect(last(3, '2026-11-02')).toBe('top')
+      expect(last(5, '2026-11-02')).toBe('back-2')
+      // Nothing at eight: the closest reps of that day.
+      expect(last(8, '2026-11-02')).toBe('back-2')
+      // That workout was deleted since: the newest with these reps.
+      expect(last(5, '2026-10-30')).toBe('light')
+    })
+    it('without a planned weight the newest with these reps, and the newest of all when nobody asked for reps', () => {
+      expect(last(3)).toBe('top')
+      expect(last(5)).toBe('light')
+      expect(last(null)).toBe('light')
+      expect(last(12)).toBe('light')
+      // Seven weeks older than the newest work: too long ago to say more.
+      expect(last(3, undefined, [mk({ id: 'old-triple', localDate: '2026-09-18', reps: 3 }), history[3]!])).toBe('light')
+    })
+    it('a missed attempt is shown only where the plan went by it', () => {
+      const missed = mk({ ...friday, id: 'missed', loadKg: 130, reps: 0, completed: false, failedReps: 1, completedAt: 10, planned: asked(3) })
+      expect(last(3, '2026-11-06', [...history, missed])).toBe('missed')
+      expect(last(3, undefined, [...history, missed])).toBe('top')
+    })
+    it('a heavier single done instead of the planned five is no set of five', () => {
+      const single = mk({ ...friday, id: 'single', loadKg: 140, reps: 1, rir: 1, completedAt: 9, planned: { ...asked(5), targetLoadKg: 105 } })
+      expect(last(5, undefined, [...history.slice(0, 3), single])).toBe('back-2')
+    })
+    it('for a hold, the shortest one of last time', () => {
+      const plank = getExercise('plank')!
+      const hold = (id: string, durationSec: number, completedAt: number) => mk({ id, exerciseId: 'plank', setType: 'timed', loadKg: null, reps: null, durationSec, completedAt })
+      const planks = [hold('a', 40, 1), hold('b', 25, 2), hold('c', 30, 3)]
+      expect(lastComparableSet(planks, plank, comparableKey(plank, { exerciseId: 'plank', equipmentId: null, standard: null }), 'now')?.id).toBe('b')
+    })
   })
 })
 

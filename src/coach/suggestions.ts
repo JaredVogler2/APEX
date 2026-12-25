@@ -139,7 +139,7 @@ export function localSuggestions(input: SuggestionInput): Suggestion[] {
     const a = r.analysis
     if (a.status !== 'plateau' && a.status !== 'regression') continue
     out.push({
-      id: `plateau:${r.lift}:${a.status}:${a.metrics.bestDate ?? 'none'}`,
+      id: `plateau:${r.lift}:${a.status}:${a.metrics.newBestOn ?? 'none'}`,
       kind: 'plateau',
       priority: a.status === 'regression' ? 75 : 70,
       title: `${LIFT_NAME[r.lift]} has ${a.status === 'regression' ? 'dipped' : 'stalled'}`,

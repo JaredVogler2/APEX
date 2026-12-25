@@ -77,6 +77,7 @@ export interface TrackRecord {
 }
 
 const PERIODS = 6
+export const RECORD_WEEKS = (PERIODS * CHECK_DAYS) / 7
 /** With fewer checks a share says nothing. */
 const LEAST_CHECKS = 6
 

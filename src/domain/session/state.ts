@@ -7,6 +7,7 @@ import { comparableKey, type SetLike } from '../lifts/comparable'
 import { estimateSession, type TimedItem } from '../timing/timeModel'
 import { estimate1rm, loadForReps } from '../strength/e1rm'
 import { anotherSet, effortEstimate, type EffortSet, type PlannedEffort } from '../strength/estimate'
+import { dayNumber, type LocalDate } from '../time/time'
 
 export interface PlannedSetLike {
   setType: 'warmup' | 'working' | 'top' | 'backoff' | 'amrap' | 'drop' | 'timed'
@@ -198,29 +199,29 @@ export function initialDraft(args: {
       ? { load: toUnit(lastInSession.loadKg!), reps, durationSec, source: 'this-session' }
       : { load: roundDown(toUnit(planned.targetLoadKg)), reps, durationSec, source: 'plan' }
   }
-  /** The weight for the planned reps by what the last set showed, but never a heavier one. */
-  const fitting = () => {
-    const max = planned?.targetReps && lastInSession!.setType !== 'warmup' ? effortEstimate(did!) : null
-    return max === null ? lastInSession!.loadKg! : Math.min(lastInSession!.loadKg!, loadForReps(max, planned!.targetReps!, planned!.targetRir ?? 2))
+  /** The weight for the planned reps by what a set showed, but never a heavier one. */
+  const fitting = (from: LoggedSetLike) => {
+    const max = planned?.targetReps && from.setType !== 'warmup' ? effortEstimate({ ...from, rpe: from.rpe ?? null }) : null
+    return max === null ? from.loadKg! : Math.min(from.loadKg!, loadForReps(max, planned!.targetReps!, planned!.targetRir ?? 2))
   }
+  const tooFewReps = (from: LoggedSetLike) => planned?.targetReps != null && from.reps !== null && planned.targetReps - from.reps >= 2
   if (
     lastInSession &&
     lastInSession.loadKg !== null &&
     lastInSession.setType === (planned?.setType ?? lastInSession.setType)
   ) {
-    const short = planned?.targetReps != null && lastInSession.reps !== null && planned.targetReps - lastInSession.reps >= 2
     return {
-      load: short ? roundDown(toUnit(fitting())) : toUnit(lastInSession.loadKg),
+      load: tooFewReps(lastInSession) ? roundDown(toUnit(fitting(lastInSession))) : toUnit(lastInSession.loadKg),
       reps: planned?.targetReps ?? lastInSession.reps,
       durationSec,
       source: 'this-session',
     }
   }
   if (lastComparable && lastComparable.loadKg !== null)
-    return { load: toUnit(lastComparable.loadKg), reps, durationSec, source: 'last-time' }
+    return { load: tooFewReps(lastComparable) ? roundDown(toUnit(fitting(lastComparable))) : toUnit(lastComparable.loadKg), reps, durationSec, source: 'last-time' }
   // First time with this lift: the warm-up shows where to start, the first set what the next can be.
   if (lastInSession && lastInSession.loadKg !== null && planned)
-    return { load: roundDown(toUnit(fitting())), reps, durationSec, source: 'this-session' }
+    return { load: roundDown(toUnit(fitting(lastInSession))), reps, durationSec, source: 'this-session' }
   if (baseline && planned && planned.setType !== 'warmup' && planned.targetReps) {
     const e = estimate1rm(baseline.loadKg, baseline.reps, 'epley', 12)
     if (e)
@@ -234,25 +235,49 @@ export function initialDraft(args: {
   return { load: null, reps, durationSec, source: 'none' }
 }
 
+/** What is known of the set to compare with: its reps, and the day of the workout its planned weight comes from. */
+export interface AskedSet {
+  reps: number | null
+  on?: LocalDate | undefined
+}
+
+/** Older sets at the same reps say less about today than newer ones at other reps. */
+const SAME_REPS_DAYS = 42
+
 /**
- * The most recent completed, non-warm-up set from earlier sessions that is load-comparable with
- * what is being done now, on the same side when the next set is one-sided. Sets of any other exercise
- * are ignored outright: comparableKey() keys by the exercise passed in, so a stray set from another
- * exercise must never reach it.
+ * The set from an earlier session to show as "last time": load-comparable with what is being done now
+ * and on the same side when the next set is one-sided. It is the one the plan went by, so its reason
+ * and this set never tell two stories: from the workout the weight comes from, or else the newest with
+ * these reps, the heaviest set at these reps and, of equally heavy ones, the one that went worst. A
+ * missed attempt counts only where the plan went by it.
+ * Sets of any other exercise are ignored outright: comparableKey() keys by the exercise passed in, so a
+ * stray set from another exercise must never reach it.
  */
-export function lastComparableSet<T extends SetLike & { sessionId: string; setType: string; completed: boolean; completedAt: number; side?: PlannedSetLike['side'] }>(
+export function lastComparableSet<T extends LoggedSetLike & SetLike & { sessionId: string; localDate: LocalDate; completedAt: number }>(
   history: readonly T[],
   ex: CatalogExercise,
   currentKey: string,
   excludeSessionId: string,
   side: PlannedSetLike['side'] = 'both',
+  asked: AskedSet = { reps: null },
 ): T | null {
-  let best: T | null = null
   const otherSide = side === 'left' ? 'right' : side === 'right' ? 'left' : null
-  for (const s of history) {
-    if (s.exerciseId !== ex.id || s.sessionId === excludeSessionId || s.setType === 'warmup' || !s.completed || (otherSide && s.side === otherSide)) continue
-    if (comparableKey(ex, s) !== currentKey) continue
-    if (!best || s.completedAt > best.completedAt) best = s
+  const sets = history.filter(
+    (s) => s.exerciseId === ex.id && s.sessionId !== excludeSessionId && s.setType !== 'warmup' && (s.completed || s.localDate === asked.on) && !(otherSide && s.side === otherSide) && comparableKey(ex, s) === currentKey,
+  )
+  const newest = (list: readonly T[]) => list.reduce<T | null>((best, s) => (!best || s.completedAt > best.completedAt ? s : best), null)
+  const latest = newest(sets)
+  if (!latest) return null
+  // The next hold is planned from the shortest one of last time.
+  if (asked.reps === null) return sets.filter((s) => s.sessionId === latest.sessionId && s.durationSec !== null).sort((a, b) => a.durationSec! - b.durationSec!)[0] ?? latest
+  const off = (s: T) => {
+    const reps = anotherSet({ ...s, rpe: s.rpe ?? null }) ? s.reps : (s.planned?.targetReps ?? s.reps)
+    return reps === null ? Infinity : Math.abs(reps - asked.reps!)
   }
-  return best
+  const since = dayNumber(latest.localDate) - SAME_REPS_DAYS
+  const from = newest(sets.filter((s) => s.localDate === asked.on)) ?? newest(sets.filter((s) => off(s) === 0 && dayNumber(s.localDate) >= since)) ?? latest
+  const left = (s: T) => s.rir ?? (s.rpe != null ? 10 - s.rpe : Infinity)
+  return sets
+    .filter((s) => s.sessionId === from.sessionId)
+    .sort((a, b) => off(a) - off(b) || (b.loadKg ?? 0) - (a.loadKg ?? 0) || (a.reps ?? 0) - (b.reps ?? 0) || left(a) - left(b) || b.completedAt - a.completedAt)[0]!
 }

@@ -99,7 +99,7 @@ export function WorkoutHeader({
                 )}
               >
                 {p.complete ? <Icon name="check" size={14} strokeWidth={3} /> : null}
-                <span className="max-w-[9rem] truncate">{getExercise(s.exerciseId)?.name ?? 'Exercise'}</span>
+                <span className="max-w-[min(9rem,33vw)] truncate">{getExercise(s.exerciseId)?.name ?? 'Exercise'}</span>
                 {p.planned ? (
                   <span className="num font-normal">
                     {p.logged}/{p.planned}

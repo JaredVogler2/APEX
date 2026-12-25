@@ -98,7 +98,9 @@ against the time model, when it was planned; 0.5–2.5; absent means 1).
 `resilience`), `prescription` (`sets[]` of `{setType, targetReps?, targetRepsMax?, targetLoadKg?,
 targetRir?, targetDurationSec?, restSec, tempo?, side?}`), `status` (`pending`/`active`/`done`/
 `skipped`), `skipReason?`, `substitutedFrom?`, `supersetGroup?`, `addedMidSession`, `planEditId?`
-(the plan change that put it there), `test?` (a test set, to compare this lift with the main one).
+(the plan change that put it there), `test?` (a test set, to compare this lift with the main one),
+`lastOn?` (the day of the workout that its weight, reps or time follow from; "Last" on the workout screen
+shows that set).
 For fitting a running workout to the time left: `priority?` (1–4), `due?` (tendon work the week still
 needs), `chosen?` (the athlete's own choice, last to go) and `fullPrescription?` (the sets as planned,
 kept only while the exercise is cut short, so more time brings them back).

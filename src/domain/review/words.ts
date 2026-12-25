@@ -17,18 +17,26 @@ export function weekRange({ start, end }: { start: LocalDate; end: LocalDate }):
   return `${formatLocalDate(start)} to ${start.slice(0, 7) === end.slice(0, 7) ? last.split(' ')[1] : last}`
 }
 
-type Standing = Pick<LimiterAnswer, 'state' | 'trying' | 'waitingFor' | 'unclear'>
+type Standing = Pick<LimiterAnswer, 'state' | 'trying' | 'waitingFor' | 'stuck' | 'unclear' | 'needs'>
 
-/** What to read when nothing holds the athlete back. */
-export function clearWords({ state, trying, waitingFor, unclear }: Standing): { title: string; text: string } {
+/** What to read when there is nothing to suggest. */
+export function clearWords({ state, trying, waitingFor, stuck, unclear, needs }: Standing): { title: string; text: string } {
   const names = (xs: readonly LiftKey[]) => inWords(xs.map((l) => LIFT_NAMES[l].toLowerCase()))
   const lifts = names(trying)
   if (state === 'trying' && waitingFor === 'lighter-week')
     return { title: 'Your lighter week comes first', text: `Your ${lifts} stopped improving. A lighter week lets tiredness fade, so APEX judges ${trying.length === 1 ? 'it' : 'them'} again after it.` }
   if (state === 'trying') return { title: `You’re already working on your ${lifts}`, text: 'Give the change time to show before you add another.' }
   if (state === 'learning') return { title: 'Too early to say', text: 'Log your main lifts for about three weeks. Then APEX can tell what limits them.' }
+  if (state === 'aside')
+    return {
+      title: 'Nothing new to suggest',
+      text: stuck.length
+        ? `Your ${names(stuck.map((x) => x.lift))} still ${stuck.length === 1 ? 'isn’t' : 'aren’t'} going up. You turned down or stopped what APEX suggested. It comes back in a few weeks if nothing changes.`
+        : 'There is still something to gain, but you turned down or stopped what APEX suggested. It comes back in a few weeks if it still holds.',
+    }
   if (unclear.length)
     return { title: 'Nothing stands out so far', text: `Good and bad days still hide whether your ${names(unclear.map((x) => x.lift))} ${unclear.length === 1 ? 'goes' : 'go'} up. Keep going: every workout makes it clearer.` }
+  if (needs.length) return { title: 'Nothing stands out so far', text: `There aren’t enough recent workouts to judge your ${names(needs.map((x) => x.lift))} yet.` }
   return { title: 'Nothing stands out', text: 'Your lifts are moving and your plan covers the rest. Keep going.' }
 }
 

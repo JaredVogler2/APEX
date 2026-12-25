@@ -98,7 +98,7 @@ test.describe('planner', () => {
     await expect(page.locator('[data-testid^="plan-slot-"]')).toHaveCount(1)
   })
 
-  test('start a planned session; a missed top set proposes a lighter remainder (applied only on tap)', async ({ page }) => {
+  test('start a planned session; a missed top set proposes a lighter remainder, applied on tap and taken back with the set', async ({ page }) => {
     await loadDemo(page)
     await page.goto('/train/plan')
     await page.getByRole('radio', { name: '50 min' }).click()
@@ -107,6 +107,9 @@ test.describe('planner', () => {
     // Log the warm-ups as planned, up to the top set.
     const current = page.getByRole('list', { name: 'Sets of Bench press' }).locator('[aria-current="step"]')
     await expect(current).toContainText('Warm-up')
+    // "Last time" is the set today's weight comes from, not whatever was logged last.
+    const last = page.locator('#ex-name + p')
+    await expect(last).toHaveText(/^Last: \d+ lb × 3\b/)
     for (let done = 1; /Warm-up/.test(await current.innerText()); done++) {
       await page.getByTestId('log-set').click()
       await expect(loggedSets(page)).toHaveCount(done)
@@ -119,7 +122,22 @@ test.describe('planner', () => {
     await page.getByTestId('log-set').click()
     const notice = page.getByTestId('adapt-notice')
     await expect(notice).toContainText('Missed reps on the last set')
-    await notice.getByRole('button', { name: /^Use [\d.]+ lb$/ }).click()
+    await expect(last).toHaveText(/^Last: \d+ lb × 5\b/)
+    const next = async () => (await current.innerText()).split('\n').at(-1)!
+    const planned = await next()
+    const use = notice.getByRole('button', { name: /^Use [\d.]+ lb$/ })
+    const lighter = (await use.innerText()).match(/[\d.]+/)![0]
+    await use.click()
     await expect(page.getByText('Remaining sets lowered.')).toBeVisible()
+    await expect(current).toContainText(`${lighter}×`)
+    expect(planned).not.toContain(`${lighter}×`)
+    await expect(notice).toHaveCount(0)
+    // The set was a slip: taking it back takes the lighter weights back too, and a second try asks for the same ones.
+    await page.getByRole('button', { name: 'Undo last set' }).click()
+    await expect(page.getByText('Set removed. Next sets back to plan.')).toBeVisible()
+    await expect(current).toContainText('Top set')
+    await page.getByTestId('log-set').click()
+    await expect.poll(next).toBe(planned)
+    await expect(use).toHaveText(`Use ${lighter} lb`)
   })
 })

@@ -9,9 +9,10 @@ import { defaultPrescription, defaultRest } from '../session/drafts'
 import type { PlannedSetLike } from '../session/state'
 import { epley, loadForReps } from '../strength/e1rm'
 import { SUPPORT_LIFTS } from '../strength/ratios'
+import type { LocalDate } from '../time/time'
 import { warmupRamp } from '../warmup/warmup'
 import type { PlannedSlot, PlannerInput } from './generate'
-import { breakStep, holdTarget, topTarget, type HoldTarget, type LoadChange, type Target } from './progression'
+import { breakStep, holdTarget, topTarget, type HoldTarget, type LastSet, type LoadChange, type Target } from './progression'
 import { SCHEMES, type LiftKey, type Phase, type Scheme, type SlotSpec } from './templates'
 
 export interface Work {
@@ -93,8 +94,10 @@ export interface SupportWork {
   prescription: PlannedSetLike[]
   rationale: string
   change?: LoadChange
-  lastLoadKg?: number
+  lastOn?: LocalDate
 }
+
+const lastOn = (last: LastSet | null): { lastOn?: LocalDate } => (last?.localDate ? { lastOn: last.localDate } : {})
 
 /** Sets of an accessory or a tendon exercise, progressed from its own log. */
 export function supportWork(ex: CatalogExercise, input: PlannerInput, phase: Phase, o: SupportOptions): SupportWork {
@@ -160,14 +163,14 @@ export function supportWork(ex: CatalogExercise, input: PlannerInput, phase: Pha
   })
   if (ex.laterality !== 'unilateral') {
     const t = target()
-    return { prescription: withinLimit(base.map((s) => planned(t, s)), o.maxLoadKg, inc), rationale: t.reasons.join(' '), change: t.change, ...(t.last ? { lastLoadKg: t.last.loadKg } : {}) }
+    return { prescription: withinLimit(base.map((s) => planned(t, s)), o.maxLoadKg, inc), rationale: t.reasons.join(' '), change: t.change, ...lastOn(t.last) }
   }
   const { sets, weaker: t, differ } = eachSide(base, target, planned, (x) => [x.loadKg ?? 0])
   return {
     prescription: withinLimit(withExtraSide(sets, o.extraSide), o.maxLoadKg, inc),
     rationale: `${differ ? EACH_SIDE : ''}${t.reasons.join(' ')}`,
     change: t.change,
-    ...(t.last ? { lastLoadKg: t.last.loadKg } : {}),
+    ...lastOn(t.last),
   }
 }
 
@@ -285,7 +288,7 @@ export function buildSlot(w: Work, input: PlannerInput, phase: Phase): PlannedSl
       prescription: work.prescription,
       rationale: [...rationale, work.rationale || 'Tendon and stability work.'].join(' '),
       ...(work.change ? { change: work.change } : {}),
-      ...(work.lastLoadKg !== undefined ? { lastLoadKg: work.lastLoadKg } : {}),
+      ...(work.lastOn ? { lastOn: work.lastOn } : {}),
       ...(role === 'accessory' ? { scheme: spec.scheme } : {}),
     }
   }
@@ -363,7 +366,7 @@ export function buildSlot(w: Work, input: PlannerInput, phase: Phase): PlannedSl
     prescription: withinLimit(sets, w.maxLoadKg, inc),
     rationale: rationale.join(' '),
     change: target.change,
-    ...(last ? { lastLoadKg: last.loadKg } : {}),
+    ...lastOn(last),
     scheme: spec.scheme,
   }
 }

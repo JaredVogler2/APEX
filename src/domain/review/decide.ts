@@ -16,7 +16,7 @@ export type WeeklyDecision =
   | { kind: 'wait'; why: 'new' | 'many'; changes: PlanChange[]; until: LocalDate | null; held: Limiter }
   /** The first finding, with one thing to do about it. */
   | { kind: 'change'; item: Limiter }
-  /** The lifts go up, or a change for the stalled ones is running, or there is too little to go on. */
+  /** Nothing to suggest, or a change for the stalled lifts is running, or there is too little to go on. */
   | { kind: 'steady' | 'trying' | 'learning' }
 
 /** A change gets at least this long on its own. */

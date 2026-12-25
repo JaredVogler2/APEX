@@ -122,6 +122,8 @@ export function SessionRunner({ id }: { id: string }) {
   /** The set just taken back: its numbers are the start for logging it again. */
   const [undone, setUndone] = useState<{ set: SetLog; logged: number } | null>(null)
   const changeSets = useChangeSets()
+  /** The sets before an accepted adjustment. Taking back the set it was about takes it back as well. */
+  const adjusted = useRef<{ setId: string; before: Slot; after: PlannedSet[] } | null>(null)
   useEffect(() => {
     if (lock.state === 'elsewhere' || lock.state === 'lost') {
       setSheet(null)
@@ -198,9 +200,13 @@ export function SessionRunner({ id }: { id: string }) {
   const lastInSession = doneHere.at(-1) ?? null
   const before = setBefore(doneHere, planned?.side)
   const side = planned?.side
+  // Warm-ups lead up to the first work set, and a set beyond the plan is another one like the last.
+  const work = activeSlot?.prescription.filter((p) => p.setType !== 'warmup')
+  const like = planned && planned.setType !== 'warmup' ? planned : planned ? work?.[0] : work?.at(-1)
+  const [askedReps, askedOn] = [like?.targetReps ?? null, activeSlot?.lastOn]
   const lastComparable = useMemo(
-    () => (history && ex ? lastComparableSet(history, ex, currentKey, id, side) : null),
-    [history, ex, id, currentKey, side],
+    () => (history && ex ? lastComparableSet(history, ex, currentKey, id, side, { reps: askedReps, on: askedOn }) : null),
+    [history, ex, id, currentKey, side, askedReps, askedOn],
   )
 
   const baseline = useMemo(() => {
@@ -385,8 +391,10 @@ export function SessionRunner({ id }: { id: string }) {
     removing.current = true
     const slot = slots.find((s) => s.id === set.slotId)
     const before = slot ? slotProgress(slot, sets) : null
+    const change = adjusted.current?.setId === set.id && JSON.stringify(slot?.prescription) === JSON.stringify(adjusted.current.after) ? adjusted.current.before : null
     try {
       await deleteSet(ctx(), set.id)
+      if (change) await updateSlotPrescription(ctx(), change.id, change.prescription, change.fullPrescription)
       if (slot && before && slot.status !== 'skipped') {
         const complete = before.planned > 0 && before.logged - 1 >= before.planned
         setViewing(complete ? slot.id : null)
@@ -395,7 +403,7 @@ export function SessionRunner({ id }: { id: string }) {
       setUndone(slot && before ? { set, logged: before.logged - 1 } : null)
       setSaid('')
       toast({
-        message: 'Set removed.',
+        message: change ? 'Set removed. Next sets back to plan.' : 'Set removed.',
         action: {
           label: 'Put it back',
           // Also after leaving the workout: the toast outlives the screen.
@@ -440,7 +448,9 @@ export function SessionRunner({ id }: { id: string }) {
       }
       return
     }
-    await changeSets(activeSlot, a.prescription, a.kind === 'reduce-load' ? 'Remaining sets lowered.' : 'Back-offs nudged up.')
+    const about = own.at(-1)
+    if ((await changeSets(activeSlot, a.prescription, a.kind === 'reduce-load' ? 'Remaining sets lowered.' : 'Back-offs nudged up.')) && about)
+      adjusted.current = { setId: about.id, before: activeSlot, after: a.prescription }
   }
 
   async function doLog(d: Draft | null = draft) {

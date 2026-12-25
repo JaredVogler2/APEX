@@ -167,8 +167,8 @@ before the next. Status here is updated as stages land.
 - **The sharing preview** in Settings runs the same code as a real question, so it shows word for word what the
   coach would read.
 - **Scores** (`npm run eval:coach`): on 320 simulated athletes with one known problem, APEX names it first 66% of
-  the time; when it says "clear", it is right 99% of the time. An AI that picks from the same list could reach
-  66% on the athletes it is asked about, against 63% for APEX's own answer. The numbers and their limits
+  the time; when it says "clear", it is right 96% of the time. An AI that picks from the same list could reach
+  67% on the athletes it is asked about, against 63% for APEX's own answer. The numbers and their limits
   are in SCIENCE.md.
 - **Not run:** `npm run eval:ai` with a real AI. It costs money, so it needs the owner's approval, a key and a
   limit. It is built and tested with scripted replies, and says beforehand what it would cost.
@@ -194,6 +194,27 @@ before the next. Status here is updated as stages land.
 - Fixed: a correction typed right as a sheet opened ("Set details", check-in, body composition, custom exercise,
   workout menu) could be lost or added to the old number, because the sheet filled its fields a moment after it
   opened. This had also made four CI runs fail.
+- **Three independent reviews** then went through the planner, the workout screens, and the coach with its analysis.
+  Every finding was checked against the code before it was fixed, and got a test. What mattered most:
+  - **Safety:** work for a sore area could still reach the plan through a test set, a tendon exercise in an old
+    workout card or "more time"; the check on AI text missed most ways to say "train through pain" or "max out",
+    and ordinary coach answers weren't checked at all; a weight limit didn't reach every kind of set.
+  - **Weights:** a heavier single could become the next workout's weight for sets of five; after twelve weeks
+    away the plan gave the full old weight; the weaker side could get the stronger side's weight; work done
+    every three weeks got lighter each time, down to nothing. See ADR 0030.
+  - **Logging:** a workout that opened on an exercise of one's own couldn't be logged; "82,5", "1,000" and
+    half pounds were misread; an empty field was saved as a missed set; a failed save often said nothing; a
+    double tap on Undo removed two sets; messages were hidden behind open sheets; many buttons were smaller
+    than 44 px to touch.
+  - **Privacy and cost:** a private technique note could go along with training data; a double tap could ask an
+    AI twice; stopped and failed questions didn't show their cost. See ADR 0029.
+  - **Analysis:** verdicts changed on rest days with nothing new in the log (12% of simulated logs within six
+    days, now none); "Not now" led to "all is well"; two suggestions for longer workouts could stand side by
+    side; shorter plans were offered that would have cost a lift most of its sets. See ADR 0031.
+- **"Last" in the workout** now names the set that today's weight comes from. Before, it showed the newest set, which
+  contradicted the plan's own reason for 41% of the main-lift weights in simulated training.
+- **One set asks for one change.** Taking back a set also takes back the lighter weights that were accepted because
+  of it; before, logging it again asked for another cut on top.
 
 ## Public fitness site and product review (2026-12-06)
 

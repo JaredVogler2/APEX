@@ -308,6 +308,8 @@ export const SlotSchema = z.object({
   supersetGroup: z.string().max(8).nullable(),
   addedMidSession: z.boolean(),
   rationale: ShortText.optional(),
+  /** The day of the workout its planned weight comes from. */
+  lastOn: LocalDateSchema.optional(),
   focusId: IdSchema.optional(),
   focusTrial: z.number().int().positive().optional(),
   /** The plan change this exercise came from, when there is one. */
@@ -607,6 +609,7 @@ export const SlotDraftSchema = z.object({
   prescription: z.array(PlannedSetSchema).max(40),
   supersetGroup: z.string().max(8).nullable(),
   rationale: ShortText.optional(),
+  lastOn: LocalDateSchema.optional(),
   focusId: IdSchema.optional(),
   focusTrial: z.number().int().positive().optional(),
   planEditId: IdSchema.optional(),

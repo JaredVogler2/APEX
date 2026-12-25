@@ -72,7 +72,8 @@ test.describe('changing the plan', () => {
     await page.goto('/train/plan')
     await page.getByRole('button', { name: 'Change Bench press' }).click()
     const sheet = page.getByRole('dialog')
-    await sheet.getByRole('button', { name: 'Increase Work sets' }).click()
+    // A typed number counts with the first tap on Save, which is also what leaves the field.
+    await sheet.getByRole('textbox', { name: 'Work sets' }).fill('4')
     await sheet.getByRole('button', { name: 'Save' }).click()
     await expect(slot(page, 'Bench press')).toContainText('4 × 5')
     await page.setViewportSize({ width: 320, height: 640 })

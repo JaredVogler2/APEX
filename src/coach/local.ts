@@ -14,6 +14,7 @@ import { runTool, TOOL_NAMES, type ToolName } from './tools'
 import type { Limiter, LimiterAnswer } from '../domain/insights/limiters'
 import { inSentence } from '../domain/catalog/catalog'
 import { planSession } from '../domain/planner/generate'
+import { clearWords } from '../domain/review/words'
 import { LIFT_NAMES } from '../domain/strength/goalPaths'
 import { checkedAgain, inWords } from '../domain/words'
 import { composeWeaknessReview, type WeaknessPacket } from './weakness'
@@ -367,10 +368,18 @@ export async function localAnswer(call: IntentCall, env: CoachEnv): Promise<Loca
       const points: Point[] = []
       const ranked = await read('get_limiters')
       const [top, ...rest] = (ranked?.findings as Row[] | undefined) ?? []
-      const state = ranked?.state as LimiterAnswer['state'] | undefined
-      const good = (ranked?.goingWell as LimiterAnswer['good'] | undefined) ?? []
-      const unclear = (ranked?.notClearYet as LimiterAnswer['unclear'] | undefined) ?? []
-      const eachLift = [...good, ...unclear].map((g) => sentence(`${LIFT_NAMES[g.lift]}: ${lowerFirst(g.text)}`)).join(' ')
+      const standing = {
+        state: ranked?.state ?? 'learning',
+        trying: ranked?.alreadyTrying ?? [],
+        waitingFor: ranked?.waitingFor ?? null,
+        good: ranked?.goingWell ?? [],
+        stuck: ranked?.stalledAndPutAside ?? [],
+        unclear: ranked?.notClearYet ?? [],
+        needs: ranked?.stillNeeded ?? [],
+      } as Pick<LimiterAnswer, 'state' | 'trying' | 'waitingFor' | 'good' | 'stuck' | 'unclear' | 'needs'>
+      const { good, stuck, unclear, needs } = standing
+      const clear = clearWords(standing)
+      const eachLift = [...good, ...stuck, ...unclear, ...needs].map((x) => sentence(`${LIFT_NAMES[x.lift]}: ${lowerFirst(x.text)}`)).join(' ')
       if (top) {
         const evidence = [top.ref as string]
         const cause = top.likelyCause as Limiter['cause']
@@ -395,20 +404,10 @@ export async function localAnswer(call: IntentCall, env: CoachEnv): Promise<Loca
           evidence: program?.active ? [(program.active as Row).ref as string] : [],
         })
       return answer({
-        headline: top
-          ? sentence(top.title as string)
-          : state === 'trying'
-            ? ranked!.waitingFor === 'lighter-week'
-              ? 'Your lighter week comes first. After it, APEX judges your stalled lifts again.'
-              : 'A change for your stalled lifts is already running. Give it time.'
-            : state === 'on-track'
-              ? unclear.length
-                ? 'Nothing stands out so far, but not every lift is clear yet.'
-                : 'Nothing is holding you back right now. Keep going.'
-              : 'There isn’t enough logged yet to say what holds you back.',
+        headline: sentence(top ? (top.title as string) : clear.title),
         summary: top
-          ? `${top.whyThisComesHere as string}${state !== 'improve' ? '' : good.length && !unclear.length ? ' Your lifts are still going up, so this is about getting more out of your training.' : unclear.length ? ` ${eachLift}` : ''}`
-          : eachLift,
+          ? `${top.whyThisComesHere as string}${standing.state !== 'improve' ? '' : stuck.length + unclear.length + needs.length ? ` ${eachLift}` : good.length ? ' Your lifts are still going up, so this is about getting more out of your training.' : ''}`
+          : `${clear.text}${eachLift ? ` ${eachLift}` : ''}`,
         points: points.slice(0, 8),
       })
     }

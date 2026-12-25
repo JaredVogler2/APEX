@@ -6,7 +6,7 @@ import { useAiReadiness } from '../../app/useAi'
 import { useTodayPlan } from '../../app/useToday'
 import { useWeeklyReview, type WeeklyReview } from '../../app/weeklyReview'
 import { exerciseName } from '../../domain/catalog/catalog'
-import { CHECK_DAYS } from '../../domain/goals/expectation'
+import { CHECK_DAYS, RECORD_WEEKS } from '../../domain/goals/expectation'
 import type { Limiter } from '../../domain/insights/limiters'
 import { bestText, CHECK_RESULT, missedText, rangeText, tendonText, weekRange } from '../../domain/review/words'
 import { LIFT_NAMES } from '../../domain/strength/goalPaths'
@@ -203,7 +203,7 @@ function Expected({ review: { checks, record, attendance }, unit }: { review: We
           ))}
         </ul>
         {missed ? <p className="text-[14px]">{missed}</p> : null}
-        {record ? <p className="num text-[13px] text-text-2">Checked over your whole log, {record.held} of {record.checks} landed inside the band.</p> : null}
+        {record ? <p className="num text-[13px] text-text-2">Over the last {RECORD_WEEKS} weeks, {record.held} of {record.checks} landed inside the band.</p> : null}
       </Card>
     </>
   )

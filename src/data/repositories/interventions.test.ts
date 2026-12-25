@@ -71,10 +71,23 @@ describe('interventions repository', () => {
     const ctx = testCtx(db)
     await acceptIntervention(ctx, D())
     const d = await planDeload(ctx, 7)
-    const windows = deloadWindows(await listInterventions(db))
-    expect(windows).toEqual([{ from: d.startedOn, to: d.reviewOn }])
+    // Seven days, today included. Normal training is back on the day after.
+    expect(d).toMatchObject({ startedOn: '2026-11-02', reviewOn: '2026-11-09' })
+    expect(deloadWindows(await listInterventions(db))).toEqual([{ from: '2026-11-02', to: '2026-11-08' }])
     await stopIntervention(ctx, d.id)
     expect(deloadWindows(await listInterventions(db))).toEqual([])
+  })
+
+  it('a lighter week that ends early still counts as lighter for the days it had', async () => {
+    const db = testDb()
+    const clock = fixedClock()
+    const ctx = testCtx(db, clock)
+    const d = await planDeload(ctx, 7)
+    clock.advance(3 * 86_400_000)
+    const decision = await stopIntervention(ctx, d.id)
+    expect(deloadWindows(await listInterventions(db))).toEqual([{ from: '2026-11-02', to: '2026-11-04' }])
+    await undoDecision(ctx, decision)
+    expect(deloadWindows(await listInterventions(db))).toEqual([{ from: '2026-11-02', to: '2026-11-08' }])
   })
 
   it('a change that is kept stays in the plan and makes room for the next one', async () => {

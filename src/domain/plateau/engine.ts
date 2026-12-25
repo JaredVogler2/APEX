@@ -14,6 +14,8 @@
  *  - Planned lighter weeks are not judged; a clearly lighter period reads as one.
  *  - The lighter fourth week of a plan never counts against a lift; a new best in one still counts.
  *  - Time away isn't a stall, and the first three weeks back aren't a loss of strength.
+ *  - A lift is judged on the day it was last trained, so a rest day never changes the answer. Today only
+ *    decides whether a lighter week is on, and whether the lift was trained lately at all.
  *
  * Statuses: progressing, stable (unclear), plateau (potential), regression, deload, insufficient.
  */
@@ -148,17 +150,21 @@ export interface PlateauAnalysis {
     baselineMedian: number | null
     changePct: number | null
     noiseKg: number | null
+    /** The highest estimate, and the day of it. */
     best: number | null
-    bestDate: LocalDate | null
-    weeksSinceBest: number | null
-    exposuresSinceBest: number
-    /** Odds of what the lift did over the last four weeks. */
+    bestOn: LocalDate | null
+    /** The last week that beat every week before it by more than chance, and the training since then. */
+    newBestOn: LocalDate | null
+    weeksSinceNewBest: number | null
+    exposuresSinceNewBest: number
+    /** Odds of what the lift did over the four weeks up to its last workout. */
     odds: Omit<LiftOdds, 'flatWeeks'> | null
     /** If it didn't gain: for about how many weeks, and in how many workouts. */
     flatWeeks: number | null
     flatWorkouts: number
     rirCoverage: number
     maxGapDays: number | null
+    /** Weekly sets of the last two full weeks against the weeks before; null while there are too few. */
     volumeRatio: number | null
     sameLoadGains: number
   }
@@ -184,9 +190,10 @@ function emptyMetrics(): PlateauAnalysis['metrics'] {
     changePct: null,
     noiseKg: null,
     best: null,
-    bestDate: null,
-    weeksSinceBest: null,
-    exposuresSinceBest: 0,
+    bestOn: null,
+    newBestOn: null,
+    weeksSinceNewBest: null,
+    exposuresSinceNewBest: 0,
     odds: null,
     flatWeeks: null,
     flatWorkouts: 0,
@@ -206,7 +213,10 @@ export function analyzeSeries(points: readonly SeriesInput[], asOf: LocalDate, c
   const fmt = ctx.formatKg ?? ((kg: number) => `${r1(kg)} kg`)
   const signed = (kg: number) => `${kg >= 0 ? '+' : '−'}${fmt(Math.abs(kg))}`
   const end = dayNumber(asOf)
-  const start = end - c.analysisDays
+  const lastTrained = points.reduce<number | null>((last, p) => (p.estimate !== null && dayNumber(p.localDate) <= end ? Math.max(last ?? 0, dayNumber(p.localDate)) : last), null)
+  // The day the lift is judged on.
+  const judged = lastTrained ?? end
+  const start = judged - c.analysisDays
   const reasons: string[] = []
   const missing: string[] = []
 
@@ -250,11 +260,13 @@ export function analyzeSeries(points: readonly SeriesInput[], asOf: LocalDate, c
     const sum = (a: number, b: number) => a + b
     const byStart = new Map(wk.map((w) => [dayNumber(w.start), w.sets]))
     const thisWeekStart = dayNumber(weekStart(asOf))
-    const ordinary = [1, 2, 3, 4, 5, 6, 7, 8].map((k) => thisWeekStart - 7 * k).filter((d) => !isLighterWeek(lighterWeeks, fromDayNumber(d)))
-    const weekSets = (d: number) => byStart.get(d) ?? 0
-    const recent = ordinary.slice(0, 2).map(weekSets).reduce(sum, 0) / 2
-    const prior = ordinary.slice(2, 6).map(weekSets).reduce(sum, 0) / 4
-    metrics.volumeRatio = prior > 0 ? recent / prior : null
+    // The first week on record often began in the middle, so it says nothing about a normal week.
+    const firstWeek = Math.min(...byStart.keys())
+    const ordinary = [1, 2, 3, 4, 5, 6, 7, 8].map((k) => thisWeekStart - 7 * k).filter((d) => d > firstWeek && !isLighterWeek(lighterWeeks, fromDayNumber(d)))
+    const perWeek = (days: readonly number[]) => days.map((d) => byStart.get(d) ?? 0).reduce(sum, 0) / days.length
+    const [recent, before] = [ordinary.slice(0, 2), ordinary.slice(2, 6)]
+    const prior = before.length >= 2 ? perWeek(before) : 0
+    metrics.volumeRatio = prior > 0 ? perWeek(recent) / prior : null
   }
 
   // Planned deload covering today or the latest exposure: do not judge.
@@ -262,6 +274,21 @@ export function analyzeSeries(points: readonly SeriesInput[], asOf: LocalDate, c
   const activeDeload = (ctx.deloads ?? []).find((w) => (end >= dayNumber(w.from) && end <= dayNumber(w.to) + 3) || (lastDay !== null && lastDay >= dayNumber(w.from) && lastDay <= dayNumber(w.to)))
   if (activeDeload) {
     return { status: 'deload', headline: `Lighter week, ${formatLocalDate(activeDeload.from)} to ${formatLocalDate(activeDeload.to)}: not judged.`, reasons, confidence: 'medium', metrics, outlier: null, sinceChange: change, symptomContext, evidence, missing }
+  }
+
+  if (lastTrained !== null && all.length && end - lastTrained > c.recentDays) {
+    return {
+      status: 'insufficient',
+      headline: `Last trained on ${formatLocalDate(fromDayNumber(lastTrained))}, so the last four weeks say nothing about it.`,
+      reasons,
+      confidence: 'low',
+      metrics,
+      outlier: null,
+      sinceChange: change,
+      symptomContext,
+      evidence,
+      missing: ['A workout with this lift in the last four weeks.'],
+    }
   }
 
   if (pts.length < c.minExposures || metrics.spanDays < c.minSpanDays) {
@@ -302,7 +329,7 @@ export function analyzeSeries(points: readonly SeriesInput[], asOf: LocalDate, c
     }
   }
   const use = outlier ? pts.slice(0, -1) : pts
-  const recentCut = end - c.recentDays
+  const recentCut = judged - c.recentDays
 
   // Week-to-week view: each ISO week's best estimate. Mixed rep schemes within a week (volume day,
   // heavy day) give systematically different estimates, so bests and block medians compare weeks.
@@ -338,15 +365,18 @@ export function analyzeSeries(points: readonly SeriesInput[], asOf: LocalDate, c
       runMax = v
     } else if (v > runMax) runMax = v
   }
-  const bestPoint = weekly[bestIdx]!.p
-  metrics.best = r1(Math.max(...use.map((p) => p.estimate!)))
-  metrics.bestDate = bestPoint.localDate
-  const bestDay = dayNumber(bestPoint.localDate)
+  const top = use.reduce((a, b) => (b.estimate! > a.estimate! ? b : a))
+  metrics.best = r1(top.estimate!)
+  metrics.bestOn = top.localDate
+  const newBest = weekly[bestIdx]!.p
+  metrics.newBestOn = newBest.localDate
+  const bestDay = dayNumber(newBest.localDate)
   const trained = [...new Set(all.map((p) => dayNumber(p.localDate)))]
-  metrics.weeksSinceBest = Math.floor((end - bestDay - daysWithin([...lighterWeeks, ...(ctx.deloads ?? []), ...timeAway(trained, end)], bestDay + 1, end)) / 7)
+  const away = timeAway(trained, judged)
+  metrics.weeksSinceNewBest = Math.floor((judged - bestDay - daysWithin([...lighterWeeks, ...(ctx.deloads ?? []), ...away], bestDay + 1, judged)) / 7)
   const breakBefore = trained.findLast((d, i) => i > 0 && d - trained[i - 1]! > BREAK_DAYS)
-  const comingBack = breakBefore !== undefined && end - breakBefore < COMING_BACK_DAYS
-  metrics.exposuresSinceBest = use.filter((p) => dayNumber(p.localDate) > dayNumber(bestPoint.localDate)).length
+  const comingBack = breakBefore !== undefined && judged - breakBefore < COMING_BACK_DAYS
+  metrics.exposuresSinceNewBest = use.filter((p) => dayNumber(p.localDate) > bestDay).length
   const recent = use.filter((p) => dayNumber(p.localDate) > recentCut)
 
   // Same load, more reps: at a top load used in both blocks (±1 kg, ≥ 2 sessions each), the recent
@@ -357,7 +387,7 @@ export function analyzeSeries(points: readonly SeriesInput[], asOf: LocalDate, c
     if (p.topLoad === null) continue
     const k = Math.round(p.topLoad)
     const b = buckets.get(k) ?? { before: [], recent: [] }
-    if (dayNumber(p.localDate) > end - c.recentDays) b.recent.push(p.estimate!)
+    if (dayNumber(p.localDate) > recentCut) b.recent.push(p.estimate!)
     else b.before.push(p.estimate!)
     buckets.set(k, b)
   }
@@ -370,10 +400,9 @@ export function analyzeSeries(points: readonly SeriesInput[], asOf: LocalDate, c
   metrics.sameLoadGains = sameLoadGains
 
   // Time away from the lift isn't training that failed, so it doesn't count as weeks.
-  const away = timeAway(trained, end)
   const workouts = use.map((p) => {
     const day = dayNumber(p.localDate)
-    return { week: -(end - day - daysWithin(away, day + 1, end)) / 7, kg: p.estimate!, weight: p.avgRir === null && !p.missed ? UNRATED : 1 }
+    return { week: -(judged - day - daysWithin(away, day + 1, judged)) / 7, kg: p.estimate!, weight: p.avgRir === null && !p.missed ? UNRATED : 1 }
   })
   const odds = liftOdds(workouts, c.usualPctPerWeek)
   const stalled = odds.still + odds.falling
@@ -391,7 +420,7 @@ export function analyzeSeries(points: readonly SeriesInput[], asOf: LocalDate, c
     headline = `Training volume is down ${Math.round((1 - metrics.volumeRatio!) * 100)}% — a lighter period. Judged again once training resumes.`
   } else if (stalled >= STALLED.possible && odds.falling > odds.still) {
     status = 'regression'
-    headline = (metrics.changePct ?? 0) <= -1 ? `Down ${Math.abs(metrics.changePct!)}% versus the previous ${Math.round((c.analysisDays - c.recentDays) / 7)} weeks.` : 'Going down over the last weeks.'
+    headline = (metrics.changePct ?? 0) <= -1 ? `Down ${Math.abs(metrics.changePct!)}% versus the weeks before.` : 'Going down over the last weeks.'
   } else if (stalled >= STALLED.possible) {
     status = 'plateau'
     headline = `Potential plateau: no clear gain for about ${metrics.flatWeeks} weeks.`
