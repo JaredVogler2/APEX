@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
-import { expectNoHorizontalOverflow, onboardSkipping } from './helpers'
+import { expectNoHorizontalOverflow, loggedSets, onboardSkipping } from './helpers'
 
 async function loadDemo(page: Page) {
   await page.goto('/')
@@ -10,25 +10,23 @@ async function loadDemo(page: Page) {
 }
 
 test.describe('planner', () => {
-  test('the time selected in Train carries into the plan and survives reload', async ({ page }) => {
+  test('the time for today is the same on Home, Train and the plan, and survives a reload', async ({ page }) => {
     await onboardSkipping(page)
-    await page.getByRole('button', { name: 'Start workout', exact: true }).click()
-    await page.getByRole('group', { name: 'Time available' }).getByRole('button', { name: '40 min' }).click()
-    await page.getByRole('button', { name: "Plan today's session" }).click()
-
     const time = page.getByRole('radiogroup', { name: 'Time budget' })
+    await time.getByRole('radio', { name: '40 min' }).click()
+    await expect(time.getByRole('radio', { name: '40 min' })).toBeChecked()
+
+    await page.getByRole('link', { name: 'Train', exact: true }).first().click()
+    await expect(time.getByRole('radio', { name: '40 min' })).toBeChecked()
+    await page.getByRole('button', { name: 'See or change the plan' }).click()
     await expect(page).toHaveURL(/\/train\/plan$/)
     await expect(time.getByRole('radio', { name: '40 min' })).toBeChecked()
     await expect(page.getByTestId('plan-estimate')).toContainText('of 40 min')
     await page.reload()
     await expect(time.getByRole('radio', { name: '40 min' })).toBeChecked()
-    // The choice is for today's workout, wherever it is shown.
-    await page.goBack()
-    await expect(page.getByRole('group', { name: 'Time available' }).getByRole('button', { name: '40 min' })).toHaveAttribute('aria-pressed', 'true')
-    await page.goForward()
     await time.getByRole('radio', { name: '30 min' }).click()
     await page.goBack()
-    await expect(page.getByRole('group', { name: 'Time available' }).getByRole('button', { name: '30 min' })).toHaveAttribute('aria-pressed', 'true')
+    await expect(time.getByRole('radio', { name: '30 min' })).toBeChecked()
   })
 
   test('new athlete: a weekly plan from day one, no invented loads, and versioned changes', async ({ page }) => {
@@ -105,15 +103,14 @@ test.describe('planner', () => {
     await page.getByRole('radio', { name: '50 min' }).click()
     await page.getByTestId('start-plan').click()
     await expect(page.getByRole('heading', { name: 'Bench press', level: 1 })).toBeVisible()
-    // Log the warm-ups as planned.
-    for (let i = 0; i < 8; i++) {
-      if ((await page.getByRole('button', { name: /^Top/ }).count()) > 0 || (await page.getByText(/^Top set/).count()) > 0) break
-      const label = await page.getByTestId('log-set').textContent()
-      const setType = await page.getByRole('button', { name: /Warm-up|Top|Working|Back-off/ }).first().textContent()
-      if (!/Warm-up/.test(setType ?? '')) break
+    // Log the warm-ups as planned, up to the top set.
+    const current = page.getByRole('list', { name: 'Sets of Bench press' }).locator('[aria-current="step"]')
+    await expect(current).toContainText('Warm-up')
+    for (let done = 1; /Warm-up/.test(await current.innerText()); done++) {
       await page.getByTestId('log-set').click()
-      await expect(page.getByTestId('log-set')).not.toHaveText(label ?? '')
+      await expect(loggedSets(page)).toHaveCount(done)
     }
+    await expect(current).toContainText('Top set')
     // Top set: fewer reps than planned (2 of 3; a single would open the goal-verification prompt).
     const reps = page.getByTestId('reps-stepper').getByRole('textbox')
     await reps.fill('2')

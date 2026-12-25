@@ -76,6 +76,9 @@ export async function expectNoHorizontalOverflow(page: Page, where = page.url())
   ).toBeLessThanOrEqual(0)
 }
 
+/** The sets already logged for the exercise on screen, in the order they were done. */
+export const loggedSets = (page: Page) => page.getByRole('list', { name: /^Sets of / }).getByRole('button', { name: /logged\. Edit$/ })
+
 const DAY = 86_400_000
 
 export interface SeedSet {

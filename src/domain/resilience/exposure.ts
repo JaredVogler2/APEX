@@ -124,15 +124,17 @@ export function tissueExposure(
   }
   const thisWeekKey = isoWeekKey(asOf)
   const today = dayNumber(asOf)
+  // Before today's workout a week ends yesterday; counting an unfinished day would call every area low.
+  const end = sets.some((s) => s.localDate === asOf) ? today : today - 1
   const out = new Map<TissueId, TissueExposure>()
   for (const [tissue, a] of acc) {
     const weeks = [...a.weeks.values()].sort((x, y) => x.week.localeCompare(y.week))
     const thisWeek = a.weeks.get(thisWeekKey) ?? null
     const windowSum = (k: number) => {
-      // k = 0 → the last 7 days including today; k = 1..4 → the four 7-day windows before it.
+      // k = 0 → the last 7 days of training; k = 1..4 → the four 7-day windows before them.
       let units = 0
       let targeted = 0
-      for (let d = today - 7 * k - 6; d <= today - 7 * k; d++) {
+      for (let d = end - 7 * k - 6; d <= end - 7 * k; d++) {
         const v = a.days.get(d)
         if (v) {
           units += v.units

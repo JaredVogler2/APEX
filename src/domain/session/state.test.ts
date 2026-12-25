@@ -157,6 +157,21 @@ describe('session state', () => {
     expect(draft({ setType: 'backoff', targetRir: 3 }, { setType: 'top', loadKg: 80, reps: 5, rir: 6 })).toMatchObject({ load: 80 })
   })
 
+  it('a weight the athlete changed stays for the other sets planned at that weight', () => {
+    const at = (planned: Partial<PlannedSetLike>, last: Partial<LoggedSetLike>) =>
+      initialDraft({ planned: P(planned), lastInSession: logged('a', last), lastComparable: null, baseline: null, toUnit: (v) => v, roundDown: (v) => Math.floor(v / 2.5) * 2.5 })
+    const was = { planned: { targetLoadKg: 100 } }
+    expect(at({ targetLoadKg: 100 }, { ...was, loadKg: 95 })).toMatchObject({ load: 95, source: 'this-session' })
+    expect(at({ targetLoadKg: 100 }, { ...was, loadKg: 105 })).toMatchObject({ load: 105 })
+    expect(at({ targetLoadKg: 100 }, { ...was, loadKg: 100 })).toMatchObject({ load: 100, source: 'plan' })
+    // Rounding to the plates at hand isn't a change.
+    expect(at({ targetLoadKg: 101 }, { planned: { targetLoadKg: 101 }, loadKg: 100 })).toMatchObject({ load: 100, source: 'plan' })
+    // A set planned at another weight follows the plan, and a warm-up never sets the work weight.
+    expect(at({ setType: 'backoff', targetLoadKg: 90 }, { ...was, setType: 'top', loadKg: 95 })).toMatchObject({ load: 90, source: 'plan' })
+    expect(at({ targetLoadKg: 60 }, { planned: { targetLoadKg: 60 }, setType: 'warmup', loadKg: 50 })).toMatchObject({ load: 60, source: 'plan' })
+    expect(at({ targetLoadKg: 100 }, { loadKg: 95 })).toMatchObject({ load: 100, source: 'plan' })
+  })
+
   it('counts a running rest only while its exercise has more sets', () => {
     const now = 1_000_000
     const slots = [slot('a', 0, 2), slot('b', 1, 1)]

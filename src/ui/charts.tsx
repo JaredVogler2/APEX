@@ -368,7 +368,7 @@ export function BarChart({
   if (!bars.length) return null
   const max = Math.max(1, ...bars.map((b) => b.value))
   return (
-    <div role="img" aria-label={ariaLabel}>
+    <div role="img" aria-label={ariaLabel} className="@container">
       <div className="flex items-end gap-1.5" style={{ height }} aria-hidden>
         {bars.map((b, i) => (
           <div key={i} className="flex min-w-0 flex-1 flex-col items-center justify-end gap-1">
@@ -384,9 +384,10 @@ export function BarChart({
           </div>
         ))}
       </div>
+      {/* Where the names don't fit next to each other, every second one goes; the newest always stays. */}
       <div className="mt-1 flex gap-1.5" aria-hidden>
         {bars.map((b, i) => (
-          <span key={i} className="min-w-0 flex-1 truncate text-center text-[10px] text-text-3">
+          <span key={i} className={cx('flex min-w-0 flex-1 justify-center whitespace-nowrap text-[10px] text-text-3', bars.length > 5 && (bars.length - i) % 2 === 0 && '@max-[22rem]:invisible')}>
             {b.label}
           </span>
         ))}

@@ -211,8 +211,9 @@
     font-variant-numeric: tabular-nums;
     font-feature-settings: 'tnum' 1;
   }
+  /* Above the home indicator where there is one, on top of the space a bar asks for. */
   .safe-bottom {
-    padding-bottom: env(safe-area-inset-bottom);
+    padding-bottom: calc(var(--pad-bottom, 0px) + env(safe-area-inset-bottom));
   }
   /* Below a notch where there is one, and clear of the edge everywhere else. */
   .safe-top {

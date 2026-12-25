@@ -51,12 +51,15 @@ export function SetDetailsSheet({
   unit,
   onClose,
   slotId,
+  onRemove,
 }: {
   open: boolean
   set: SetLog | null
   unit: MassUnit
   onClose: () => void
   slotId: string | null
+  /** Offers to remove the set, where the screen behind has no button for it. */
+  onRemove?: (set: SetLog) => void
 }) {
   const { ctx } = useDb()
   const toast = useToast()
@@ -441,6 +444,11 @@ export function SetDetailsSheet({
             maxLength={500}
           />
         </Field>
+        {onRemove ? (
+          <Button variant="ghost" block icon="trash" onClick={() => onRemove(set)}>
+            Remove this set
+          </Button>
+        ) : null}
       </div>
     </Sheet>
   )

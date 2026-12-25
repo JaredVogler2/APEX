@@ -21,13 +21,13 @@ import { activeElapsedSec } from '../../domain/session/state'
 import { formatDuration, formatLocalDate } from '../../domain/time/time'
 import { Button, IconButton } from '../../ui/Button'
 import { Icon, type IconName } from '../../ui/Icon'
-import { Card, Chip, ListRow, List, PageHeader, SectionTitle } from '../../ui/primitives'
+import { Card, ListRow, List, PageHeader, SectionTitle, Skeleton } from '../../ui/primitives'
 import { useToast } from '../../ui/Toast'
 import { screenIntents } from '../../coach/intents'
 import { AskApex } from '../coach/AskApex'
 import { exerciseArtwork } from '../exercises/ExerciseTechnique'
-import { SESSION_MINUTES } from '../../domain/planner/templates'
-import { AVAILABLE_TRAIN_FEATURES } from './features'
+import { TimeChoice } from './TodayChoices'
+import { useStartWorkout } from './useStartWorkout'
 
 export function TrainScreen() {
   const { db, ctx } = useDb()
@@ -37,9 +37,10 @@ export function TrainScreen() {
   const active = useLiveQuery(() => getActiveSession(db), [db])
   const recent = useLiveQuery(() => listSessions(db, { limit: 5 }), [db])
   const templates = useLiveQuery(() => listTemplates(db), [db])
-  const { today, change } = useTodayPlan()
+  const { today, state, change } = useTodayPlan()
+  const planned = useStartWorkout(state)
   const [busy, setBusy] = useState<string | null>(null)
-  const minutes = today.budgetMin ?? profile?.sessionMinutes ?? 50
+  const minutes = Math.round(today.budgetMin ?? state?.input.budgetMin ?? profile?.sessionMinutes ?? 50)
 
   async function start(key: string, input: Omit<StartSessionInput, 'timeBudgetMin'>) {
     setBusy(key)
@@ -101,41 +102,51 @@ export function TrainScreen() {
         </Card>
       ) : (
         <>
-          <Card>
-            <div className="flex items-center gap-3">
-              <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-accent-soft text-accent-ink">
-                <Icon name="timer" size={22} />
-              </span>
-              <div>
-                <p className="text-[17px] font-semibold">Time available</p>
-                <p className="text-[13px] text-text-2">
-                  Includes warm-up, setup, rest and transitions.
-                </p>
-              </div>
+          <Card aria-labelledby="todays-workout" className="space-y-3.5">
+            <div>
+              <h2 id="todays-workout" className="text-[13px] font-semibold text-text-2">
+                Today's workout
+              </h2>
+              {!state ? (
+                <Skeleton className="mt-1 h-12" />
+              ) : state.plan.blocked ? (
+                <p className="mt-0.5 text-[20px] font-bold leading-tight">Training is paused</p>
+              ) : (
+                <>
+                  <p className="mt-0.5 text-[20px] font-bold leading-tight">{state.plan.title}</p>
+                  <p className="num text-[14px] text-text-2">
+                    ≈ {Math.round(state.plan.estimate.total / 60)} min · {state.plan.slots.length}{' '}
+                    {state.plan.slots.length === 1 ? 'exercise' : 'exercises'}
+                  </p>
+                </>
+              )}
             </div>
-            <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Time available">
-              {SESSION_MINUTES.map((m) => (
-                <Chip key={m} selected={minutes === m} onClick={() => void change({ budgetMin: m })}>
-                  {m} min
-                </Chip>
-              ))}
-            </div>
-            {AVAILABLE_TRAIN_FEATURES.planner ? (
-              <div className="mt-4">
+            <TimeChoice minutes={minutes} onPick={(budgetMin) => void change({ budgetMin })} />
+            <div className="space-y-2">
+              {state?.plan.blocked ? (
+                <Button variant="primary" size="lg" block onClick={() => navigate({ name: 'resilience' })}>
+                  See why and check in again
+                </Button>
+              ) : (
                 <Button
                   variant="primary"
                   size="xl"
                   block
-                  icon="sparkles"
-                  onClick={() => navigate({ name: 'plan' })}
+                  icon="play"
+                  disabled={!state?.plan.slots.length}
+                  loading={planned.busy}
+                  onClick={() => void planned.start()}
                 >
-                  Plan today's session
+                  Start workout
                 </Button>
-              </div>
-            ) : null}
+              )}
+              <Button block onClick={() => navigate({ name: 'plan' })}>
+                See or change the plan
+              </Button>
+            </div>
           </Card>
 
-          <SectionTitle>Start</SectionTitle>
+          <SectionTitle>Something else</SectionTitle>
           <List>
             <ListRow
               icon="zap"
@@ -263,14 +274,12 @@ export function TrainScreen() {
               : 'No workouts yet'
           }
         />
-        {AVAILABLE_TRAIN_FEATURES.resilience ? (
-          <Row
-            to={{ name: 'resilience' }}
-            icon="heartPulse"
-            title="Tendon & recovery"
-            subtitle="Exposure, check-ins, timers"
-          />
-        ) : null}
+        <Row
+          to={{ name: 'resilience' }}
+          icon="heartPulse"
+          title="Tendon & recovery"
+          subtitle="Exposure, check-ins, timers"
+        />
       </List>
     </div>
   )

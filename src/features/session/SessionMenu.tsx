@@ -50,11 +50,12 @@ export function SessionMenu({
   canCancel,
   onPause,
   onResume,
+  onPain,
   time,
   startView = 'main',
 }: {
   open: boolean
-  startView?: 'main' | 'end' | 'cancel' | 'time'
+  startView?: 'main' | 'end' | 'cancel' | 'time' | 'skip'
   onClose: () => void
   time: WorkoutTime
   session: SessionRecord
@@ -64,6 +65,7 @@ export function SessionMenu({
   canCancel: boolean
   onPause: () => void
   onResume: () => void
+  onPain: () => void
 }) {
   const { ctx } = useDb()
   const toast = useToast()
@@ -144,6 +146,15 @@ export function SessionMenu({
             title="More or less time"
             subtitle={`Planned for ${session.timeBudgetMin} minutes`}
             onClick={() => setView('time')}
+          />
+          <ListRow
+            icon="heartPulse"
+            title="Something hurts"
+            subtitle="Check in, and APEX protects that area"
+            onClick={() => {
+              close()
+              onPain()
+            }}
           />
           <ListRow
             icon="arrowUpDown"

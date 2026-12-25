@@ -65,7 +65,8 @@ export function Stepper({
     const f = 10 ** decimals
     onChange(clamp(Math.round(n * f) / f))
   }
-  const btn = size === 'lg' ? 'size-16' : 'size-12'
+  // A little smaller on short screens, so a whole set fits above the log button.
+  const btn = size === 'lg' ? 'size-16 [@media(max-height:700px)]:size-14' : 'size-12'
   return (
     <div className="flex items-center gap-2" data-testid={testId}>
       <button
@@ -107,12 +108,12 @@ export function Stepper({
             placeholder="—"
             className={cx(
               'num w-full min-w-0 bg-transparent text-center font-bold tracking-tight text-text outline-none placeholder:text-text-3 focus:rounded-xl focus:bg-surface-2',
-              size === 'lg' ? 'h-16 text-[52px] leading-none' : 'h-12 text-[34px] leading-none',
+              size === 'lg' ? 'h-16 text-[52px] leading-none [@media(max-height:700px)]:h-14 [@media(max-height:700px)]:text-[46px]' : 'h-12 text-[34px] leading-none',
             )}
           />
         </div>
         {unit ? (
-          <span className="text-[13px] font-semibold uppercase tracking-wide text-text-2">
+          <span className={cx('text-[13px] font-semibold uppercase tracking-wide text-text-2', size === 'lg' && '-mt-1.5')}>
             {unit}
           </span>
         ) : null}

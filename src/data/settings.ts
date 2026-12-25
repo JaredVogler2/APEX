@@ -79,6 +79,8 @@ export const SETTINGS = {
   oneHand: def('ui.oneHand', z.boolean(), true),
   timerSound: def('timer.sound', z.boolean(), false),
   timerHaptics: def('timer.haptics', z.boolean(), true),
+  /** A few seconds to get into position before a timed hold starts. */
+  holdLead: def('timer.holdLead', z.boolean(), true),
   wakeLock: def('timer.wakeLock', z.boolean(), false),
   e1rmMethod: def('analytics.e1rmMethod', z.enum(['epley', 'brzycki', 'mean']), 'epley'),
   e1rmMaxReps: def('analytics.e1rmMaxReps', z.number().int().min(2).max(12), 8),

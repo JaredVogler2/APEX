@@ -87,7 +87,7 @@ describe('leaving out health', () => {
   it('drops the sentence, not the training content around it', () => {
     expect(withoutHealthText('Same weight. Capped by a restriction. Aim for 8.')).toBe('Same weight. Aim for 8.')
     expect(withoutHealthText('Paused squat takes the place of Back squat.')).toBe('Paused squat takes the place of Back squat.')
-    expect(withoutHealth({ warnings: ['Bench press → Cable fly: the original loads an area affected by symptoms or a restriction.', 'Long rests.'], safety: 'hold', sets: 3, plan: null })).toEqual({ warnings: ['Long rests.'], sets: 3, plan: null })
+    expect(withoutHealth({ warnings: ['Bench press → Cable fly: easier on your elbow after your check-in.', 'Dip is left out because of a restriction, and nothing else fits.', 'Long rests.'], safety: 'hold', sets: 3, plan: null })).toEqual({ warnings: ['Long rests.'], sets: 3, plan: null })
   })
 
   it('refuses without the reason', () => {

@@ -78,3 +78,9 @@ encrypted backup round-trip and wrong-passphrase failure; cross-tab live-query p
     goes first, apply with one tap, survive a reload and can be undone or brought back; running late
     offers to trim or keep everything; estimates follow the athlete's pace and that can be turned off;
     the weekly tendon card, doing it on its own, swapping it, turning it off and on; axe; no overflow.
+18. Home as today's workout (`today.spec.ts`): exercises, weights and Start; less time, a run-down day
+    and pain change it with one tap and back; one exercise swapped with undo; in progress; done for
+    today; a new athlete's first weeks. The workout screen (`workout-screen.spec.ts`): log, rest and
+    undo in full view at four phone sizes; the button names what it saves or what is missing; correct,
+    leave out, jump to, add and remove a set; reopen a finished exercise; the hold countdown (fake
+    clock); a check-in from the menu; axe; no overflow.

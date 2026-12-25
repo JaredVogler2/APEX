@@ -187,7 +187,8 @@ No hidden chain-of-thought is stored.
 
 ### `settings` (key/value)
 Theme, units, feature flags (`lab`, `voice`, `bodyImport`; others reserved), timer sound/haptics,
-screen wake lock (`timer.wakeLock`), `input.voiceConsentAt` (when the voice disclosure was accepted),
+five seconds to get into position before a hold (`timer.holdLead`; default on), screen wake lock
+(`timer.wakeLock`), `input.voiceConsentAt` (when the voice disclosure was accepted),
 body-figure choice, storage nudges,
 `coach.suggestionsHidden` (suggestion ID → hidden-until epoch ms, written by "Not now" / dismiss on
 Home's For you; pruned of expired entries on write; safety notices ignore it), `training.today`

@@ -22,10 +22,12 @@ interface ToastItem extends ToastInput {
 }
 
 const ToastCtx = createContext<(t: ToastInput) => void>(() => {})
-const PlacementCtx = createContext<(p: 'top' | 'bottom') => void>(() => {})
+/** Raised: above a main button that floats over the navigation bar. */
+type Placement = 'top' | 'bottom' | 'raised'
+const PlacementCtx = createContext<(p: Placement) => void>(() => {})
 
-/** Screens with primary controls at the bottom (the workout runner) move toasts to the top. */
-export function useToastPlacement(placement: 'top' | 'bottom'): void {
+/** Keeps toasts off a screen's main controls: at the top of the workout, above a floating Start. */
+export function useToastPlacement(placement: Placement): void {
   const set = useContext(PlacementCtx)
   useEffect(() => {
     set(placement)
@@ -40,7 +42,7 @@ export function useToast(): (t: ToastInput) => void {
 /** Toast host with a polite live region. One toast at a time; newer replaces older. */
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toast, setToast] = useState<ToastItem | null>(null)
-  const [placement, setPlacement] = useState<'top' | 'bottom'>('bottom')
+  const [placement, setPlacement] = useState<Placement>('bottom')
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const seq = useRef(0)
   const show = useCallback((t: ToastInput) => {
@@ -69,7 +71,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           'pointer-events-none fixed inset-x-0 z-50 flex justify-center px-4',
           placement === 'top'
             ? 'top-[calc(env(safe-area-inset-top)+64px)]'
-            : 'bottom-[calc(var(--nav-h)+env(safe-area-inset-bottom)+12px)]',
+            : placement === 'raised'
+              ? 'bottom-[calc(var(--nav-h)+env(safe-area-inset-bottom)+92px)] lg:bottom-6'
+              : 'bottom-[calc(var(--nav-h)+env(safe-area-inset-bottom)+12px)]',
         )}
       >
         {toast ? (

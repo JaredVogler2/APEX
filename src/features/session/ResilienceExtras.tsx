@@ -16,10 +16,10 @@ export function regionForTissue(t: TissueId): RegionId {
 }
 
 const CHIPS = [
-  { label: '0 · None', pain: 0 },
-  { label: '1–2 · Mild', pain: 2 },
-  { label: '3–4 · Moderate', pain: 4 },
-  { label: '5+ · High', pain: 6 },
+  { range: '0', label: 'None', pain: 0 },
+  { range: '1–2', label: 'Mild', pain: 2 },
+  { range: '3–4', label: 'Moderate', pain: 4 },
+  { range: '5+', label: 'High', pain: 6 },
 ] as const
 
 /** Tempo boxes and a one-tap symptom check for tendon-conditioning exercises in the runner. */
@@ -35,7 +35,7 @@ export function ResilienceExtras({ ex, tempo, reps, sessionId }: { ex: CatalogEx
       {tempo ? <TempoGuide tempo={tempo} reps={reps} /> : null}
       {ex.category === 'resilience' && region ? (
         <section className="rounded-2xl border border-[var(--card-border)] bg-surface p-3" aria-label="Symptom check-in">
-          <p className="flex items-center gap-2 text-[14px] font-semibold"><Icon name="heartPulse" size={16} className="text-accent-ink" /> How does your {REGION_LABEL[region].toLowerCase()} feel right now?</p>
+          <p className="flex items-center gap-2 text-[14px] font-semibold"><Icon name="heartPulse" size={16} className="text-accent-ink" /> How does your {REGION_LABEL[region].toLowerCase()} feel?</p>
           <div className="mt-2 grid grid-cols-4 gap-1.5">
             {CHIPS.map((c) => (
               <button
@@ -53,9 +53,10 @@ export function ResilienceExtras({ ex, tempo, reps, sessionId }: { ex: CatalogEx
                     if (lvl === 'stop') setDetails(true)
                   } else toast({ message: 'Noted.', tone: 'good' })
                 }}
-                className={cx('min-h-11 rounded-xl border px-1 text-[12px] font-semibold leading-tight', picked?.pain === c.pain ? 'border-accent-bright bg-accent-soft text-accent-ink' : 'border-line text-text-2')}
+                className={cx('min-h-11 rounded-xl border py-1 leading-tight', picked?.pain === c.pain ? 'border-accent-bright bg-accent-soft text-accent-ink' : 'border-line text-text-2')}
               >
-                {c.label}
+                <span className="num block text-[14px] font-bold">{c.range}</span>
+                <span className="block text-[12px] font-medium">{c.label}</span>
               </button>
             ))}
           </div>

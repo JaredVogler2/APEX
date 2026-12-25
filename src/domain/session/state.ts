@@ -40,6 +40,8 @@ export interface LoggedSetLike {
   rir: number | null
   completed: boolean
   completedAt: number
+  /** What the plan asked for when the set was logged. */
+  planned?: { targetLoadKg: number | null } | null
 }
 
 export interface SlotProgress {
@@ -151,9 +153,10 @@ export interface DraftValues {
 }
 
 /**
- * Initial values for the next set, in order of trust: what was just done in this exercise today,
- * the planned target, the last comparable set, then a self-reported baseline estimate (rounded
- * down). Never invents a load when none of these exist.
+ * Initial values for the next set, in order of trust: the planned target (at the weight just used,
+ * when the plan had the same weight for the set before), what was just done in this exercise today,
+ * the last comparable set, then a self-reported baseline estimate (rounded down). Never invents a
+ * load when none of these exist.
  */
 export function initialDraft(args: {
   planned: PlannedSetLike | null
@@ -167,8 +170,18 @@ export function initialDraft(args: {
   const reps = planned?.targetReps ?? lastInSession?.reps ?? lastComparable?.reps ?? null
   const durationSec =
     planned?.targetDurationSec ?? lastInSession?.durationSec ?? lastComparable?.durationSec ?? null
-  if (planned?.targetLoadKg != null)
-    return { load: roundDown(toUnit(planned.targetLoadKg)), reps, durationSec, source: 'plan' }
+  if (planned?.targetLoadKg != null) {
+    // Sets planned at one weight stay together: an athlete who changed the last one changed them all.
+    const changed =
+      lastInSession?.loadKg != null &&
+      lastInSession.setType !== 'warmup' &&
+      planned.setType !== 'warmup' &&
+      lastInSession.planned?.targetLoadKg === planned.targetLoadKg &&
+      roundDown(toUnit(lastInSession.loadKg)) !== roundDown(toUnit(planned.targetLoadKg))
+    return changed
+      ? { load: toUnit(lastInSession.loadKg!), reps, durationSec, source: 'this-session' }
+      : { load: roundDown(toUnit(planned.targetLoadKg)), reps, durationSec, source: 'plan' }
+  }
   if (
     lastInSession &&
     lastInSession.loadKg !== null &&

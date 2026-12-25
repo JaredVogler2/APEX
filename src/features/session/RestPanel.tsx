@@ -7,24 +7,13 @@ import { formatDuration } from '../../domain/time/time'
 import { buzz, chime } from '../../ui/feedback'
 import { cx } from '../../ui/cx'
 
+const BUTTON = 'min-h-11 min-w-11 rounded-xl bg-surface-2 px-2 text-[14px] font-semibold'
+
 /**
- * Compact rest countdown derived from the stored deadline (one row, so the logging controls stay
- * visible on small phones). Announces the end once via a polite live region, with optional
- * sound/vibration. Overtime counts up instead of hiding the timer.
+ * Rest countdown in one row, derived from the stored deadline. Announces the end once via a polite
+ * live region, with optional sound and vibration. Overtime counts up instead of hiding the timer.
  */
-export function RestPanel({
-  timer,
-  now,
-  onAdjust,
-  onSkip,
-  nextLabel,
-}: {
-  timer: RestTimer
-  now: number
-  onAdjust: (delta: number) => void
-  onSkip: () => void
-  nextLabel?: string
-}) {
+export function RestPanel({ timer, now, onAdjust, onSkip }: { timer: RestTimer; now: number; onAdjust: (delta: number) => void; onSkip: () => void }) {
   const [sound] = useSetting(SETTINGS.timerSound)
   const [haptics] = useSetting(SETTINGS.timerHaptics)
   const left = remainingSec(timer, now)
@@ -37,80 +26,31 @@ export function RestPanel({
       if (haptics) buzz()
     }
   }, [done, timer.deadlineAt, now, sound, haptics])
-  const pct = restProgress(timer, now)
-  const C = 2 * Math.PI * 20
   return (
-    <section
-      aria-label="Rest timer"
-      className={cx(
-        'rounded-3xl border px-3 py-2.5',
-        done ? 'border-good/40 bg-good-soft' : 'border-line bg-surface-2',
-      )}
-    >
-      <div className="flex items-center gap-3">
-        <div className="relative size-12 shrink-0">
-          <svg viewBox="0 0 48 48" className="size-12 -rotate-90" aria-hidden>
-            <circle cx="24" cy="24" r="20" fill="none" stroke="var(--surface-3)" strokeWidth="5" />
-            <circle
-              cx="24"
-              cy="24"
-              r="20"
-              fill="none"
-              stroke={done ? 'var(--good)' : 'var(--accent-bright)'}
-              strokeWidth="5"
-              strokeLinecap="round"
-              strokeDasharray={`${C * pct} ${C}`}
-            />
-          </svg>
-        </div>
+    <section aria-label="Rest timer" className="pb-2">
+      <div className="-mx-4 mb-2 h-1 bg-surface-2" aria-hidden>
+        <div className={cx('h-full rounded-r-full transition-[width] duration-500 ease-linear', done ? 'bg-good' : 'bg-accent-bright')} style={{ width: `${restProgress(timer, now) * 100}%` }} />
+      </div>
+      <div className="flex items-center gap-2">
         <div className="min-w-0 flex-1">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-text-2">
-            {done ? 'Rest complete' : 'Resting'}
-          </p>
-          <p
-            className={cx(
-              'num text-[30px] font-bold leading-none tracking-tight',
-              done && 'text-good',
-            )}
-            aria-hidden
-          >
+          <p className={cx('num text-[26px] font-bold leading-none tracking-tight', done && 'text-good')} aria-hidden>
             {done ? `+${formatDuration(-left)}` : formatDuration(Math.ceil(left))}
           </p>
+          <p className="mt-0.5 text-[12px] font-medium leading-tight text-text-2">{done ? 'Rest complete' : 'Rest · a guide, not a rule'}</p>
           <p className="sr-only" aria-live="polite">
             {done ? 'Rest complete. Start your next set when ready.' : ''}
           </p>
         </div>
-        <div className="flex shrink-0 gap-1.5">
-          <button
-            type="button"
-            onClick={() => onAdjust(-15)}
-            className="min-h-11 rounded-2xl bg-surface px-2.5 text-[14px] font-semibold"
-            aria-label="Subtract 15 seconds"
-          >
-            −15
-          </button>
-          <button
-            type="button"
-            onClick={() => onAdjust(15)}
-            className="min-h-11 rounded-2xl bg-surface px-2.5 text-[14px] font-semibold"
-            aria-label="Add 15 seconds"
-          >
-            +15
-          </button>
-          <button
-            type="button"
-            onClick={onSkip}
-            className="min-h-11 rounded-2xl bg-surface px-3 text-[14px] font-semibold"
-          >
-            {done ? 'Done' : 'Skip'}
-          </button>
-        </div>
+        <button type="button" onClick={() => onAdjust(-15)} className={BUTTON} aria-label="Subtract 15 seconds">
+          −15
+        </button>
+        <button type="button" onClick={() => onAdjust(15)} className={BUTTON} aria-label="Add 15 seconds">
+          +15
+        </button>
+        <button type="button" onClick={onSkip} className={cx(BUTTON, 'px-3')}>
+          {done ? 'Done' : 'Skip'}
+        </button>
       </div>
-      {nextLabel ? (
-        <p className="mt-1.5 truncate text-[13px] text-text-2">
-          Next: {nextLabel} <span className="text-text-3">· rest is a guide, not a rule</span>
-        </p>
-      ) : null}
     </section>
   )
 }

@@ -349,7 +349,7 @@ function Shell() {
           APEX — by <CreatorLink />
         </footer>
       ) : null}
-      {showNav && active ? <ActiveWorkoutBar session={active} /> : null}
+      {showNav && active && route.name !== 'home' ? <ActiveWorkoutBar session={active} /> : null}
       {showNav ? <BottomNav active={tab} /> : null}
       {showNav ? <Sidebar active={tab} routeName={route.name} /> : null}
     </div>

@@ -1,0 +1,129 @@
+.card {
+  margin-top: 0.75rem;
+  border: 1px solid var(--card-border);
+  border-radius: 1rem 2.25rem 1rem 1rem;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.hero {
+  isolation: isolate;
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-height: 8.25rem;
+  padding: 1rem 1.15rem;
+  border-radius: 0.95rem 2.2rem 0 0;
+  background: #101c2b;
+  color: white;
+}
+
+.photo {
+  position: absolute;
+  inset: 0 0 0 auto;
+  z-index: -2;
+  width: 68%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 65% 40%;
+}
+
+.hero::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(90deg, #101c2b 20%, rgb(16 28 43 / 94%) 42%, rgb(16 28 43 / 72%) 68%, rgb(16 28 43 / 30%) 100%);
+}
+
+.kicker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 0.6rem;
+  color: #d3e4ff;
+  font-size: 0.82rem;
+  font-weight: 650;
+}
+
+.kicker h1 {
+  letter-spacing: 0;
+}
+
+.title {
+  margin-top: 0.3rem;
+  font-weight: 740;
+  font-size: clamp(1.6rem, 4vw, 2.6rem);
+  letter-spacing: -0.035em;
+  line-height: 1.12;
+  text-wrap: balance;
+}
+
+.sub {
+  margin-top: 0.4rem;
+  color: #e0eaf9;
+  font-size: 0.92rem;
+}
+
+.waiting,
+.waitingSub {
+  display: block;
+  width: 70%;
+  height: 1.6rem;
+  border-radius: 0.5rem;
+  background: rgb(255 255 255 / 14%);
+}
+
+.waitingSub {
+  width: 45%;
+  height: 1rem;
+}
+
+.body {
+  padding: 1rem;
+}
+
+.start {
+  position: sticky;
+  z-index: 20;
+  bottom: calc(var(--nav-h) + env(safe-area-inset-bottom));
+  padding: 0.9rem 1rem 0.75rem;
+  border-radius: 0 0 1rem 1rem;
+  background: linear-gradient(to bottom, transparent, var(--surface) 0.9rem);
+}
+
+@media (min-width: 64rem) {
+  .card {
+    margin-top: 2rem;
+    border-top-right-radius: 3.5rem;
+  }
+  .hero {
+    min-height: 11rem;
+    padding: 1.6rem 1.8rem;
+    border-top-right-radius: 3.45rem;
+  }
+  .workout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+    grid-template-areas:
+      'choices list'
+      'start list';
+    grid-template-rows: auto 1fr;
+    column-gap: 0.75rem;
+    padding: 0.5rem;
+  }
+  .choices {
+    grid-area: choices;
+  }
+  .list {
+    grid-area: list;
+  }
+  .start {
+    grid-area: start;
+    position: static;
+    align-self: start;
+    background: none;
+  }
+}

@@ -111,10 +111,12 @@ export function formatMinutes(totalSec: number): string {
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-export function formatLocalDate(date: LocalDate, opts: { withYear?: boolean } = {}): string {
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+export function formatLocalDate(date: LocalDate, opts: { withYear?: boolean; withWeekday?: boolean } = {}): string {
   if (!isLocalDate(date)) return date
   const [y, m, d] = date.split('-').map(Number) as [number, number, number]
-  return opts.withYear ? `${MONTHS[m - 1]} ${d}, ${y}` : `${MONTHS[m - 1]} ${d}`
+  const text = opts.withYear ? `${MONTHS[m - 1]} ${d}, ${y}` : `${MONTHS[m - 1]} ${d}`
+  return opts.withWeekday ? `${WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]}, ${text}` : text
 }
 
 export interface Clock {

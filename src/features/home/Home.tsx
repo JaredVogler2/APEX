@@ -9,17 +9,14 @@ import { getActiveSession } from '../../data/repositories/sessions'
 import { SETTINGS } from '../../data/settings'
 import type { Dashboard, LiftSummary } from '../../domain/analytics/dashboard'
 import { estimatedTotalSeries } from '../../domain/strength/estimatedTotalSeries'
-import { activeElapsedSec } from '../../domain/session/state'
 import {
   addDays,
-  formatDuration,
   formatLocalDate,
   localDateOf,
   systemClock,
   weekStart,
 } from '../../domain/time/time'
 import { fromKg, type MassUnit } from '../../domain/units/mass'
-import { assetUrl } from '../../ui/AssetSlot'
 import styles from './Home.module.css'
 import { BrandLockup } from '../../ui/Brand'
 import { Button } from '../../ui/Button'
@@ -29,16 +26,14 @@ import { Icon, type IconName } from '../../ui/Icon'
 import { Badge, Banner, Skeleton } from '../../ui/primitives'
 import { ExerciseThumbnail } from '../exercises/ExerciseTechnique'
 import { HomeResilienceCard } from '../resilience/HomeResilienceCard'
+import { FirstWeeks, isStarting } from './FirstWeeks'
+import { TodayLoading } from './TodayShell'
 
 const GOAL_EXERCISE = { bench: 'bench-press', squat: 'back-squat', deadlift: 'deadlift' } as const
-const heroUrl = assetUrl('onboarding-hero')
 const LIFT_NAME = { bench: 'Bench', squat: 'Squat', deadlift: 'Deadlift' } as const
 
-// Suggestions load just after Home renders so the first paint stays light.
-const ForYou = lazy(() => import('../coach/ForYou').then((m) => ({ default: m.ForYou })))
-const TodayFocusCard = lazy(() =>
-  import('./TodayFocusCard').then((module) => ({ default: module.TodayFocusCard })),
-)
+// The planner loads just after Home renders so the first paint stays light.
+const Today = lazy(() => import('./Today').then((m) => ({ default: m.Today })))
 
 function fmt(kg: number | null | undefined, unit: MassUnit, digits = 0): string {
   if (kg === null || kg === undefined) return '—'
@@ -51,7 +46,7 @@ export function Home() {
   const profile = useProfile()
   const dash = useDashboard()
   const now = useNow(30_000)
-  const active = useLiveQuery(() => getActiveSession(db), [db])
+  const active = useLiveQuery(async () => (await getActiveSession(db)) ?? null, [db])
   const [lastExportAt] = useSetting(SETTINGS.lastExportAt)
   const unit: MassUnit = profile?.unitSystem ?? 'lb'
   const today = localDateOf(now, systemClock.timeZone())
@@ -63,6 +58,8 @@ export function Home() {
   const primaryGoal = liftGoals.find((goal) => goal.lines[0]!.lift === 'bench') ?? liftGoals[0]
   const totalGoal = dash?.goals.find((g) => g.kind === 'total')
   const weeks = dash ? lastWeeks(dash, today) : []
+  // Tiles full of dashes tell a new athlete nothing; they come with the first numbers.
+  const empty = !!dash && dash.totalSessions === 0 && dash.lifts.every((l) => l.latestE1rm === null)
   const unknownEffort = weeks.reduce((total, week) => total + week.unknown, 0)
   const est = dash
     ? estimatedTotalSeries(
@@ -84,79 +81,37 @@ export function Home() {
         </Link>
       </header>
 
-      <section className={styles.hero} aria-labelledby="today-heading">
-        {heroUrl ? <img src={heroUrl} alt="" className={styles.photo} /> : null}
-        <div className={styles.heroContent}>
-          <p className={styles.date}>
-            <Icon name="calendarDays" size={14} /> {formatLocalDate(today, { withYear: true })}
-          </p>
-          <h1 id="today-heading" className={styles.heading}>
-            Today's training
-          </h1>
-          {active ? (
-            <Link to={{ name: 'session', id: active.id }} className={styles.resume}>
-              <Icon name="play" size={20} />
-              <span>
-                <span className="block text-xs">Workout in progress</span>
-                <strong>{active.title}</strong> ·{' '}
-                {formatDuration(activeElapsedSec(active.startedAt, active.pauses, now))}
-              </span>
-              <Icon name="chevronRight" size={18} />
-            </Link>
-          ) : (
-            <div className={styles.actions}>
-              <Button
-                variant="primary"
-                icon="play"
-                className={styles.start}
-                onClick={() => navigate({ name: 'train' })}
-              >
-                Start workout
-              </Button>
-              <Link
-                to={{ name: 'train' }}
-                className={styles.budget}
-                aria-label={`Session length ${profile?.sessionMinutes ?? 50} minutes. Change in Train.`}
-              >
-                <Icon name="timer" size={17} /> {profile?.sessionMinutes ?? 50} min
-              </Link>
-            </div>
-          )}
-        </div>
-      </section>
-
-      {focus ? (
-        <Suspense fallback={null}>
-          <TodayFocusCard focus={focus} asOf={today} />
+      {active === undefined ? (
+        <TodayLoading today={today} />
+      ) : (
+        <Suspense fallback={<TodayLoading today={today} />}>
+          <Today today={today} active={active} focus={focus ?? null} />
         </Suspense>
-      ) : null}
-
-      <div className="mt-4">
-        <Suspense fallback={<Skeleton className="h-24 w-full" />}>
-          <ForYou minutes={profile?.sessionMinutes ?? 50} />
-        </Suspense>
-      </div>
+      )}
 
       <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-[1.15fr_1fr]">
         <div className="space-y-4">
+          {dash && isStarting(dash) ? <FirstWeeks dash={dash} /> : null}
           {dash === undefined ? (
             <Skeleton className="h-36 w-full" />
           ) : (
             <PrimaryGoalCard dash={dash} unit={unit} goal={primaryGoal} />
           )}
-          <div className="grid grid-cols-3 gap-2.5">
-            {dash === undefined
-              ? [0, 1, 2].map((i) => <Skeleton key={i} className="h-32" />)
-              : dash.lifts.map((l) => (
-                  <LiftTile
-                    key={l.lift}
-                    lift={l}
-                    unit={unit}
-                    highlight={l.lift === primaryGoal?.lines[0]?.lift}
-                    dash={dash}
-                  />
-                ))}
-          </div>
+          {empty ? null : (
+            <div className="grid grid-cols-3 gap-2.5">
+              {dash === undefined
+                ? [0, 1, 2].map((i) => <Skeleton key={i} className="h-32" />)
+                : dash.lifts.map((l) => (
+                    <LiftTile
+                      key={l.lift}
+                      lift={l}
+                      unit={unit}
+                      highlight={l.lift === primaryGoal?.lines[0]?.lift}
+                      dash={dash}
+                    />
+                  ))}
+            </div>
+          )}
           {dash && totalGoal ? (
             <section className="card p-4" aria-labelledby="total-h">
               <div className="flex items-start justify-between gap-3">
@@ -208,7 +163,7 @@ export function Home() {
         </div>
 
         <div className="space-y-4">
-          {dash ? <StatsStrip dash={dash} unit={unit} /> : <Skeleton className="h-24 w-full" />}
+          {!dash ? <Skeleton className="h-24 w-full" /> : empty ? null : <StatsStrip dash={dash} unit={unit} />}
           <HomeResilienceCard />
           {dash && dash.weeks.length ? (
             <section className="card p-4" aria-labelledby="load-h">

@@ -502,6 +502,10 @@ describe('fitting a running workout to the time left', () => {
     const bench = (await slots())[0]!
     expect(bench.fullPrescription).toHaveLength(3)
     await updateSlotPrescription(ctx, bench.id, bench.prescription.map((p) => ({ ...p, targetLoadKg: 90 })))
+    // Taken back, the sets left out for time can come back too.
+    await updateSlotPrescription(ctx, bench.id, bench.prescription, bench.fullPrescription)
+    expect((await slots())[0]!.fullPrescription).toHaveLength(3)
+    await updateSlotPrescription(ctx, bench.id, bench.prescription.map((p) => ({ ...p, targetLoadKg: 90 })))
     await fitSession(ctx, session.id, null)
     expect((await slots())[0]!.prescription.map((p) => p.targetLoadKg)).toEqual([90, 90])
   })

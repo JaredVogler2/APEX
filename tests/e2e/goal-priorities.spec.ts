@@ -203,13 +203,13 @@ test.describe('goal training priorities', () => {
     await expect(include).toBeChecked()
     await expect(scheduled).toBeVisible()
     await expect(goalWork).toHaveCount(1)
-    const readiness = page.getByRole('checkbox', { name: /Feeling run down today/ })
-    await readiness.check()
+    const runDown = page.getByRole('button', { name: 'Run down', exact: true })
+    await runDown.click()
     await expect(goalWork).toHaveCount(0)
     await expect(scheduled).toHaveCount(0)
     await expect(suggestion.getByText('Deferred today', { exact: true })).toBeVisible()
     await expect(suggestion).toContainText(/readiness is low/i)
-    await readiness.uncheck()
+    await runDown.click()
     await expect(goalWork).toHaveCount(1)
     await expect(mainLifts).toHaveText(originalMainLifts)
 
@@ -221,7 +221,7 @@ test.describe('goal training priorities', () => {
       .click()
     await expect(page.getByRole('heading', { name: 'Plank', level: 1 })).toBeVisible()
     await expect(page.getByText(goalRationale)).toBeVisible()
-    await expect(page.getByTestId('log-set')).toHaveText('Log hold')
+    await expect(page.getByRole('button', { name: /^Start hold/ })).toBeVisible()
   })
 
   test('a shared focus tracks completed work offline and retains the review', async ({

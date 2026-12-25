@@ -19,13 +19,13 @@
  */
 import { getExercise, liftFamily } from '../catalog/catalog'
 import { REGION_INFO, type BodyRegionId } from '../body/muscleBalance'
-import type { TissueId } from '../body/regions'
+import { REGION_WORD, type TissueId } from '../body/regions'
 import { equipmentAvailable, TYPICAL_GYM, type Inventory } from '../catalog/graph'
 import type { CatalogExercise } from '../catalog/types'
 import { suggestConditioning } from '../resilience/conditioning'
 import type { TissueExposure } from '../resilience/exposure'
 import type { MuscleSets } from '../load/metrics'
-import { checkExercise, type SafetyConstraints } from '../resilience/safety'
+import { checkExercise, soreArea, type SafetyConstraints } from '../resilience/safety'
 import type { PlannedSetLike } from '../session/state'
 import { estimateSession, type TimeBreakdown, type TimedItem, type TimeModelOptions } from '../timing/timeModel'
 import { addBalanceWork, chooseExtraWork, MAX_EXERCISES } from './balance'
@@ -305,13 +305,18 @@ function planDay(input: PlannerInput, others?: MuscleSets): SessionPlan {
     const noEquipment = !!input.inventory && input.inventory.kinds.size > 0 && !equipmentAvailable(ex, input.inventory)
     const unwanted = !!input.avoid?.has(ex.id) && !spec.editId && !spec.today
     if (check.mode === 'blocked' || noEquipment || unwanted) {
+      const sore = check.mode === 'blocked' ? soreArea(ex, constraints) : null
       const alt = swapOptions(ex, wanted, { inventory, constraints, exclude: used, prefer: input.prefer }, 1)[0]?.exercise
       if (!alt) {
-        warnings.push(`${ex.name} skipped: ${check.mode === 'blocked' ? 'it loads an area affected by symptoms or a restriction' : noEquipment ? 'the equipment isn’t available' : 'you asked not to see it'} and no suitable alternative was found.`)
+        warnings.push(
+          check.mode === 'blocked'
+            ? `${ex.name} is left out ${sore ? `after your check-in: it loads your ${REGION_WORD[sore]}` : 'because of a restriction'}, and nothing else fits.`
+            : `${ex.name} skipped: ${noEquipment ? 'the equipment isn’t available' : 'you asked not to see it'} and no suitable alternative was found.`,
+        )
         continue
       }
       if (check.mode === 'blocked' || noEquipment)
-        warnings.push(`${ex.name} → ${alt.name}: ${check.mode === 'blocked' ? 'the original loads an area affected by symptoms or a restriction' : 'equipment not available'}.`)
+        warnings.push(`${ex.name} → ${alt.name}: ${check.mode !== 'blocked' ? 'equipment not available' : sore ? `easier on your ${REGION_WORD[sore]} after your check-in` : 'because of a restriction'}.`)
       else notes.push(`${alt.name} takes the place of ${ex.name}, which you asked not to see.`)
       substitutedFor = ex.id
       ex = alt

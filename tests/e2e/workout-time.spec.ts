@@ -19,7 +19,7 @@ test.describe('time in a workout', () => {
     await onboardWithLifts(page)
     await startPlanned(page)
     await page.getByTestId('log-set').click()
-    await expect(page.getByText('Set logged').first()).toBeVisible()
+    await expect(page.getByText(/^Set 2 of/)).toBeVisible()
     const before = await planned(page)
 
     await page.getByRole('button', { name: /Change the time/ }).click()
@@ -38,7 +38,7 @@ test.describe('time in a workout', () => {
     expect(short[0]).toMatch(/^Bench press/)
     expect(short[0]).toContain('1/')
 
-    await page.getByRole('button', { name: 'Undo' }).click()
+    await page.getByRole('button', { name: 'Undo', exact: true }).click()
     await expect.poll(() => planned(page)).toEqual(before)
 
     // The menu leads to the same place, and more time brings everything back.
@@ -73,7 +73,7 @@ test.describe('time in a workout', () => {
     await expect(page.getByText(/Planned for \d+ minutes now\./)).toBeVisible()
     await expect(notice).toHaveCount(0)
     expect(await planned(page)).toEqual(before)
-    await page.getByRole('button', { name: 'Undo' }).click()
+    await page.getByRole('button', { name: 'Undo', exact: true }).click()
 
     await notice.getByRole('button', { name: 'Trim to fit' }).click()
     await expect(page.getByText('The rest now fits your time.')).toBeVisible()

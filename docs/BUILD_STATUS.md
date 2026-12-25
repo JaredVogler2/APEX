@@ -111,6 +111,25 @@ before the next. Status here is updated as stages land.
   up too early, one unclear sentence, one expectation that ignored real pace), then the affected specs
   again on both layouts, all passing.
 
+### 7. Today first, and one button in the workout ✅
+- **Home is today's workout:** the exercises with sets and weights, the minutes, and a Start that starts.
+  One tap for less time, a run-down day or pain. Swap an exercise from its row. While a workout runs,
+  Home leads back to it; afterwards it says "Done for today" and what comes next.
+- **New athletes** see what their first weeks bring instead of empty numbers.
+- **The workout has one button in one place:** log, start or stop a hold, resume or finish. It says what
+  it will save, or what is missing. The rest timer and Undo sit right above and beside it, in view on
+  every phone size tested.
+- **Every set in one row:** correct or remove any of them, leave one out, go straight to one, add one.
+  A finished exercise opens again. A changed weight stays for the sets that follow.
+- **Holds** count down five seconds first, then show a clock that can be read from the floor.
+- **"Something hurts"** in the workout menu; plan messages name the sore area. See ADR 0023.
+- Fixed: Home's Start only opened Train; "Log set" was off screen while resting on common phone sizes;
+  only the last set could be corrected; undoing a set lost what was typed; the "One-hand layout"
+  setting did nothing; every tendon area read "Lower than usual" on the morning of a training day.
+- Tests run on 2026-12-25: lint, typecheck, secret scan, 941 unit tests, and the whole browser suite on
+  phone and desktop layouts (289 passed, 1 skipped by design). The workout was looked at on four phone
+  sizes and desktop, in light and dark; Home and the plan on phone and desktop.
+
 ## Public fitness site and product review (2026-12-06)
 
 The [JaredVogler.com launch route](https://jaredvogler.com/apex-fitness) opens the production APEX project. [The product review](PRODUCT_REVIEW.md) tracks findings, changes, graphics, and storage behavior across the main journeys.
@@ -332,7 +351,6 @@ gateway-preferred AI transport, SVG charts, pure deterministic domain, npm 11 lo
   vector anatomy refined with Codex. See `docs/ASSETS.md` for asset slots and addition criteria.
 
 ## Feature flags
-- `AVAILABLE_TRAIN_FEATURES.planner` = true (stage 07), `.resilience` = true (stage 05).
 - `flags.lab` (per device, Settings → Labs, default off): Strength lab (stage 10).
 - `flags.voice` (default off): typed / spoken set entry in the workout screen (stage 11).
 - `flags.bodyImport` (default off): body-weight import from a file (stage 11).

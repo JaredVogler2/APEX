@@ -1,6 +1,7 @@
 import {
   useId,
   type InputHTMLAttributes,
+  type KeyboardEvent,
   type ReactNode,
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
@@ -373,6 +374,20 @@ export interface SegmentOption<T extends string> {
   description?: string
 }
 
+/** On a radio button: arrow keys move the choice within its group, as native radios do. */
+export function radioKeys(e: KeyboardEvent<HTMLButtonElement>) {
+  const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0
+  const all = [...(e.currentTarget.closest('[role="radiogroup"]')?.querySelectorAll<HTMLButtonElement>('[role="radio"]') ?? [])]
+  const next = all[(all.indexOf(e.currentTarget) + step + all.length) % all.length]
+  if (!step || !next) return
+  e.preventDefault()
+  next.focus()
+  next.click()
+}
+
+/** One tab stop per group: the chosen radio, or the first while nothing is chosen. */
+export const radioTab = (checked: boolean, anyChecked: boolean, first: boolean) => (checked || (!anyChecked && first) ? 0 : -1)
+
 export function Segmented<T extends string>({
   value,
   onChange,
@@ -392,7 +407,7 @@ export function Segmented<T extends string>({
       aria-label={label}
       className="flex w-full gap-1 rounded-2xl bg-surface-2 p-1"
     >
-      {options.map((o) => {
+      {options.map((o, i) => {
         const active = o.value === value
         return (
           <button
@@ -400,6 +415,8 @@ export function Segmented<T extends string>({
             type="button"
             role="radio"
             aria-checked={active}
+            tabIndex={radioTab(active, options.some((x) => x.value === value), i === 0)}
+            onKeyDown={radioKeys}
             onClick={() => onChange(o.value)}
             className={cx(
               'min-w-0 flex-1 rounded-xl px-1.5 py-1 font-semibold leading-tight break-words transition-colors [overflow-wrap:anywhere]',

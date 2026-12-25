@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
-import { offlineReady, onboardSkipping, onboardWithLifts } from './helpers'
+import { loggedSets, offlineReady, onboardSkipping, onboardWithLifts } from './helpers'
 
 async function startBench(page: Page) {
   await page.goto('/train')
@@ -87,10 +87,21 @@ test.describe('workout execution', () => {
     // 245×5 → e1RM 285.8; 5 reps @ RIR 2 → 231.8 → rounded down to 230 (plates)
     await expect(page.getByTestId('load-stepper').getByRole('textbox')).toHaveValue('230')
     await expect(page.getByText(/estimated from your self-reported set/)).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Undo last set' })).toBeDisabled()
+    await setWeight(page, '225')
+    await page.getByRole('button', { name: '2 reps in reserve' }).click()
     await page.getByTestId('log-set').click()
-    await page.getByRole('button', { name: 'Undo' }).click()
+    await expect(page.getByText('Set 2 of 3')).toBeVisible()
+    await page.getByRole('button', { name: 'Undo last set' }).click()
     await expect(page.getByText('Set 1 of 3')).toBeVisible()
     expect(await setsInDb(page)).toBe(0)
+    // What was entered is still there to correct, and the set can come back as it was.
+    await expect(page.getByTestId('load-stepper').getByRole('textbox')).toHaveValue('225')
+    await expect(page.getByRole('button', { name: '2 reps in reserve' })).toHaveAttribute('aria-pressed', 'true')
+    await page.getByRole('button', { name: 'Put it back' }).click()
+    await expect(page.getByText('Set 2 of 3')).toBeVisible()
+    expect(await setsInDb(page)).toBe(1)
+    await expect(loggedSets(page)).toHaveAccessibleName(/^Set 1: 225 lb × 5/)
   })
 
   test('timed hold, add exercise, swap, and skip with reason', async ({ page }) => {
@@ -100,9 +111,12 @@ test.describe('workout execution', () => {
     await page.getByRole('searchbox', { name: 'Search exercises' }).fill('spanish')
     await page.getByRole('button', { name: /Spanish squat hold/ }).click()
     await expect(page.getByRole('heading', { name: 'Spanish squat hold', level: 1 })).toBeVisible()
+    // Five seconds to get into position, or no waiting at all.
     await page.getByRole('button', { name: 'Start hold' }).click()
+    await expect(page.getByText('Get set')).toBeVisible()
+    await page.getByRole('button', { name: 'Start now' }).click()
     await page.waitForTimeout(1200)
-    await page.getByRole('button', { name: 'Stop' }).click()
+    await page.getByRole('button', { name: 'Stop', exact: true }).click()
     await expect(page.getByText('Timed by APEX')).toBeVisible()
     await page.getByTestId('log-set').click()
     await expect(page.getByText('Set 2 of 2')).toBeVisible()
@@ -137,7 +151,9 @@ test.describe('workout execution', () => {
     await page.getByRole('searchbox', { name: 'Search exercises' }).fill('farmers walk')
     await page.getByRole('button', { name: /Farmer's carry/ }).click()
     await expect(page.getByRole('textbox', { name: 'Hold seconds' })).toBeEmpty()
-    await expect(page.getByTestId('log-set')).toBeDisabled()
+    // Nothing to log without a time: the same button starts the clock instead.
+    await expect(page.getByTestId('log-set')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: /^Start carry/ })).toBeVisible()
     await setWeight(page, '40')
     const seconds = page.getByRole('textbox', { name: 'Hold seconds' })
     await seconds.fill('32')
@@ -145,20 +161,15 @@ test.describe('workout execution', () => {
     await page.getByTestId('log-set').click()
     await expect(page.getByText('Set 2 of 3')).toBeVisible()
     await expect(seconds).toBeEmpty()
-    await page.getByRole('button', { name: 'Details for last set' }).click()
+    await loggedSets(page).click()
     const details = page.getByRole('dialog', { name: 'Set details' })
     await expect(details).toContainText('40 lb per hand')
     await details.getByRole('textbox', { name: 'Duration in seconds' }).fill('28')
     await details.getByRole('button', { name: 'Save details' }).click()
     await expect(details).toBeHidden()
     await page.reload()
-    await page.getByRole('button', { name: 'Details for last set' }).click()
+    await loggedSets(page).click()
     await expect(details).toContainText('40 lb per hand · 28 s')
-    await details.getByRole('button', { name: 'Close' }).click()
-
-    await page.getByRole('navigation', { name: 'Exercises in this workout' })
-      .getByRole('button', { name: /Bench press/ }).click()
-    await page.getByRole('button', { name: 'Details for last set' }).click()
     await details.getByLabel('Pain or unusual discomfort').check()
     await details.getByRole('textbox', { name: 'Pain score' }).fill('4')
     await details.getByRole('button', { name: 'Save details' }).click()
@@ -257,7 +268,7 @@ test.describe('workout execution', () => {
       page.getByRole('heading', { name: 'Leg press, heavy-slow (3-0-3)', level: 1 }),
     ).toBeVisible()
     await expect(page.getByText('No comparable sets yet')).toBeVisible()
-    await expect(page.getByText('6–10 reps')).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Log a set' }).getByText('6–10 reps')).toBeVisible()
     await expect(page.getByTestId('load-stepper').getByRole('textbox')).not.toHaveValue('135')
     await expect(page.getByTestId('reps-stepper').getByRole('textbox')).toHaveValue('6')
   })

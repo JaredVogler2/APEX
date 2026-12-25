@@ -99,12 +99,12 @@ test.describe('resilience', () => {
     await page.getByRole('button', { name: 'Start conditioning' }).click()
     const check = page.getByRole('region', { name: 'Symptom check-in' })
     await expect(check).toBeVisible()
-    await check.getByRole('button', { name: '0 · None' }).click()
+    await check.getByRole('button', { name: '0 None' }).click()
     await expect(page.getByText('Noted.', { exact: true })).toBeVisible()
-    await expect(check.getByRole('button', { name: '0 · None' })).toHaveAttribute('aria-pressed', 'true')
+    await expect(check.getByRole('button', { name: '0 None' })).toHaveAttribute('aria-pressed', 'true')
 
     // Correcting the quick check replaces the record; moderate pain cautions the area.
-    await check.getByRole('button', { name: '3–4 · Moderate' }).click()
+    await check.getByRole('button', { name: '3–4 Moderate' }).click()
     await expect(page.getByText(/keep it easy/)).toBeVisible()
     const rows = await symptomsInDb(page)
     expect(rows).toHaveLength(1)

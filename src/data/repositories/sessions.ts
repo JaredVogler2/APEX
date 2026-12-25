@@ -1079,6 +1079,8 @@ export async function updateSlotPrescription(
   ctx: RepoCtx,
   slotId: string,
   prescription: PlannedSet[],
+  /** Only to take a change back: what the workout had left out before it. */
+  fullPrescription?: PlannedSet[],
 ): Promise<Slot> {
   const { db } = ctx
   return tx(ctx, [db.slots, db.sets], async () => {
@@ -1089,7 +1091,7 @@ export async function updateSlotPrescription(
       (x) => x.deletedAt === null,
     ).length
     const keep = slot.prescription.slice(0, logged)
-    const same = prescription.slice(0, logged).every((p, i) => p.setType === keep[i]?.setType)
+    const same = prescription.slice(0, keep.length).every((p, i) => p.setType === keep[i]!.setType)
     if (!same) throw new RepoError('state', 'Sets already logged cannot be re-planned.')
     // Sets the athlete changed are the plan now; nothing is left to bring back for this exercise.
     const { fullPrescription: _, ...rest } = slot
@@ -1097,6 +1099,7 @@ export async function updateSlotPrescription(
       SlotSchema,
       {
         ...rest,
+        ...(fullPrescription ? { fullPrescription } : {}),
         prescription,
         status:
           logged >= prescription.length && prescription.length > 0

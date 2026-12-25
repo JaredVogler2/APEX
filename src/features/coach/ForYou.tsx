@@ -6,7 +6,7 @@ import { useDashboard } from '../../app/useDashboard'
 import { useNow } from '../../app/useNow'
 import { useLimiters } from '../../app/useLimiters'
 import { usePlateau } from '../../app/usePlateau'
-import { useTodayPlan } from '../../app/useToday'
+import type { PlannerState } from '../../app/usePlanner'
 import { useResilience } from '../../app/useResilience'
 import { screenIntents, type IntentCall } from '../../coach/intents'
 import {
@@ -68,11 +68,11 @@ function useReviewedSessions(): Set<string> | undefined {
  * "For you" on Home: proactive suggestions computed on this device from current records (on
  * launch and whenever records change). Free and never sent anywhere; acting on one is a tap.
  */
-export function ForYou({ minutes }: { minutes: number }) {
+export function ForYou({ planner, minutes }: { planner: PlannerState | null; minutes: number }) {
   const { db } = useDb()
   const dash = useDashboard()
   const plateau = usePlateau()
-  const answer = useLimiters(useTodayPlan().state)
+  const answer = useLimiters(planner)
   const resilience = useResilience()
   const now = useNow(60_000)
   const reviewed = useReviewedSessions()
