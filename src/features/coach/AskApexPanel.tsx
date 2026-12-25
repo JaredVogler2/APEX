@@ -241,7 +241,7 @@ export default function AskApexPanel({
           <AiLine onLeave={close} />
           {autoStart?.id === 'investigate-weakness' && flow.aiReady && !flow.sharesTraining ? (
             <p className="text-sm text-text-2">
-              This review uses your device. Enable Training summaries in AI Settings to let your
+              This review uses your device. Switch on “Training log and plan” in AI Settings to let your
               AI coach review the logged evidence.
             </p>
           ) : null}

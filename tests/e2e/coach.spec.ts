@@ -47,7 +47,7 @@ test.describe('coach', () => {
     const investigation = page.getByRole('region', { name: 'Investigate weak links' })
     await investigation.getByRole('button', { name: 'Ask APEX to investigate' }).click()
     const consent = page.getByRole('dialog', { name: 'Before APEX asks the AI' })
-    await expect(consent.getByTestId('ask-categories')).toContainText('Training summaries')
+    await expect(consent.getByTestId('ask-categories')).toContainText('Training log and plan')
     expect(seen).toHaveLength(0)
     await consent.getByRole('button', { name: 'Ask', exact: true }).click()
 
@@ -127,7 +127,7 @@ test.describe('coach', () => {
       .click()
     const sheet = page.getByRole('dialog', { name: 'Before APEX asks the AI' })
     await expect(sheet).toContainText(API)
-    await expect(sheet.getByTestId('ask-categories')).toContainText('Training summaries')
+    await expect(sheet.getByTestId('ask-categories')).toContainText('Training log and plan')
     await expect(sheet.getByTestId('ask-categories')).not.toContainText('Recovery')
     expect(seen).toHaveLength(0) // nothing sent before the athlete confirms
     await sheet.getByRole('button', { name: 'Ask' }).click()

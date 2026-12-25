@@ -149,6 +149,9 @@ function contextFragments(
   return out.filter((f) => env.consent[f.category])
 }
 
+/** What goes along with any new question before the AI has asked for anything. */
+export const openingFragments = (env: CoachEnv): ContextFragment[] => contextFragments(INTENTS.ask, {}, env, [], new EvidenceRegistry())
+
 export async function runCoach(
   req: CoachRequest,
   deps: AiDeps = defaultDeps(),

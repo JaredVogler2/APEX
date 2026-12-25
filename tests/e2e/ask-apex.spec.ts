@@ -278,7 +278,7 @@ test.describe('Ask APEX', () => {
     await risks.getByRole('button', { name: 'Use direct connection' }).click()
     await page.getByLabel('Anthropic API key').fill(KEY)
     await page.getByRole('button', { name: 'Use for this session' }).click()
-    await page.getByRole('switch', { name: 'Training summaries' }).click()
+    await page.getByRole('switch', { name: 'Training log and plan' }).click()
     await expect(page.getByTestId('ai-checklist')).toContainText('Ready to use')
     await expect(page.getByTestId('ai-status')).toContainText('Haiku 5.5 · Sonnet 5.5')
 

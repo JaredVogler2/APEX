@@ -97,7 +97,7 @@ export async function connectDirect(page: Page, shareTraining: boolean) {
   await page.getByLabel('Anthropic API key').fill(KEY)
   await page.getByRole('button', { name: 'Use for this session' }).click()
   await expect(page.getByTestId('ai-status')).toContainText('Ready')
-  if (shareTraining) await page.getByRole('switch', { name: 'Training summaries' }).click()
+  if (shareTraining) await page.getByRole('switch', { name: 'Training log and plan' }).click()
 }
 
 /** In-app navigation: a reload would (correctly) forget a memory-only credential. */

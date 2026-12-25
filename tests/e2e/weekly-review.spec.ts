@@ -123,7 +123,7 @@ test.describe('weekly review', () => {
     await expectAccessible(page)
     await opinion.getByRole('button', { name: 'Ask your AI' }).click()
     const consent = page.getByRole('dialog', { name: 'Before APEX asks the AI' })
-    await expect(consent.getByTestId('ask-categories')).toHaveText('Training summaries')
+    await expect(consent.getByTestId('ask-categories')).toHaveText('Training log and plan')
     expect(seen).toHaveLength(0)
     await consent.getByRole('button', { name: 'Ask', exact: true }).click()
 
