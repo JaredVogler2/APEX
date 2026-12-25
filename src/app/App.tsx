@@ -101,6 +101,7 @@ const SettingsAi = lazy(() =>
 const CoachScreen = lazy(() =>
   import('../features/coach/CoachScreen').then((m) => ({ default: m.CoachScreen })),
 )
+const WeeklyReviewScreen = lazy(() => import('../features/review/WeeklyReviewScreen').then((m) => ({ default: m.WeeklyReviewScreen })))
 const SessionReview = lazy(() =>
   import('../features/session/SessionReview').then((m) => ({ default: m.SessionReview })),
 )
@@ -128,6 +129,8 @@ function Screen({ route }: { route: Route }): ReactNode {
       return <SessionRunner id={route.id} />
     case 'session-review':
       return <SessionReview id={route.id} />
+    case 'weekly-review':
+      return <WeeklyReviewScreen />
     case 'progress':
       return <Progress />
     case 'weak-links':

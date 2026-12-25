@@ -8,12 +8,14 @@ import { loadFocusReviewSamples } from '../app/useTrainingFocus'
 import { plannerState } from '../app/usePlanner'
 import { plateauOnPlan, plateauState } from '../app/usePlateau'
 import { resilienceState } from '../app/useResilience'
-import { limiterAnswer } from '../app/useLimiters'
+import { limiterAnswer, type LimiterShare } from '../app/useLimiters'
+import { weeklyReview, workoutsPerWeek } from '../app/weeklyReview'
 import { todayFrom } from '../app/useToday'
 import { goalViews } from '../app/useGoals'
 import { loadDashboardInput } from '../data/analyticsInput'
 import type { ApexDB } from '../data/db'
 import { loadRecentWork } from '../data/recentWork'
+import { loadWeekLog } from '../data/weekLog'
 import { listMemories } from '../data/repositories/coach'
 import { listEquipment } from '../data/repositories/equipment'
 import { listCustomExercises, listPrefs } from '../data/repositories/exercises'
@@ -33,6 +35,7 @@ import { planReadiness, SETTINGS } from '../data/settings'
 import type { Dashboard } from '../domain/analytics/dashboard'
 import { allExercises, setCustomExercises } from '../domain/catalog/catalog'
 import type { CatalogExercise } from '../domain/catalog/types'
+import { planChanges } from '../domain/planner/changes'
 import { reviewInvestigationCheck, reviewTrainingFocus, trainingFocusDose } from '../domain/strength/focusReview'
 import { addDays } from '../domain/time/time'
 import { computeDashboardAsync } from '../workers/analyticsClient'
@@ -133,7 +136,7 @@ export async function buildCoachEnv(
     asOf,
   )
   const unit = profile?.unitSystem ?? 'lb'
-  const judged = plateauState(dashboard, resilience, interventions, unit, { programs, profile, planEdits, prefs, inventory: inventoryOf(equipment), feelings })
+  const judged = plateauState(dashboard, resilience, interventions, unit, { programs, profile, planEdits, prefs, experiments, inventory: inventoryOf(equipment), feelings })
   const exercises = allExercises()
   const program = programs.find((p) => p.status === 'active') ?? null
   const programSessions = program
@@ -169,6 +172,9 @@ export async function buildCoachEnv(
     : null
   // Options the athlete's own week has room for, as on the plateau screen.
   const plateau = planner ? plateauOnPlan(judged, planner) : judged
+  const ranked = profile && planner ? (share: LimiterShare) => limiterAnswer({ profile, dash: dashboard, resilience, plateau: judged, planner, weightGoal: fueling.goal?.mode ?? null, hidden, now: opts.now }, share) : null
+  const log = profile && planner ? await loadWeekLog(db, asOf, workoutsPerWeek(planner, profile)) : null
+  const changes = planChanges({ asOf, edits: planEdits, effects: planner?.editEffects ?? [], interventions, focuses, experiments })
   return {
     now: opts.now,
     asOf,
@@ -181,10 +187,8 @@ export async function buildCoachEnv(
     plateau,
     planner,
     goals: profile ? goalViews({ profile, dash: dashboard, plateau: judged, goals, planner, tz: opts.tz }) : [],
-    limiters:
-      profile && planner
-        ? (share) => limiterAnswer({ profile, dash: dashboard, resilience, plateau: judged, planner, weightGoal: fueling.goal?.mode ?? null, hidden, now: opts.now }, share)
-        : null,
+    limiters: ranked,
+    review: profile && planner && ranked && log ? (share) => weeklyReview({ profile, dash: dashboard, planner, plateau: judged, answer: ranked(share), changes, log }) : null,
     strengthBenchmarks,
     weaknessHistory: focuses,
     trainingFocus: goalFocus

@@ -120,7 +120,7 @@ test.describe('plateau check', () => {
     await expect(active).toContainText(/next look \w+/)
     expect((await interventions(page)).map((i) => i.status).sort()).toEqual(['active', 'rejected'])
     await page.getByRole('button', { name: 'Stop this change' }).click()
-    await expect(page.getByText('Change stopped.')).toBeVisible()
+    await expect(page.getByText('Stopped. Your plan is as it was.')).toBeVisible()
     await expect(page.getByTestId('plateau-recommended-bench')).toBeVisible()
 
     // A lighter week: its workouts aren't judged, and the plan really gets lighter.

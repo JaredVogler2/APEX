@@ -355,8 +355,14 @@ function planDay(input: PlannerInput, others?: MuscleSets): SessionPlan {
     })
   }
 
+  // A lighter week frees minutes. They stay free: it holds nothing a normal week has no room for.
+  const normal = phase === 'review' ? new Set(planDay({ ...input, weekIndex: 0, interventions: active.filter((i) => i.kind !== 'deload') }, others).slots.map((s) => s.exerciseId)) : null
+  const tooMuch = (s: Pick<PlannedSlot, 'exerciseId' | 'optional' | 'today' | 'editId' | 'from'>) => !!normal && s.optional && !s.today && !s.editId && s.from !== 'plateau' && !normal.has(s.exerciseId)
+
   // Prescriptions.
-  const slots: PlannedSlot[] = works.map((w) => buildSlot(w, input, phase))
+  const built = works.map((w) => buildSlot(w, input, phase))
+  const slots: PlannedSlot[] = built.filter((s) => !tooMuch(s))
+  trimmed.push(...built.filter(tooMuch).map((s) => ({ exerciseId: s.exerciseId, what: exName(pool, s.exerciseId), reason: 'Lighter week: optional accessory left out' })))
   // A shorter focus prescription may use this optional slot even when its usual exercise is
   // too long for today's budget. Remember its prescription before the time pass trims it.
   const originalAccessory = input.goalFocus || input.autoGoalWork
@@ -411,7 +417,7 @@ function planDay(input: PlannerInput, others?: MuscleSets): SessionPlan {
     for (const s of extras) {
       const work = supportWork(s.exercise, input, phase, { sets: 2, role: 'resilience', hold: false, maxLoadKg: null })
       const slot: PlannedSlot = { exerciseId: s.exercise.id, role: 'resilience', priority: 4, optional: true, from: 'suggested', ...work, rationale: `${s.reason}. ${work.rationale}`.trim() }
-      if (complete.length < MAX_EXERCISES && complete.filter((x) => x.role === 'resilience').length < 2 && estimate([...complete, slot]).total <= budgetSec) complete.push(slot)
+      if (!tooMuch(slot) && complete.length < MAX_EXERCISES && complete.filter((x) => x.role === 'resilience').length < 2 && estimate([...complete, slot]).total <= budgetSec) complete.push(slot)
     }
   }
   const ordered = inOrder(complete)

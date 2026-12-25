@@ -40,7 +40,7 @@ const D = (over: Partial<ExperimentDraft> = {}): ExperimentDraft => ({
   ...over,
 })
 
-const RESULT = (verdict: 'improved' | 'inconclusive' = 'improved') => ({
+const RESULT = (verdict: 'improved' | 'inconclusive' | 'insufficient' = 'improved') => ({
   verdict,
   headline: 'Up about 4 kg.',
   effectKg: 4,
@@ -149,7 +149,8 @@ describe('experiments repository', () => {
     const a = await startExperiment(ctx, D())
     const done = await decideExperiment(ctx, a.id, 'revert', RESULT())
     expect(done).toMatchObject({ status: 'completed', decision: 'revert', endedOn: '2026-11-02' })
-    expect((await db.interventions.get(a.interventionId!))!.status).toBe('abandoned')
+    // Out of the plan, with what the experiment found.
+    expect(await db.interventions.get(a.interventionId!)).toMatchObject({ status: 'completed', outcome: 'improved' })
     await expect(decideExperiment(ctx, a.id, 'keep', RESULT())).rejects.toMatchObject({
       code: 'state',
     })
@@ -157,8 +158,17 @@ describe('experiments repository', () => {
     const b = await startExperiment(ctx, D())
     const kept = await decideExperiment(ctx, b.id, 'keep', RESULT('inconclusive'))
     expect(kept.status).toBe('inconclusive')
-    expect((await db.interventions.get(b.interventionId!))!.status).toBe('active')
+    // Still in the plan, and nothing asks about it a second time.
+    expect(await db.interventions.get(b.interventionId!)).toMatchObject({ status: 'active', outcome: 'inconclusive', reviewOn: null })
     expect(await counts()).toEqual(before)
+  })
+
+  it('ended before there was anything to see, the plan change counts as stopped, not as tried', async () => {
+    const db = testDb()
+    const ctx = testCtx(db)
+    const e = await startExperiment(ctx, D())
+    await decideExperiment(ctx, e.id, 'revert', RESULT('insufficient'))
+    expect(await db.interventions.get(e.interventionId!)).toMatchObject({ status: 'abandoned', outcome: null })
   })
 
   it('stopping undoes the plan change by default; reported confounders are stored', async () => {

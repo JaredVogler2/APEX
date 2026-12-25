@@ -177,4 +177,18 @@ describe('For you', () => {
     const { env, answer } = await knownAthlete(CASES.onTrack)
     expect(about(localSuggestions(base(env, { answer })))).toEqual([])
   })
+
+  it('leads with the weekly review while it is unread, and lists what it says only once', async () => {
+    const { env, answer } = await knownAthlete(CASES.benchStalled)
+    const weekly = { start: '2026-12-21', range: 'Dec 21 to 27', title: 'Your bench press has stopped improving' }
+    const list = localSuggestions(base(env, { answer, weekly }))
+    const week = list.find((s) => s.kind === 'week')!
+    expect(week).toMatchObject({ id: 'week:2026-12-21', title: 'Your weekly review is ready', body: 'Dec 21 to 27. Your bench press has stopped improving.', intent: null, route: 'weekly-review' })
+    expect(about(list)).toEqual([])
+    // Put aside, the finding itself is back; opened, there is nothing left to say about the week.
+    const aside = localSuggestions(base(env, { answer, weekly, dismissed: { [week.id]: env.now + 1 } }))
+    expect(aside.some((s) => s.kind === 'week')).toBe(false)
+    expect(about(aside)).toHaveLength(1)
+    expect(localSuggestions(base(env, { answer, weekly: null })).some((s) => s.kind === 'week')).toBe(false)
+  })
 })

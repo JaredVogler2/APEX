@@ -381,7 +381,9 @@ export async function localAnswer(call: IntentCall, env: CoachEnv): Promise<Loca
         headline: top
           ? sentence(top.title as string)
           : state === 'trying'
-            ? 'A change for your stalled lifts is already running. Give it time.'
+            ? ranked!.waitingFor === 'lighter-week'
+              ? 'Your lighter week comes first. After it, APEX judges your stalled lifts again.'
+              : 'A change for your stalled lifts is already running. Give it time.'
             : state === 'on-track'
               ? 'Nothing is holding you back right now. Keep going.'
               : 'There isn’t enough logged yet to say what holds you back.',

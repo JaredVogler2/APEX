@@ -107,6 +107,18 @@ export interface SeedWorkout {
   every?: number
 }
 
+/** Twelve weeks, two workouts each: the bench press stays at 100 kg while squat and deadlift go up. */
+export const stalledBench = (): SeedWorkout[] =>
+  Array.from({ length: 24 }, (_, i) => {
+    const week = Math.floor(i / 2)
+    const main =
+      i % 2 === 0
+        ? { exerciseId: 'back-squat', loadKg: 120 + 2 * week, reps: 5, rir: 2, standard: { depth: 'competition', gear: 'raw' } }
+        : { exerciseId: 'deadlift', loadKg: 150 + 2.5 * week, reps: 5, rir: 2, standard: { gear: 'raw', straps: false } }
+    const bench = { exerciseId: 'bench-press', loadKg: 100, reps: 5, rir: 2, standard: { pause: 'paused', gear: 'raw' } }
+    return { daysAgo: Math.round((23 - i) * 3.5) + 1, title: 'Upper and lower', sets: [bench, bench, bench, main, main, main] }
+  })
+
 /** Finished workouts in the athlete's own database, as if they had been logged on those days (UTC). */
 export async function seedWorkouts(page: Page, workouts: SeedWorkout[]): Promise<void> {
   const meta = (id: string, at: number) => ({ id, createdAt: at, updatedAt: at, source: 'user', rev: 1, deletedAt: null, tz: 'UTC' })

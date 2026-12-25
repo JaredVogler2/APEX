@@ -20,6 +20,7 @@ import {
   Skeleton,
   TextInput,
 } from '../../ui/primitives'
+import { WeeklyReviewCard } from '../review/WeeklyReviewCard'
 import { AiStatusCard } from './AiStatusCard'
 import { stopCoach, useCoachRun } from './coachService'
 import { MemoryCard } from './MemoryCard'
@@ -77,7 +78,9 @@ export function CoachScreen() {
         }
       />
 
-      <Card className="mt-2 space-y-4 border border-accent/20 bg-linear-to-br from-accent-soft/55 to-surface">
+      <WeeklyReviewCard />
+
+      <Card className="mt-3 space-y-4 border border-accent/20 bg-linear-to-br from-accent-soft/55 to-surface">
         <div className="flex items-center gap-3">
           <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-accent-soft text-accent-ink">
             <Icon name="sparkles" size={22} />

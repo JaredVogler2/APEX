@@ -69,6 +69,16 @@ describe('following a plan for 8 weeks', () => {
           expect([...lifts].sort(), `week ${w + 1}`).toEqual(['bench', 'deadlift', 'squat'])
         }
       })
+
+      it('makes a lighter week lighter: the time it saves is not filled again', () => {
+        const f = followPlan({ templateId: t.id, athlete: lifter(t.level), weeks: 8, balance: true })
+        const week = (n: number) => f.sessions.filter((s) => s.week === n)
+        const sets = (n: number) => week(n).reduce((total, s) => total + s.plan.slots.reduce((x, slot) => x + workSets(slot.prescription), 0), 0)
+        const minutes = (n: number) => week(n).reduce((total, s) => total + s.plan.estimate.total, 0) / 60
+        expect(week(7).every((s) => s.plan.phase === 'review')).toBe(true)
+        expect(sets(7)).toBeLessThan(sets(6))
+        expect(minutes(7)).toBeLessThan(minutes(6) * 0.9)
+      })
     })
   }
 

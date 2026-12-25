@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { measureChange, planChanges, weeksSince, type ChangeSources, type EditLike, type MeasureSources } from './changes'
 
-const edit = (over: Partial<EditLike>): EditLike => ({ id: 'e1', kind: 'add', exerciseId: 'lateral-raise', status: 'active', title: 'Lateral raise twice a week', reason: 'Side delts get 1 set a week.', origin: 'balance', purpose: 'muscle', startedOn: '2026-11-02', reviewOn: '2026-11-30', ...over })
+const edit = (over: Partial<EditLike>): EditLike => ({ id: 'e1', kind: 'add', exerciseId: 'lateral-raise', status: 'active', title: 'Lateral raise twice a week', reason: 'Side delts get 1 set a week.', origin: 'balance', purpose: 'muscle', startedOn: '2026-11-02', reviewOn: '2026-11-30', reviews: [], ...over })
 const none: ChangeSources = { asOf: '2026-11-16', edits: [], effects: [], interventions: [], focuses: [], experiments: [] }
 
 describe('one list of changes', () => {
@@ -10,12 +10,12 @@ describe('one list of changes', () => {
       ...none,
       edits: [edit({}), edit({ id: 'e2', reviewOn: '2026-11-16' }), edit({ id: 'e3', status: 'ended' }), edit({ id: 'e4', status: 'rejected' })],
       interventions: [
-        { id: 'i1', kind: 'add-backoff', title: 'One more back-off set', status: 'active', startedOn: '2026-11-10', reviewOn: '2026-12-08', test: 'Estimate rises in 4 weeks', exerciseId: null },
-        { id: 'i2', kind: 'deload', title: 'Lighter week', status: 'active', startedOn: '2026-11-12', reviewOn: '2026-11-19', test: null, exerciseId: null },
-        { id: 'i3', kind: 'variation', title: 'Tried', status: 'completed', startedOn: '2026-10-01', reviewOn: null, test: null, exerciseId: null },
+        { id: 'i1', kind: 'add-backoff', title: 'One more back-off set', status: 'active', startedOn: '2026-11-10', reviewOn: '2026-12-08', test: 'Estimate rises in 4 weeks', exerciseId: null, outcome: null },
+        { id: 'i2', kind: 'deload', title: 'Lighter week', status: 'active', startedOn: '2026-11-12', reviewOn: '2026-11-19', test: null, exerciseId: null, outcome: null },
+        { id: 'i3', kind: 'variation', title: 'Tried', status: 'completed', startedOn: '2026-10-01', reviewOn: null, test: null, exerciseId: null, outcome: 'improved' },
       ],
       focuses: [{ id: 'f1', title: 'Triceps', status: 'paused', startedOn: '2026-11-01', reviewOn: '2026-11-29', exerciseId: 'close-grip-bench' }],
-      experiments: [{ id: 'x1', title: 'Longer rests', status: 'active', startedOn: '2026-11-05', reviewOn: '2026-12-03', hypothesis: 'More reps' }],
+      experiments: [{ id: 'x1', title: 'Longer rests', status: 'active', startedOn: '2026-11-05', reviewOn: '2026-12-03', hypothesis: 'More reps', interventionId: null }],
     })
     expect(list.map((c) => c.id)).toEqual(['e2', 'i2', 'i1', 'x1', 'e1', 'f1'])
     expect(list[0]).toMatchObject({ due: true, by: 'Muscle balance' })
@@ -24,8 +24,28 @@ describe('one list of changes', () => {
   })
 
   it('a lighter week that is over disappears without a review', () => {
-    const deload = { id: 'i2', kind: 'deload', title: 'Lighter week', status: 'active', startedOn: '2026-11-02', reviewOn: '2026-11-09', test: null, exerciseId: null }
+    const deload = { id: 'i2', kind: 'deload', title: 'Lighter week', status: 'active', startedOn: '2026-11-02', reviewOn: '2026-11-09', test: null, exerciseId: null, outcome: null }
     expect(planChanges({ ...none, interventions: [deload] })).toEqual([])
+  })
+
+  it('a change that had its review says it was kept', () => {
+    const list = planChanges({
+      ...none,
+      edits: [edit({ reviewOn: null, reviews: [{ action: 'keep' }] }), edit({ id: 'e2', reviewOn: null })],
+      interventions: [{ id: 'i1', kind: 'add-backoff', title: 'One more back-off set', status: 'active', startedOn: '2026-10-10', reviewOn: null, test: 'Success: up', exerciseId: null, outcome: 'improved' }],
+    })
+    // The athlete's own change never had a review, so it wasn't "kept".
+    expect(list.map((c) => [c.id, c.kept, c.due])).toEqual([['e1', true, false], ['e2', false, false], ['i1', true, false]])
+    expect(list[2]!.why).toBe('Kept after its review.')
+  })
+
+  it('an experiment and the change it made are one row', () => {
+    const list = planChanges({
+      ...none,
+      interventions: [{ id: 'i1', kind: 'variation', title: 'Paused bench', status: 'active', startedOn: '2026-11-05', reviewOn: '2026-12-03', test: null, exerciseId: 'paused-bench', outcome: null }],
+      experiments: [{ id: 'x1', title: 'Paused bench', status: 'active', startedOn: '2026-11-05', reviewOn: '2026-12-03', hypothesis: 'It helps', interventionId: 'i1' }],
+    })
+    expect(list.map((c) => c.id)).toEqual(['x1'])
   })
 
   it('says when a change does nothing in the current plan', () => {

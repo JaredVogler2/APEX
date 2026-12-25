@@ -110,7 +110,7 @@ export interface BoardInput {
 }
 
 /** Dots points from the estimated maxes, or from how the athlete describes their experience. */
-export function strengthLevel(o: { lifts: readonly Pick<LiftSummary, 'now'>[]; bodyKg: number | null; category: DotsCategory | null; experience: Experience }): number {
+export function strengthLevel(o: { lifts: readonly { now: { kg: number } | null }[]; bodyKg: number | null; category: DotsCategory | null; experience: Experience }): number {
   const known = o.lifts.length === 3 && o.lifts.every((l) => l.now)
   if (!known || !o.bodyKg || !o.category) return LEVEL_OF[o.experience]
   return o.lifts.reduce((t, l) => t + l.now!.kg, 0) * dotsCoefficient(o.bodyKg, o.category)
@@ -134,6 +134,13 @@ function startOf(goal: StrengthGoal, lifts: readonly LiftSummary[], setOn: Local
 
 const liftsOf = (lifts: readonly LiftGroup[], dash: Pick<Dashboard, 'lifts'>) => lifts.flatMap((l) => dash.lifts.find((x) => x.lift === l) ?? [])
 
+/** Share of the workouts behind a trend without logged reps left. */
+export function unratedShare(points: readonly Pick<LiftSummary['points'][number], 'localDate' | 'estimate' | 'avgRir'>[], asOf: LocalDate): number {
+  const age = (p: { localDate: LocalDate }) => dayNumber(asOf) - dayNumber(p.localDate)
+  const used = points.filter((p) => p.estimate !== null && age(p) >= 0 && age(p) <= TREND_DEFAULTS.windowDays)
+  return used.filter((p) => p.avgRir === null).length / Math.max(1, used.length)
+}
+
 /** Where a goal weight stands and what the next months should bring, also before it is saved. */
 export function forecastGoal(goal: Pick<StrengthGoal, 'kind' | 'lifts' | 'targetKg'>, c: Pick<BoardInput, 'level'> & { dash: Pick<Dashboard, 'asOf' | 'lifts'> }): Pick<StrengthView, 'nowKg' | 'missing' | 'rough' | 'typical' | 'trend' | 'outlook'> {
   const { asOf } = c.dash
@@ -142,12 +149,7 @@ export function forecastGoal(goal: Pick<StrengthGoal, 'kind' | 'lifts' | 'target
   const nowKg = missing.length || !lifts.length ? null : lifts.reduce((t, l) => t + l.now!.kg, 0)
   const rough = lifts.some((l) => l.now && (l.now.from === 'entered' || !l.now.recent))
   const typical = typicalYear(c.level, goal.kind === 'lift' ? goal.lifts[0]! : 'total')
-  const trend = ownTrend(
-    lifts.map((l) => {
-      const used = l.points.filter((p) => p.estimate !== null && dayNumber(asOf) - dayNumber(p.localDate) <= TREND_DEFAULTS.windowDays)
-      return { trend: l.trend, unrated: used.filter((p) => p.avgRir === null).length / Math.max(1, used.length) }
-    }),
-  )
+  const trend = ownTrend(lifts.map((l) => ({ trend: l.trend, unrated: unratedShare(l.points, asOf) })))
   return { nowKg, missing, rough, typical, trend, outlook: nowKg !== null && nowKg > 0 ? outlook({ nowKg, targetKg: goal.targetKg, trend, typical, rough }) : null }
 }
 

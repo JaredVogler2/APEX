@@ -133,7 +133,7 @@ function describeOption(kind: InterventionKind, lift: LiftKey, sticking: string 
     case 'hold-load':
       return { title: `Hold the ${n} load for two weeks`, detail: 'Repeat your current top-set load and aim for one more rep or one more rep in reserve before adding weight.', test: 'Success: one more rep, or the same reps at 1 higher RIR, at the same load within two weeks.' }
     case 'smaller-increments':
-      return { title: 'Use smaller load jumps', detail: `Add the smallest load you can (micro plates if you have them) to ${n} top sets instead of a full jump.`, test: 'Success: three consecutive sessions with a small load increase and RIR held.' }
+      return { title: 'Use smaller load jumps', detail: `Add the smallest load you can (micro plates if you have them) to ${n} top sets instead of a full jump.`, test: 'Success: a new best within three weeks.' }
     case 'add-backoff':
       return { title: `Add one back-off set to ${n} sessions`, detail: 'After the top set, one more lighter set that leaves about 3 reps.', test: 'Success: estimated max up by more than the usual noise after three weeks.' }
     case 'reduce-volume':
@@ -157,13 +157,13 @@ function describeOption(kind: InterventionKind, lift: LiftKey, sticking: string 
       return { title: `Add ${name} for your ${n}`, detail: 'Three sets on up to two days a week. It tests whether that muscle holds the lift back; it isn’t proof.', test: `Success: ${n} estimate up after four weeks, and more weight on the ${name}.`, exerciseId: id }
     }
     case 'technique-practice':
-      return { title: 'Technique practice and video', detail: `Two lighter ${n} sets at RIR 4 focusing on setup and bar path; film top sets.`, test: 'Success: steadier session-to-session numbers over two weeks.' }
+      return { title: 'Technique practice and video', detail: `Two lighter ${n} sets at RIR 4 focusing on setup and bar path; film top sets.`, test: 'Success: a new best within two weeks.' }
     case 'recovery-focus':
-      return { title: 'Recovery first', detail: 'Keep training as planned (no load increases) and prioritize sleep and food for two weeks.', test: 'Success: body-weight trend stable and numbers back within the normal range.' }
+      return { title: 'Recovery first', detail: 'Keep training as planned (no load increases) and prioritize sleep and food for two weeks.', test: 'Success: your lifts go up again within two weeks.' }
     case 'log-effort':
-      return { title: 'Log reps in reserve on top sets', detail: 'Two weeks of consistent effort ratings so fatigue and strength can be told apart.', test: 'Success: RIR recorded on at least 4 of 5 sessions.' }
+      return { title: 'Log reps in reserve on top sets', detail: 'Two weeks of consistent effort ratings so fatigue and strength can be told apart.', test: 'Success: most of your sets have it after two weeks.' }
     case 'keep-standard':
-      return { title: 'Keep one standard and setup', detail: 'Same pause, depth, bar and setup for three weeks so sessions are comparable.', test: 'Success: three weeks of comparable sessions.' }
+      return { title: 'Keep one standard and setup', detail: 'Same pause, depth, bar and setup for three weeks so sessions are comparable.', test: 'Success: enough comparable sessions to judge the lift.' }
   }
 }
 
@@ -178,6 +178,8 @@ export interface RankInput {
   rejected?: readonly InterventionKind[]
   /** Kinds currently active for this lift (not suggested again). */
   active?: readonly InterventionKind[]
+  /** Kinds that were tried lately and didn't help (not suggested again). */
+  failed?: readonly InterventionKind[]
   rules?: OptionRules
 }
 
@@ -189,7 +191,7 @@ export function rankInterventions(input: RankInput): InterventionOption[] {
   const out: InterventionOption[] = []
   const free = input.safety === 'ok' && !a.symptomContext
   for (const s of SPECS) {
-    if (input.active?.includes(s.kind) || (s.kind === 'redistribute-frequency' && input.rules?.canSpread === false) || (s.kind === 'heavy-single' && input.rules?.novice)) continue
+    if (input.active?.includes(s.kind) || input.failed?.includes(s.kind) || (s.kind === 'redistribute-frequency' && input.rules?.canSpread === false) || (s.kind === 'heavy-single' && input.rules?.novice)) continue
     if (a.status === 'insufficient' && !['log-effort', 'keep-standard', 'hold-load'].includes(s.kind)) continue
     // A lift that stalled is already at the same weight for weeks. Holding it is only for one that slips, or hurts.
     if (s.kind === 'hold-load' && a.status === 'plateau' && free) continue

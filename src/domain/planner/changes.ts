@@ -26,6 +26,8 @@ export interface PlanChange {
   /** Why it has no effect right now, if it has none. */
   note: string | null
   exerciseId: string | null
+  /** It had its review and stays in the plan. */
+  kept: boolean
 }
 
 export const SOURCE_LABEL: Record<EditSource, string> = {
@@ -46,6 +48,7 @@ export interface EditLike extends PlanEdit {
   purpose: EditPurpose
   startedOn: LocalDate
   reviewOn: LocalDate | null
+  reviews: readonly { action: string }[]
 }
 
 interface Dated {
@@ -60,9 +63,9 @@ export interface ChangeSources {
   asOf: LocalDate
   edits: readonly EditLike[]
   effects: readonly EditEffect[]
-  interventions: readonly (Dated & { kind: string; test: string | null; exerciseId: string | null })[]
+  interventions: readonly (Dated & { kind: string; test: string | null; exerciseId: string | null; outcome: string | null })[]
   focuses: readonly (Dated & { exerciseId: string })[]
-  experiments: readonly (Dated & { hypothesis: string })[]
+  experiments: readonly (Dated & { hypothesis: string; interventionId: string | null })[]
 }
 
 export function planChanges(s: ChangeSources): PlanChange[] {
@@ -76,8 +79,11 @@ export function planChanges(s: ChangeSources): PlanChange[] {
     paused: x.status === 'paused',
     note: null,
     exerciseId: null,
+    kept: false,
     ...rest,
   })
+  const experiments = s.experiments.filter((e) => e.status === 'active' || e.status === 'paused')
+  const inLab = new Set(experiments.map((e) => e.interventionId))
   const note = (id: string) => {
     const e = s.effects.find((x) => x.edit.id === id)
     return e && !e.days.length ? e.note : null
@@ -85,16 +91,16 @@ export function planChanges(s: ChangeSources): PlanChange[] {
   return [
     ...s.edits
       .filter((e) => e.status === 'active')
-      .map((e) => row(e, { kind: 'plan', why: e.reason, by: SOURCE_LABEL[e.origin], note: note(e.id), exerciseId: e.withExerciseId ?? e.exerciseId })),
+      .map((e) => row(e, { kind: 'plan', why: e.reason, by: SOURCE_LABEL[e.origin], note: note(e.id), exerciseId: e.withExerciseId ?? e.exerciseId, kept: e.reviews.length > 0 && e.reviewOn === null })),
     ...s.interventions
-      .filter((i) => i.status === 'active' && !(i.kind === 'deload' && due(i.reviewOn)))
+      .filter((i) => i.status === 'active' && !inLab.has(i.id) && !(i.kind === 'deload' && due(i.reviewOn)))
       .map((i) =>
         i.kind === 'deload'
           ? row(i, { kind: 'lighter-week', why: 'Fewer sets at lighter loads for a week.', by: 'You' })
-          : row(i, { kind: 'plateau', why: i.test ?? '', by: 'Plateau check', exerciseId: i.exerciseId }),
+          : row(i, { kind: 'plateau', why: i.outcome === null ? (i.test ?? '') : 'Kept after its review.', by: 'Plateau check', exerciseId: i.exerciseId, kept: i.outcome !== null }),
       ),
     ...s.focuses.filter((f) => f.status !== 'closed').map((f) => row(f, { kind: 'focus', why: '', by: 'Your goals', exerciseId: f.exerciseId })),
-    ...s.experiments.filter((e) => e.status === 'active' || e.status === 'paused').map((e) => row(e, { kind: 'experiment', why: e.hypothesis, by: 'Strength lab' })),
+    ...experiments.map((e) => row(e, { kind: 'experiment', why: e.hypothesis, by: 'Strength lab' })),
   ].sort((a, b) => Number(b.due) - Number(a.due) || dayNumber(b.since) - dayNumber(a.since) || a.id.localeCompare(b.id))
 }
 
@@ -160,7 +166,7 @@ export interface ChangeReview<E> {
 }
 
 /** What a change did so far: how often it was done and how far its yardstick moved. */
-export function reviewOf<E extends EditLike & { prediction: PlanPrediction | null; reviews: readonly { action: string }[] }>(edit: E, s: ReviewSources): ChangeReview<E> {
+export function reviewOf<E extends EditLike & { prediction: PlanPrediction | null }>(edit: E, s: ReviewSources): ChangeReview<E> {
   const exerciseId = edit.withExerciseId ?? edit.exerciseId
   // A change older than the sets at hand is judged on the weeks they cover.
   const startedOn = dayNumber(edit.startedOn) > dayNumber(s.from) ? edit.startedOn : s.from

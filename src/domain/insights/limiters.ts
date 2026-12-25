@@ -23,6 +23,7 @@ import type { DateRange, PlateauStatus } from '../plateau/engine'
 import { fitReport, optionDetail } from '../plateau/onPlan'
 import type { InterventionKind } from '../plateau/interventions'
 import type { PlateauReport } from '../plateau/report'
+import type { TrialOutcome } from '../plateau/trialReview'
 import { checkExercise, type SafetyConstraints } from '../resilience/safety'
 import { LIFT_NAMES } from '../strength/goalPaths'
 import { comparedName, comparisonText, COMPETITION_LIFT, weakLifts, type LiftComparison } from '../strength/ratios'
@@ -66,6 +67,8 @@ export interface Limiter {
   evidence: { label: string; value: string }[]
   cause: { title: string; facts: string[] } | null
   others: { title: string; detail: string }[]
+  /** What was already tried for it, and what came of it. */
+  tried: { title: string; detail: string }[]
   lifts: LiftKey[]
   sessionIds: string[]
   action: LimiterAction | null
@@ -83,6 +86,8 @@ export interface LimiterAnswer {
   items: Limiter[]
   /** Stalled lifts that a running change or a lighter week is for. */
   trying: LiftKey[]
+  /** What those lifts wait for. Null when none do. */
+  waitingFor: 'change' | 'lighter-week' | null
   /** Lifts that are going up. */
   good: { lift: LiftKey; text: string }[]
   /** What it takes to judge the other lifts. */
@@ -112,7 +117,7 @@ export interface LimiterInput {
   context: () => PlanContext
   /** Running plan changes, by the thing they should move. */
   running: ReadonlySet<string>
-  interventions: readonly { liftKey: LiftKey | 'all'; kind: string; status: string; startedOn: LocalDate; reviewOn: LocalDate | null }[]
+  interventions: readonly { liftKey: LiftKey | 'all'; kind: string; title: string; status: string; outcome: TrialOutcome | null; startedOn: LocalDate; reviewOn: LocalDate | null }[]
   /** Lighter weeks so far, the plan's own and those asked for. */
   lighterWeeks: readonly DateRange[]
   /** What the athlete wants their body weight to do, and what it does. */
@@ -164,6 +169,8 @@ const LONG_WITHOUT_REST_DAYS = 42
 const AFTER_LIGHTER_DAYS = 14
 /** Two weeks for sleep and food aren't asked for again within this time. */
 const TRIED_DAYS = 60
+/** How long a finished change is worth telling about. */
+const TRIED_LATELY_DAYS = 180
 /** Body weight falling faster than this costs strength. */
 const LOSING_PCT = 0.4
 const EFFORT_SHARE = 0.4
@@ -189,7 +196,7 @@ const worth = (l: LiftSummary) => l.now?.kg ?? null
 function facts(i: LimiterInput) {
   const pending = new Set(i.dash.goals.filter((g) => !g.achieved && g.kind !== 'bodyweight').flatMap((g) => g.lines.map((l) => l.lift)))
   const gap = Object.fromEntries(i.dash.lifts.map((l) => [l.lift, worth(l) && l.targetKg ? Math.min(1, Math.max(0, 1 - worth(l)! / l.targetKg)) : 0])) as Partial<Record<LiftKey, number>>
-  const on = i.interventions.filter((x) => x.status === 'active' && inEffect({ ...x }, i.asOf))
+  const on = i.interventions.filter((x) => x.status === 'active' && x.outcome === null && (x.kind !== 'deload' || inEffect({ ...x }, i.asOf)))
   const held = new Set(LIFTS.filter((l) => checkExercise(getExercise(COMPETITION_LIFT[l])!, i.safety).mode !== 'ok'))
   return {
     matters: (lift: LiftKey) => !pending.size || pending.has(lift),
@@ -215,7 +222,7 @@ function goalLine(i: LimiterInput, lift: LiftKey, kg?: number): Limiter['evidenc
   return [{ label: 'Goal', value: `${i.formatMax(l.targetKg)}, about ${i.formatMax(l.targetKg - best)} to go` }]
 }
 
-const base = { cause: null, others: [], lifts: [], sessionIds: [], details: null, evidence: [] } satisfies Partial<Limiter>
+const base = { cause: null, others: [], tried: [], lifts: [], sessionIds: [], details: null, evidence: [] } satisfies Partial<Limiter>
 const open = (to: LimiterPlace, title: string, detail: string): LimiterAction => ({ type: 'open', to, title, detail, test: null, reviewDays: null })
 
 function pain(i: LimiterInput, f: Facts): Candidate[] {
@@ -398,6 +405,15 @@ const CAUSE: Record<HypothesisId, string> = {
 }
 const plausible = (r: PlateauReport): Hypothesis[] => r.hypotheses.filter((h) => (h.level === 'likely' || h.level === 'possible') && h.for.length)
 
+const RESULT: Record<TrialOutcome, string> = { improved: 'a new best', 'no-change': 'no new best', worse: 'the lift went down', inconclusive: 'too few workouts to tell' }
+/** Finished changes for these lifts, the newest first. */
+const triedFor = (i: LimiterInput, lifts: readonly (LiftKey | 'all')[]): Limiter['tried'] =>
+  i.interventions
+    .filter((x) => lifts.includes(x.liftKey) && x.status === 'completed' && x.outcome !== null && x.kind !== 'deload' && dayNumber(i.asOf) - dayNumber(x.startedOn) <= TRIED_LATELY_DAYS)
+    .sort((a, b) => b.startedOn.localeCompare(a.startedOn))
+    .slice(0, 3)
+    .map((x) => ({ title: x.title, detail: `From ${formatLocalDate(x.startedOn)}: ${RESULT[x.outcome!]}.` }))
+
 function howItStands(r: PlateauReport): string {
   const { status, metrics: m } = r.analysis
   return status === 'regression' ? `Down ${Math.abs(m.changePct ?? 0)}% on the weeks before` : `No new best in ${m.weeksSinceBest} weeks`
@@ -477,6 +493,7 @@ function together(i: LimiterInput, reports: readonly PlateauReport[]): Candidate
               { title: 'Too little work', detail: 'If you sleep and eat well and your sets feel easy, the lifts may need more sets instead.' },
               { title: 'A change you made at the same time', detail: 'New shoes, another gym or a different way of logging can move all numbers at once.' },
             ],
+        tried: triedFor(i, ['all', ...lifts]),
         lifts,
         sessionIds: [...new Set(reports.flatMap((r) => r.analysis.evidence.sessionIds))],
         action: action(),
@@ -518,6 +535,7 @@ function stalledLift(i: LimiterInput, f: Facts, r: PlateauReport): Candidate {
         ],
         cause: cause ? { title: CAUSE[cause.id], facts: cause.for.map((e) => e.text).slice(0, 3) } : null,
         others: [...rest.slice(0, 2).map((h) => ({ title: CAUSE[h.id], detail: h.for[0]!.text })), ...(weak ? [{ title: 'It is behind your other lifts too', detail: comparisonText(weak) }] : [])],
+        tried: triedFor(i, [lift]),
         lifts: [lift],
         sessionIds: [...a.evidence.sessionIds],
         action: option
@@ -722,7 +740,7 @@ function unseenEffort(i: LimiterInput): Candidate[] {
   const weeks = i.dash.weeks.filter((w) => w.start >= from && w.start < weekStart(i.asOf))
   const sets = weeks.reduce((t, w) => t + w.workSets, 0)
   const known = sets ? 1 - weeks.reduce((t, w) => t + w.effortUnknown, 0) / sets : 1
-  if (sets < EFFORT_SETS || known >= EFFORT_SHARE || i.interventions.some((x) => x.kind === 'log-effort' && x.status === 'active')) return []
+  if (sets < EFFORT_SETS || known >= EFFORT_SHARE || i.interventions.some((x) => x.kind === 'log-effort' && (x.status === 'active' || dayNumber(i.asOf) - dayNumber(x.startedOn) < TRIED_DAYS))) return []
   const key = 'effort'
   return [
     {
@@ -785,8 +803,9 @@ export function findLimiters(i: LimiterInput, limit = 4): LimiterAnswer {
 
   const top = found[0]
   const trying = f.stalled.filter((r) => f.lighterWeek || f.trying(r.lift)).map((r) => r.lift)
+  const waitingFor = !trying.length ? null : trying.some(f.trying) ? 'change' : 'lighter-week'
   const judged = i.reports.some((r) => r.analysis.status !== 'insufficient')
   const state: LimiterAnswer['state'] =
     top?.item.kind === 'stop' ? 'stop' : top?.step === STEP.pain ? 'limited' : top && top.step <= STEP.stalled ? 'holding' : !judged ? 'learning' : top ? 'improve' : trying.length ? 'trying' : 'on-track'
-  return { state, items: found.map((x) => x.item), trying, good: goodNews(i), needs: stillNeeded(i) }
+  return { state, items: found.map((x) => x.item), trying, waitingFor, good: goodNews(i), needs: stillNeeded(i) }
 }

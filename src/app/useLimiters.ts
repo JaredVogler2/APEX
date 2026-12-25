@@ -1,6 +1,6 @@
 import { useDeferredValue, useMemo } from 'react'
 import type { Profile } from '../data/records'
-import { activeEdits, declinedKeys } from '../data/repositories/planEdits'
+import { activeEdits, settledKeys } from '../data/repositories/planEdits'
 import { SETTINGS } from '../data/settings'
 import type { Dashboard } from '../domain/analytics/dashboard'
 import { findLimiters, type LimiterAnswer } from '../domain/insights/limiters'
@@ -61,7 +61,7 @@ export function limiterAnswer({ profile, dash, resilience, plateau, planner, wei
     weight: { goal: share.nutrition ? weightGoal : null, pctPerWeek: share.profile ? plateau.weightPctPerWeek : null },
     withoutPain: !share.recovery,
     focusRegion: planner.goalFocus?.region ?? null,
-    declined: declinedKeys(planner.planEdits, dash.asOf),
+    declined: settledKeys(planner.planEdits, dash.asOf),
     hidden: new Set(Object.entries(hidden).flatMap(([key, until]) => (until > now && key.startsWith(limiterHideKey('')) ? [key.slice(limiterHideKey('').length)] : []))),
     formatMax: (kg) => formatEstimate(kg, profile.unitSystem),
     formatChange: (kg) => formatMass(kg, profile.unitSystem),

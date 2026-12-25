@@ -7,6 +7,7 @@ import type { PlannerState } from '../app/usePlanner'
 import type { LimiterShare } from '../app/useLimiters'
 import type { PlateauState } from '../app/usePlateau'
 import type { ResilienceState } from '../app/useResilience'
+import type { WeeklyReview } from '../app/weeklyReview'
 import type { FuelingState } from '../data/repositories/fueling'
 import type {
   Equipment,
@@ -60,6 +61,8 @@ export interface CoachEnv {
   goals: GoalView[]
   /** The ranked answer to "what's holding me back?", with only what may be shared. Null without a plan. */
   limiters: ((share: LimiterShare) => LimiterAnswer) | null
+  /** The weekly review, as on its own screen, with only what may be shared. Null without a plan. */
+  review?: ((share: LimiterShare) => WeeklyReview) | null
   strengthBenchmarks?: Record<string, number>
   weaknessHistory?: TrainingFocus[]
   trainingFocus?: {

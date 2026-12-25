@@ -8,7 +8,7 @@ import { startPlan } from '../app/planActions'
 import { slotDraft } from '../app/startPlan'
 import type { PlannerState } from '../app/usePlanner'
 import { getActiveProgram } from '../data/repositories/programs'
-import { acceptIntervention } from '../data/repositories/interventions'
+import { acceptIntervention, isTrial } from '../data/repositories/interventions'
 import { acceptPlanEdit, declinePlanEdit, suggestionSettled, type PlanEditDraft } from '../data/repositories/planEdits'
 import { getProfile, standardFor } from '../data/repositories/profile'
 import { fitSession, getActiveSession, logSet, startSession } from '../data/repositories/sessions'
@@ -417,9 +417,7 @@ export function buildIntervention(
     throw new ProposalError(
       `"${input.kind}" is not one of the safe options for ${input.lift}: ${report.options.map((o) => o.kind).join(', ') || 'none'}.`,
     )
-  const active = env.plateau?.interventions.find(
-    (i) => i.liftKey === input.lift && i.status === 'active' && i.kind !== 'deload',
-  )
+  const active = env.plateau?.interventions.find((i) => i.liftKey === input.lift && isTrial(i))
   if (active)
     throw new ProposalError(
       `"${active.title}" is already running for ${input.lift}; one change at a time.`,

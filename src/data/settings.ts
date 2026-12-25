@@ -105,6 +105,8 @@ export const SETTINGS = {
   fuelingGoal: def('fueling.goal', FuelingGoalSchema.nullable(), null),
   /** When the athlete accepted the voice-input disclosure (null = not yet; stage 11). */
   voiceConsentAt: def('input.voiceConsentAt', z.number().int().nullable(), null),
+  /** Monday of the last week whose review the athlete opened. */
+  weeklyReviewSeen: def('coach.weeklyReviewSeen', z.iso.date().nullable(), null as string | null),
   /** Proactive coach suggestions hidden until a time (snoozed or dismissed). */
   suggestionsHidden: def(
     'coach.suggestionsHidden',

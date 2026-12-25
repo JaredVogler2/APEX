@@ -50,6 +50,10 @@ export function suggestionSettled(all: readonly PlanEditRecord[], key: string, a
   )
 }
 
+/** What shouldn't be suggested again yet: turned down, stopped, or already in the plan. */
+export const settledKeys = (all: readonly PlanEditRecord[], asOf: LocalDate): ReadonlySet<string> =>
+  new Set(all.flatMap((e) => (e.suggestionKey && suggestionSettled(all, e.suggestionKey, asOf) ? [e.suggestionKey] : [])))
+
 /** What the athlete recently said no to, by the thing it would have moved. */
 export const declinedKeys = (all: readonly PlanEditRecord[], asOf: LocalDate): ReadonlySet<string> =>
   new Set(all.flatMap((e) => (e.status === 'rejected' && e.suggestionKey && dayNumber(asOf) - dayNumber(e.endedOn ?? e.startedOn) < DECLINED_DAYS ? [e.suggestionKey] : [])))
@@ -182,19 +186,27 @@ export function undoPlanEdit(ctx: RepoCtx, r: { createdId: string | null; endedI
   })
 }
 
+/** What a review changed, to take it back. */
+export interface EditDecision {
+  before: PlanEditRecord
+  after: PlanEditRecord
+}
+
 /** Records what the review found and what the athlete decided. */
-export function reviewPlanEdit(
+export async function reviewPlanEdit(
   ctx: RepoCtx,
   id: string,
   r: { verdict: PlanVerdict; measured: number | null; sessionsDone: number; action: 'keep' | 'extend' | 'stop' },
-): Promise<PlanEditRecord> {
-  return updateRecord(
+): Promise<EditDecision> {
+  let before: PlanEditRecord | null = null
+  const after = await updateRecord(
     ctx,
     ctx.db.planEdits,
     PlanEditSchema,
     id,
     (cur) => {
       if (cur.status !== 'active') throw new RepoError('state', 'This change has already ended.')
+      before = cur
       const on = today(ctx)
       return {
         reviews: [...cur.reviews, { on, ...r }].slice(-24),
@@ -203,5 +215,18 @@ export function reviewPlanEdit(
       }
     },
     { entity: 'plan-edit', summary: `Plan change reviewed: ${r.action}` },
+  )
+  return { before: before!, after }
+}
+
+/** Takes a decision from a moment ago back, as if the review never happened. */
+export async function undoEditReview(ctx: RepoCtx, { before, after }: EditDecision): Promise<void> {
+  await updateRecord(
+    ctx,
+    ctx.db.planEdits,
+    PlanEditSchema,
+    before.id,
+    () => ({ reviews: before.reviews, status: before.status, endReason: before.endReason, endedOn: before.endedOn, reviewOn: before.reviewOn }),
+    { entity: 'plan-edit', summary: 'Decision taken back', expectedRev: after.rev },
   )
 }

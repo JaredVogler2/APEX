@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { applyImport, buildExport, previewImport } from '../exportImport'
 import { onboardedDb, testCtx, testDb } from '../../test/fixtures'
-import { acceptPlanEdit, activeEdits, declinePlanEdit, listPlanEdits, reviewPlanEdit, stopPlanEdit, suggestionSettled, undoPlanEdit, type PlanEditDraft } from './planEdits'
+import { acceptPlanEdit, activeEdits, declinePlanEdit, listPlanEdits, reviewPlanEdit, settledKeys, stopPlanEdit, suggestionSettled, undoEditReview, undoPlanEdit, type PlanEditDraft } from './planEdits'
 
 const DAY = 86_400_000
 const swap: PlanEditDraft = { kind: 'swap', exerciseId: 'face-pull', withExerciseId: 'rear-delt-fly', purpose: 'preference', origin: 'athlete', title: 'Rear delt fly instead of Face pull', reason: '' }
@@ -64,10 +64,26 @@ describe('plan changes', () => {
     const { created } = await acceptPlanEdit(ctx, raises, 'apex-4')
     clock.advance(28 * DAY)
     const result = { verdict: 'partly' as const, measured: 3.5, sessionsDone: 7 }
-    expect(await reviewPlanEdit(ctx, created!.id, { ...result, action: 'extend' })).toMatchObject({ status: 'active', reviewOn: '2026-12-28' })
-    expect(await reviewPlanEdit(ctx, created!.id, { ...result, action: 'keep' })).toMatchObject({ status: 'active', reviewOn: null })
-    expect(await reviewPlanEdit(ctx, created!.id, { ...result, action: 'stop' })).toMatchObject({ status: 'ended', endReason: 'stopped', reviews: [{ action: 'extend' }, { action: 'keep' }, { action: 'stop' }] })
+    expect((await reviewPlanEdit(ctx, created!.id, { ...result, action: 'extend' })).after).toMatchObject({ status: 'active', reviewOn: '2026-12-28' })
+    expect((await reviewPlanEdit(ctx, created!.id, { ...result, action: 'keep' })).after).toMatchObject({ status: 'active', reviewOn: null })
+    const stop = await reviewPlanEdit(ctx, created!.id, { ...result, action: 'stop' })
+    expect(stop.after).toMatchObject({ status: 'ended', endReason: 'stopped', reviews: [{ action: 'extend' }, { action: 'keep' }, { action: 'stop' }] })
     await expect(stopPlanEdit(ctx, created!.id)).rejects.toThrow(/changed in another tab/)
+    // Taken back, the change is as it was before that review.
+    await undoEditReview(ctx, stop)
+    expect(await ctx.db.planEdits.get(created!.id)).toMatchObject({ status: 'active', endReason: null, endedOn: null, reviews: [{ action: 'extend' }, { action: 'keep' }] })
+    await expect(undoEditReview(ctx, stop)).rejects.toMatchObject({ code: 'conflict' })
+  })
+
+  it('what was stopped at its review isn’t suggested again for eight weeks', async () => {
+    const { db, ctx, clock } = await onboardedDb()
+    const { created } = await acceptPlanEdit(ctx, raises, 'apex-4')
+    clock.advance(28 * DAY)
+    await reviewPlanEdit(ctx, created!.id, { verdict: 'not-yet', measured: 1, sessionsDone: 8, action: 'stop' })
+    const settled = async (on: string) => [...settledKeys(await listPlanEdits(db), on)]
+    expect(await settled('2026-12-01')).toEqual([raises.suggestionKey])
+    expect(await settled('2027-01-24')).toEqual([raises.suggestionKey])
+    expect(await settled('2027-01-25')).toEqual([])
   })
 
   it('refuses exercises that don’t exist and swaps with themselves', async () => {

@@ -15,7 +15,7 @@ import { isoWeekKey } from '../domain/time/time'
 import type { IntentCall } from './intents'
 
 export type SuggestionKind =
-  'safety' | 'checkin' | 'plateau' | 'limiter' | 'tendon' | 'review' | 'block' | 'goal' | 'experiment'
+  'safety' | 'checkin' | 'week' | 'plateau' | 'limiter' | 'tendon' | 'review' | 'block' | 'goal' | 'experiment'
 
 export interface Suggestion {
   id: string
@@ -26,7 +26,7 @@ export interface Suggestion {
   /** One-tap coach action (runs only when tapped) and its button label. */
   intent: IntentCall | null
   action: string | null
-  route: 'resilience' | 'plan' | 'progress' | 'goals' | 'lab' | null
+  route: 'resilience' | 'plan' | 'progress' | 'goals' | 'lab' | 'weekly-review' | null
   expiresAt: number
 }
 
@@ -36,6 +36,8 @@ export interface SuggestionInput {
   plateau: PlateauState | null
   /** The ranked answer to “what is holding me back?”. Without one, stalled lifts are listed one by one. */
   answer?: LimiterAnswer | null
+  /** The weekly review while it hasn't been opened. It holds the ranked answer, so it stands in for it. */
+  weekly?: { start: string; range: string; title: string } | null
   resilience: ResilienceState
   review: WeekReview | null
   lastSession: { id: string; title: string; endedAt: number | null; status: string } | null
@@ -101,8 +103,23 @@ export function localSuggestions(input: SuggestionInput): Suggestion[] {
     })
   }
 
+  const weeklyId = input.weekly ? `week:${input.weekly.start}` : null
+  const weekly = weeklyId && (input.dismissed[weeklyId] ?? 0) <= now ? input.weekly : null
+  if (weeklyId && weekly)
+    out.push({
+      id: weeklyId,
+      kind: 'week',
+      priority: 72,
+      title: 'Your weekly review is ready',
+      body: `${weekly.range}. ${weekly.title}.`,
+      intent: null,
+      action: null,
+      route: 'weekly-review',
+      expiresAt: now + 7 * DAY,
+    })
+
   // Pain that stops training is above already.
-  const top = input.answer?.items.find((x) => x.kind !== 'stop')
+  const top = weekly ? undefined : input.answer?.items.find((x) => x.kind !== 'stop')
   if (top) {
     const lift = top.kind === 'lift' ? top.lifts[0] : undefined
     out.push({

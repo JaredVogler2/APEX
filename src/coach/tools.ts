@@ -11,6 +11,7 @@ import type { ToolSpec } from '../ai/types'
 import { REGION_LABEL, TISSUE_LABEL } from '../domain/body/regions'
 import { analysisFor } from '../app/labAnalysis'
 import { clipReason } from '../app/startPlan'
+import { isKept, isTrial } from '../data/repositories/interventions'
 import { muscleBalance, REGION_INFO } from '../domain/body/muscleBalance'
 import { exerciseName } from '../domain/catalog/catalog'
 import { supportersOf, TYPICAL_GYM } from '../domain/catalog/graph'
@@ -487,10 +488,12 @@ export const TOOLS = {
             evidence: x.evidence.map((e) => `${e.label}: ${e.value}`),
             likelyCause: x.cause,
             otherExplanations: x.others,
+            alreadyTried: x.tried,
             lifts: x.lifts,
             suggestedChange: x.action && describeAction(x.action),
           })),
           alreadyTrying: answer?.trying ?? [],
+          waitingFor: answer?.waitingFor ?? null,
           goingWell: answer?.good ?? [],
           stillNeeded: answer?.needs ?? [],
         },
@@ -562,8 +565,12 @@ export const TOOLS = {
           recommended: r.recommended?.kind ?? null,
           safety: r.safety,
           runningChange: (env.plateau?.interventions ?? [])
-            .filter((i) => i.liftKey === r.lift && i.status === 'active')
+            .filter((i) => i.liftKey === r.lift && isTrial(i))
             .map((i) => ({ title: i.title, reviewOn: i.reviewOn })),
+          triedBefore: (env.plateau?.interventions ?? [])
+            .filter((i) => i.liftKey === r.lift && i.outcome !== null)
+            .slice(-4)
+            .map((i) => ({ title: i.title, startedOn: i.startedOn, outcome: i.outcome, stillInPlan: isKept(i) })),
           symptomContext: a.symptomContext,
           missingData: a.missing,
         }

@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto'
 import { describe, expect, it } from 'vitest'
-import { acceptIntervention, planDeload } from '../data/repositories/interventions'
+import { acceptIntervention, planDeload, reviewIntervention } from '../data/repositories/interventions'
+import { acceptPlanEdit, reviewPlanEdit } from '../data/repositories/planEdits'
 import { addSymptom, NO_RED_FLAGS } from '../data/repositories/symptoms'
 import { setSetting } from '../data/repositories/settings'
 import { SETTINGS } from '../data/settings'
@@ -141,11 +142,47 @@ describe('an answer follows what the athlete does with it', () => {
   const draft = { liftKey: 'bench' as const, kind: 'variation' as const, title: 'Try the close-grip bench press for your bench', hypothesis: 'same-work', evidenceIds: [], exerciseId: 'close-grip-bench', reviewDays: 28, test: null, analysisStatus: 'plateau' as const }
 
   it('a change that runs is given time', async () => {
+    // An hour covers every muscle, so nothing else is open.
+    const { ctx, answerAgain: again } = await knownAthlete({ ...stalled, minutes: 60 })
+    await acceptIntervention(ctx, draft)
+    expect(await again()).toMatchObject({ state: 'trying', trying: ['bench'], waitingFor: 'change', items: [] })
+  })
+
+  it('while it runs, what else is short can still be named', async () => {
     const { ctx, answerAgain: again } = await knownAthlete(stalled)
     await acceptIntervention(ctx, draft)
     const answer = await again()
-    expect(answer).toMatchObject({ state: 'trying', trying: ['bench'] })
-    expect(keys(answer)).not.toContain('stall:bench')
+    expect(answer).toMatchObject({ state: 'improve', trying: ['bench'] })
+    expect(keys(answer)).toEqual(['region-sets:side-delts'])
+  })
+
+  const reviewed = (outcome: 'improved' | 'no-change', decision: 'keep' | 'stop'): SimOptions['setup'] => async (ctx, at) => {
+    at('2026-11-24')
+    const { id } = await acceptIntervention(ctx, draft)
+    at('2026-12-22')
+    await reviewIntervention(ctx, id, { outcome, action: decision })
+  }
+
+  it('what was tried without success isn’t suggested again, and the answer says so', async () => {
+    const { answer } = await knownAthlete({ ...stalled, sim: { setup: reviewed('no-change', 'stop') } })
+    expect(answer.items[0]).toMatchObject({ key: 'stall:bench', tried: [{ title: draft.title, detail: 'From Nov 24: no new best.' }] })
+    expect(action(answer.items[0], 'trial').kind).not.toBe('variation')
+  })
+
+  it('what worked and was kept makes room for the next change', async () => {
+    const { answer } = await knownAthlete({ ...stalled, sim: { setup: reviewed('improved', 'keep') } })
+    expect(answer.trying).toEqual([])
+    expect(answer.items[0]!.key).toBe('stall:bench')
+    // It is in the plan already.
+    expect(action(answer.items[0], 'trial').kind).not.toBe('variation')
+  })
+
+  it('a plan change that was stopped at its review isn’t suggested right away again', async () => {
+    const { answer, ctx, env, answerAgain: again } = await knownAthlete(CASES.weakBench)
+    const { edit } = action(answer.items[0], 'edit')
+    const { created } = await acceptPlanEdit(ctx, edit, env.planner!.baseTemplate.id)
+    await reviewPlanEdit(ctx, created!.id, { verdict: 'not-yet', measured: null, sessionsDone: 8, action: 'stop' })
+    expect(keys(await again())).not.toContain('e1rm:bench-press')
   })
 
   it('a lighter week comes before new changes to the lifts', async () => {

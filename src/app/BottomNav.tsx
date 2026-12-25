@@ -38,6 +38,7 @@ export function tabForRoute(route: Route): Tab | null {
       return 'progress'
     case 'coach':
     case 'coach-thread':
+    case 'weekly-review':
       return 'coach'
     case 'settings':
     case 'settings-section':

@@ -24,6 +24,7 @@ export interface ReportInput extends Omit<DiagnosisInput, 'analysis' | 'points' 
   safety: 'ok' | 'hold' | 'blocked'
   rejected?: readonly InterventionKind[]
   active?: readonly InterventionKind[]
+  failed?: readonly InterventionKind[]
   rules?: OptionRules
   config?: Partial<PlateauConfig>
 }
@@ -34,7 +35,7 @@ export function plateauReport(points: readonly SeriesInput[], input: ReportInput
   const total = Object.values(input.sticking).reduce((a, b) => a + b, 0)
   const top = Object.entries(input.sticking).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]
   const sticking = top && total >= 3 && top[1] / total >= 0.5 ? top[0] : null
-  const options = rankInterventions({ lift: input.lift, analysis, hypotheses, safety: input.safety, sticking, rejected: input.rejected, active: input.active, rules: input.rules })
+  const options = rankInterventions({ lift: input.lift, analysis, hypotheses, safety: input.safety, sticking, rejected: input.rejected, active: input.active, failed: input.failed, rules: input.rules })
   const recommended = analysis.status === 'stable' ? null : (options[0] ?? null)
   return { lift: input.lift, asOf: input.asOf, analysis, hypotheses, options, recommended, reviewOn: recommended ? reviewDate(input.asOf, recommended.reviewDays) : null, safety: input.safety }
 }

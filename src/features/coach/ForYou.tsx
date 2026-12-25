@@ -4,10 +4,10 @@ import { useDb, useSetting } from '../../app/db-context'
 import { navigate } from '../../app/router'
 import { useDashboard } from '../../app/useDashboard'
 import { useNow } from '../../app/useNow'
-import { useLimiters } from '../../app/useLimiters'
 import { usePlateau } from '../../app/usePlateau'
 import type { PlannerState } from '../../app/usePlanner'
 import { useResilience } from '../../app/useResilience'
+import { useWeeklyReview } from '../../app/weeklyReview'
 import { screenIntents, type IntentCall } from '../../coach/intents'
 import {
   dismiss,
@@ -21,6 +21,7 @@ import { useFlag } from '../../app/useFlag'
 import { SETTINGS } from '../../data/settings'
 import { templateById } from '../../domain/planner/templates'
 import { weekReview } from '../../domain/planner/weekly'
+import { weekRange } from '../../domain/review/words'
 import { Button, IconButton } from '../../ui/Button'
 import { cx } from '../../ui/cx'
 import { Icon, type IconName } from '../../ui/Icon'
@@ -30,6 +31,7 @@ import { AskApex } from './AskApex'
 const KIND_ICON: Record<SuggestionKind, IconName> = {
   safety: 'shieldExclamationPoint',
   checkin: 'heartPulse',
+  week: 'clipboardCheck',
   plateau: 'gauge',
   limiter: 'trendingUp',
   tendon: 'activity',
@@ -45,6 +47,7 @@ const ROUTE_LABEL = {
   progress: 'Open Progress',
   goals: 'Open goals',
   lab: 'Open Strength lab',
+  'weekly-review': 'Open your review',
 } as const
 
 /** Sessions the athlete already reviewed with the coach (from recent conversations). */
@@ -73,7 +76,7 @@ export function ForYou({ planner, minutes }: { planner: PlannerState | null; min
   const { db } = useDb()
   const dash = useDashboard()
   const plateau = usePlateau()
-  const answer = useLimiters(planner)
+  const weekly = useWeeklyReview(planner)
   const resilience = useResilience()
   const now = useNow(60_000)
   const reviewed = useReviewedSessions()
@@ -101,13 +104,14 @@ export function ForYou({ planner, minutes }: { planner: PlannerState | null; min
     [db],
   )
 
-  const ready = dash && resilience && reviewed && review !== undefined && last !== undefined && answer
+  const ready = dash && resilience && reviewed && review !== undefined && last !== undefined && weekly
   const items: Suggestion[] = ready
     ? localSuggestions({
         now,
         dashboard: dash,
         plateau,
-        answer,
+        answer: weekly.review.answer,
+        weekly: weekly.unread ? { start: weekly.review.week.start, range: weekRange(weekly.review.week), title: weekly.review.title } : null,
         resilience,
         review,
         lastSession: last

@@ -1,13 +1,14 @@
-import { useState } from 'react'
+import type { ReactNode } from 'react'
+import { useChangeReviews, type DueReview } from '../../app/changeReviews'
 import { useDb, useProfile } from '../../app/db-context'
 import { fromKg } from '../../domain/units/mass'
 import { back, Link, navigate } from '../../app/router'
-import { declineTrial, startLighterWeek, startTrial } from '../../app/planActions'
+import { declineTrial, startLighterWeek, startTrial, stopTrial, type Undo } from '../../app/planActions'
 import { usePlateauOnPlan } from '../../app/usePlateau'
 import { useTodayPlan } from '../../app/useToday'
 import { useActiveTrainingFocus } from '../../app/useTrainingFocus'
 import { RepoError } from '../../data/errors'
-import { abandonIntervention, completeIntervention, type InterventionDraft } from '../../data/repositories/interventions'
+import { isKept, isTrial, type InterventionDraft } from '../../data/repositories/interventions'
 import type { Intervention } from '../../data/records'
 import { STATUS_LABEL, type PlateauStatus } from '../../domain/plateau/engine'
 import type { Hypothesis } from '../../domain/plateau/diagnose'
@@ -22,6 +23,7 @@ import { Badge, Banner, Card, Skeleton } from '../../ui/primitives'
 import { useToast } from '../../ui/Toast'
 import { BackButton } from '../settings/SettingsPage'
 import { DecisionCard } from '../train/DecisionCard'
+import { ReviewCard } from '../train/ReviewCard'
 
 const NAME = { bench: 'Bench press', squat: 'Squat', deadlift: 'Deadlift' } as const
 const TONE: Record<PlateauStatus, 'good' | 'info' | 'warn' | 'bad' | 'neutral'> = {
@@ -37,13 +39,19 @@ const FATIGUE = ['No extra fatigue', 'Some extra fatigue', 'More fatigue']
 
 /** Plateau check: observed status per lift, why, possible causes, and one reversible change. */
 export function PlateauScreen() {
-  const state = usePlateauOnPlan(useTodayPlan().state)
+  const planner = useTodayPlan().state
+  const state = usePlateauOnPlan(planner)
+  const reviews = useChangeReviews(planner)
   const focus = useActiveTrainingFocus()
   const { ctx } = useDb()
-  const toast = useToast()
-  if (!state) return <div className="mx-auto max-w-3xl space-y-3 px-4 pt-10"><Skeleton className="h-40" /><Skeleton className="h-40" /></div>
+  const attempt = useAttempt()
+  if (!state || !reviews) return <div className="mx-auto max-w-3xl space-y-3 px-4 pt-10"><Skeleton className="h-40" /><Skeleton className="h-40" /></div>
   const active = state.interventions.filter((i) => i.status === 'active')
   const deload = active.find((i) => i.kind === 'deload' && !(i.reviewOn && i.reviewOn <= state.asOf))
+  const changesFor = (key: Intervention['liftKey']) =>
+    active
+      .filter((i) => i.liftKey === key && i.kind !== 'deload')
+      .map((i) => <TrialCard key={i.id} change={i} review={reviews.find((r) => r.id === i.id) ?? null} inLab={state.inLab.has(i.id)} />)
   return (
     <div className="mx-auto max-w-3xl px-4 pb-12">
       <header className="safe-top">
@@ -65,18 +73,11 @@ export function PlateauScreen() {
       ) : null}
       <div className="mt-4">
         {deload ? (
-          <Banner tone="info" title={`Lighter week until ${formatLocalDate(deload.reviewOn ?? deload.startedOn)}`} action={<Button size="sm" variant="secondary" onClick={() => void abandonIntervention(ctx(), deload.id)}>End it now</Button>}>
+          <Banner tone="info" title={`Lighter week until ${formatLocalDate(deload.reviewOn ?? deload.startedOn)}`} action={<Button size="sm" variant="secondary" onClick={() => void attempt(() => stopTrial(ctx(), deload.id), 'Your lighter week has ended.')}>End it now</Button>}>
             Fewer sets and lighter weights. Workouts in it aren’t judged as a plateau or a step back.
           </Banner>
         ) : (
-          <Button variant="secondary" size="sm" icon="calendarDays" onClick={async () => {
-            try {
-              const undo = await startLighterWeek(ctx())
-              toast({ message: 'Your lighter week starts today. Its workouts aren’t judged.', tone: 'good', action: { label: 'Undo', run: undo } })
-            } catch (e) {
-              toast({ message: e instanceof RepoError ? e.userMessage : 'Could not plan.', tone: 'bad' })
-            }
-          }}>Take a lighter week</Button>
+          <Button variant="secondary" size="sm" icon="calendarDays" onClick={() => void attempt(() => startLighterWeek(ctx()), 'Your lighter week starts today. Its workouts aren’t judged.')}>Take a lighter week</Button>
         )}
       </div>
       <Link
@@ -91,9 +92,9 @@ export function PlateauScreen() {
         <Icon name="chevronRight" size={18} className="shrink-0 text-text-3" />
       </Link>
       <div className="mt-4 space-y-4">
-        {active.filter((i) => i.liftKey === 'all' && i.kind !== 'deload').map((i) => <ActiveChange key={i.id} change={i} asOf={state.asOf} />)}
+        {changesFor('all')}
         {state.reports.map((r) => (
-          <LiftReport key={r.lift} report={r} active={active.find((i) => i.liftKey === r.lift && i.kind !== 'deload') ?? null} asOf={state.asOf} />
+          <LiftReport key={r.lift} report={r} changes={changesFor(r.lift)} trying={active.some((i) => i.liftKey === r.lift && isTrial(i))} asOf={state.asOf} />
         ))}
       </div>
       <p className="mt-6 text-[12px] text-text-3">
@@ -103,7 +104,20 @@ export function PlateauScreen() {
   )
 }
 
-function LiftReport({ report: r, active, asOf }: { report: PlateauReport; active: Intervention | null; asOf: LocalDate }) {
+/** Runs a change and offers to take it back. */
+function useAttempt() {
+  const toast = useToast()
+  return async (run: () => Promise<Undo>, message: string) => {
+    try {
+      const undo = await run()
+      toast({ message, tone: 'good', action: { label: 'Undo', run: undo } })
+    } catch (e) {
+      toast({ message: e instanceof RepoError ? e.userMessage : 'Could not save that. Try again.', tone: 'bad' })
+    }
+  }
+}
+
+function LiftReport({ report: r, changes, trying, asOf }: { report: PlateauReport; changes: ReactNode[]; trying: boolean; asOf: LocalDate }) {
   const { ctx } = useDb()
   const unit = useProfile()?.unitSystem ?? 'lb'
   const formatKg = (kg: number) => `${Math.round(fromKg(kg, unit))}`
@@ -183,9 +197,8 @@ function LiftReport({ report: r, active, asOf }: { report: PlateauReport; active
         </details>
       ) : null}
 
-      {active ? (
-        <ActiveChange change={active} asOf={asOf} />
-      ) : r.recommended ? (
+      {changes}
+      {trying ? null : r.recommended ? (
         <>
           <DecisionCard
             testId={`plateau-recommended-${r.lift}`}
@@ -225,42 +238,29 @@ const OptionFacts = ({ option: o, asOf }: { option: InterventionOption; asOf: Lo
   </p>
 )
 
-const OUTCOMES = [['improved', 'Improved'], ['no-change', 'No change'], ['worse', 'Worse'], ['inconclusive', 'Not sure']] as const
-
-/** A change that is being tested: what it is, when it gets a look, and how it went. */
-function ActiveChange({ change, asOf }: { change: Intervention; asOf: LocalDate }) {
+/** A change for a lift: being tried, ready for its review, or kept in the plan. */
+function TrialCard({ change, review, inLab }: { change: Intervention; review: DueReview | null; inLab: boolean }) {
   const { ctx } = useDb()
-  const toast = useToast()
-  const [busy, setBusy] = useState(false)
-  const due = !!change.reviewOn && change.reviewOn <= asOf
-  const act = async (fn: () => Promise<unknown>, message: string) => {
-    setBusy(true)
-    try {
-      await fn()
-      toast({ message, tone: 'good' })
-    } catch (e) {
-      toast({ message: e instanceof RepoError ? e.userMessage : 'Could not save.', tone: 'bad' })
-    } finally {
-      setBusy(false)
-    }
-  }
+  const attempt = useAttempt()
+  const testId = `plateau-active-${change.liftKey}`
+  if (review)
+    return (
+      <div className="space-y-1" data-testid={testId}>
+        <p className="px-1 text-[13px] font-semibold text-accent-ink">Ready to review</p>
+        <ReviewCard due={review} />
+      </div>
+    )
+  const kept = isKept(change)
   return (
-    <div className="rounded-2xl border border-[var(--card-border)] bg-accent-soft/40 p-3" data-testid={`plateau-active-${change.liftKey}`}>
-      <p className="text-[13px] font-semibold text-accent-ink">{due ? 'Ready to review' : 'Trying this now'}</p>
+    <div className="rounded-2xl border border-[var(--card-border)] bg-accent-soft/40 p-3" data-testid={testId}>
+      <p className="text-[13px] font-semibold text-accent-ink">{kept ? 'Part of your plan' : 'Trying this now'}</p>
       <p className="mt-0.5 font-semibold">{change.title}</p>
-      {change.test ? <p className="text-[13px] text-text-2">{change.test}</p> : null}
-      <p className="mt-1 text-[13px] text-text-3">Started {formatLocalDate(change.startedOn)}{change.reviewOn && !due ? ` · next look ${formatLocalDate(change.reviewOn)}` : ''}</p>
-      {due ? (
-        <div className="mt-2">
-          <p className="text-[14px] font-semibold">How did it go?</p>
-          <div className="mt-1 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-            {OUTCOMES.map(([outcome, label]) => (
-              <Button key={outcome} size="sm" variant="secondary" className="min-h-11" disabled={busy} onClick={() => void act(() => completeIntervention(ctx(), change.id, outcome), 'Saved.')}>{label}</Button>
-            ))}
-          </div>
-        </div>
+      {change.test && !kept ? <p className="text-[13px] text-text-2">{change.test}</p> : null}
+      <p className="mt-1 text-[13px] text-text-3">Started {formatLocalDate(change.startedOn)}{change.reviewOn && !inLab ? ` · next look ${formatLocalDate(change.reviewOn)}` : ''}</p>
+      {inLab ? (
+        <Link to={{ name: 'lab' }} className="mt-1 inline-flex min-h-11 items-center text-[14px] font-semibold text-accent-ink">Part of your experiment in the Strength lab</Link>
       ) : (
-        <Button size="sm" variant="ghost" className="mt-1 min-h-11" disabled={busy} onClick={() => void act(() => abandonIntervention(ctx(), change.id), 'Change stopped.')}>Stop this change</Button>
+        <Button size="sm" variant="ghost" className="mt-1 min-h-11" onClick={() => void attempt(() => stopTrial(ctx(), change.id), 'Stopped. Your plan is as it was.')}>{kept ? 'Take it out' : 'Stop this change'}</Button>
       )}
     </div>
   )

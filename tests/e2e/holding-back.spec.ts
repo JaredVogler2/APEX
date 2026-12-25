@@ -1,19 +1,8 @@
 import { expect, test, type Page } from '@playwright/test'
-import { expectAccessible, expectNoHorizontalOverflow, onboardSkipping, onboardWithLifts, seedWorkouts, type SeedWorkout } from './helpers'
+import { expectAccessible, expectNoHorizontalOverflow, onboardSkipping, onboardWithLifts, seedWorkouts, stalledBench } from './helpers'
 
 test.use({ timezoneId: 'UTC' })
 
-/** Twelve weeks, two workouts each: the bench press stays at 100 kg while squat and deadlift go up. */
-const stalledBench = (): SeedWorkout[] =>
-  Array.from({ length: 24 }, (_, i) => {
-    const week = Math.floor(i / 2)
-    const main =
-      i % 2 === 0
-        ? { exerciseId: 'back-squat', loadKg: 120 + 2 * week, reps: 5, rir: 2, standard: { depth: 'competition', gear: 'raw' } }
-        : { exerciseId: 'deadlift', loadKg: 150 + 2.5 * week, reps: 5, rir: 2, standard: { gear: 'raw', straps: false } }
-    const bench = { exerciseId: 'bench-press', loadKg: 100, reps: 5, rir: 2, standard: { pause: 'paused', gear: 'raw' } }
-    return { daysAgo: Math.round((23 - i) * 3.5) + 1, title: 'Upper and lower', sets: [bench, bench, bench, main, main, main] }
-  })
 const answer = (page: Page) => page.getByTestId('holding-back')
 const action = (page: Page) => answer(page).getByTestId('limiter-action').first()
 

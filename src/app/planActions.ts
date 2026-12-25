@@ -4,7 +4,7 @@
  */
 import type { PlanEditRecord } from '../data/records'
 import type { RepoCtx } from '../data/repo'
-import { acceptIntervention, planDeload, rejectIntervention, undoIntervention, type InterventionDraft } from '../data/repositories/interventions'
+import { acceptIntervention, planDeload, rejectIntervention, stopIntervention, undoDecision, undoIntervention, type InterventionDraft } from '../data/repositories/interventions'
 import { acceptPlanEdit, declinePlanEdit, stopPlanEdit, takeBackDecline, undoPlanEdit, type PlanEditDraft } from '../data/repositories/planEdits'
 import { getActiveProgram, startProgram, undoProgram, type ProgramInput } from '../data/repositories/programs'
 import { changeToday } from '../data/repositories/settings'
@@ -68,6 +68,12 @@ export async function startTrial(ctx: RepoCtx, draft: InterventionDraft): Promis
 export async function declineTrial(ctx: RepoCtx, draft: InterventionDraft): Promise<Undo> {
   const { id } = await rejectIntervention(ctx, draft)
   return () => undoIntervention(ctx, id)
+}
+
+/** Ends a change for a lift, a lighter week, or one that was kept after its review. */
+export async function stopTrial(ctx: RepoCtx, id: string): Promise<Undo> {
+  const decision = await stopIntervention(ctx, id)
+  return () => undoDecision(ctx, decision)
 }
 
 export async function startLighterWeek(ctx: RepoCtx): Promise<Undo> {

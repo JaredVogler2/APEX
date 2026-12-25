@@ -1,8 +1,10 @@
 /**
  * Plateau interventions and planned deloads. Accepting creates an active, reviewable change;
- * rejecting stores only a preference record (no training data changes). Completing records the
- * outcome the athlete reports. Every write is audited.
+ * rejecting stores only a preference record (no training data changes). At the review the log's verdict
+ * is stored with the athlete's decision: keep it in the plan, give it more time, or stop. Every write is
+ * audited.
  */
+import type { ReviewAction } from '../../domain/plateau/trialReview'
 import { addDays, localDateOf, type LocalDate } from '../../domain/time/time'
 import type { ApexDB } from '../db'
 import { RepoError } from '../errors'
@@ -51,10 +53,7 @@ async function create(ctx: RepoCtx, d: InterventionDraft, status: 'active' | 're
     'intervention',
   )
   return tx(ctx, [ctx.db.interventions], async () => {
-    if (status === 'active') {
-      const clash = (await ctx.db.interventions.where('liftKey').equals(d.liftKey).toArray()).find((i) => i.deletedAt === null && i.status === 'active' && i.kind !== 'deload' && d.kind !== 'deload')
-      if (clash) throw new RepoError('state', `"${clash.title}" is already running for this lift. Finish or stop it first — one change at a time.`)
-    }
+    if (status === 'active') await assertFree(ctx, d)
     await ctx.db.interventions.add(rec)
     await writeAudit(ctx, { entity: 'intervention', entityId: rec.id, action: status === 'active' ? 'accept' : 'reject', summary: `${status === 'active' ? 'Accepted' : 'Rejected'}: ${rec.title}` })
     return rec
@@ -69,18 +68,54 @@ export function rejectIntervention(ctx: RepoCtx, d: InterventionDraft): Promise<
   return create(ctx, { ...d, reviewDays: null }, 'rejected')
 }
 
-export async function completeIntervention(ctx: RepoCtx, id: string, outcome: NonNullable<Intervention['outcome']>): Promise<Intervention> {
-  return updateRecord(ctx, ctx.db.interventions, InterventionSchema, id, (cur) => {
-    if (cur.status !== 'active') throw new RepoError('state', 'Only an active change can be completed.')
-    return { status: 'completed' as const, outcome, decidedAt: ctx.clock.now() }
-  }, { entity: 'intervention', summary: `Completed with outcome ${outcome}` })
+/** What worked and was kept stays in the plan, and the lift is free for another change. */
+export const isKept = (i: Pick<Intervention, 'status' | 'outcome'>) => i.status === 'active' && i.outcome !== null
+/** Being tried: running, and not decided on yet. */
+export const isTrial = (i: Pick<Intervention, 'status' | 'outcome' | 'kind'>) => i.status === 'active' && i.outcome === null && i.kind !== 'deload'
+
+/** What a decision changed, to take it back. */
+export interface TrialDecision {
+  before: Intervention
+  after: Intervention
 }
 
-export async function abandonIntervention(ctx: RepoCtx, id: string): Promise<Intervention> {
-  return updateRecord(ctx, ctx.db.interventions, InterventionSchema, id, (cur) => {
-    if (cur.status !== 'active') throw new RepoError('state', 'Only an active change can be stopped.')
-    return { status: 'abandoned' as const, decidedAt: ctx.clock.now() }
+/** Records what the review found and what the athlete decided. */
+export async function reviewIntervention(ctx: RepoCtx, id: string, r: { outcome: NonNullable<Intervention['outcome']>; action: ReviewAction; extendDays?: number }): Promise<TrialDecision> {
+  let before: Intervention | null = null
+  const after = await updateRecord(ctx, ctx.db.interventions, InterventionSchema, id, (cur) => {
+    if (!isTrial(cur)) throw new RepoError('state', 'This change is already decided.')
+    before = cur
+    const now = ctx.clock.now()
+    if (r.action === 'extend') return { reviewOn: addDays(localDateOf(now, ctx.clock.timeZone()), r.extendDays ?? 28), decidedAt: now }
+    return r.action === 'keep' ? { outcome: r.outcome, reviewOn: null, decidedAt: now } : { status: 'completed' as const, outcome: r.outcome, decidedAt: now }
+  }, { entity: 'intervention', summary: `Reviewed (${r.outcome}): ${r.action}` })
+  return { before: before!, after }
+}
+
+/** Takes a decision from a moment ago back. */
+export function undoDecision(ctx: RepoCtx, { before, after }: TrialDecision): Promise<void> {
+  return tx(ctx, [ctx.db.interventions], async () => {
+    if (isTrial(before)) await assertFree(ctx, before)
+    await updateRecord(ctx, ctx.db.interventions, InterventionSchema, before.id, () => ({ status: before.status, outcome: before.outcome, reviewOn: before.reviewOn, decidedAt: before.decidedAt }), { entity: 'intervention', summary: 'Decision taken back', expectedRev: after.rev })
+  })
+}
+
+/** One change per lift at a time, or nobody can tell what helped. */
+async function assertFree(ctx: RepoCtx, d: Pick<Intervention, 'liftKey' | 'kind'> & { id?: string }): Promise<void> {
+  if (d.kind === 'deload') return
+  const clash = (await ctx.db.interventions.where('liftKey').equals(d.liftKey).toArray()).find((i) => i.deletedAt === null && i.id !== d.id && isTrial(i))
+  if (clash) throw new RepoError('state', `"${clash.title}" is already running for this lift. Finish or stop it first — one change at a time.`)
+}
+
+/** Ends a change before its review, or one that was kept. What a review found stays on record. */
+export async function stopIntervention(ctx: RepoCtx, id: string): Promise<TrialDecision> {
+  let before: Intervention | null = null
+  const after = await updateRecord(ctx, ctx.db.interventions, InterventionSchema, id, (cur) => {
+    if (cur.status !== 'active') throw new RepoError('state', 'This change has already ended.')
+    before = cur
+    return { status: isKept(cur) ? ('completed' as const) : ('abandoned' as const), decidedAt: ctx.clock.now() }
   }, { entity: 'intervention', summary: 'Stopped' })
+  return { before: before!, after }
 }
 
 /** Takes back a yes or a no from a moment ago, as if it was never said. */

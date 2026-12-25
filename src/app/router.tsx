@@ -17,6 +17,7 @@ export type Route =
   | { name: 'train' }
   | { name: 'session'; id: string }
   | { name: 'session-review'; id: string }
+  | { name: 'weekly-review' }
   | { name: 'history' }
   | { name: 'plan' }
   | { name: 'plan-changes' }
@@ -85,6 +86,9 @@ export function parseRoute(pathname: string): Route {
       if (validId && c === undefined) return { name: 'session', id: id! }
       if (validId && c === 'review') return { name: 'session-review', id: id! }
       break
+    case 'review':
+      if (b === undefined) return { name: 'weekly-review' }
+      break
     case 'goals':
       if (b === undefined) return { name: 'goals' }
       if (validId && c === undefined) return { name: 'goal', id: id! }
@@ -146,6 +150,8 @@ export function href(route: Route): string {
       return `/session/${e(route.id)}`
     case 'session-review':
       return `/session/${e(route.id)}/review`
+    case 'weekly-review':
+      return '/review'
     case 'goals':
       return '/goals'
     case 'goal':

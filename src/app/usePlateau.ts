@@ -4,12 +4,13 @@ import { useDashboard } from './useDashboard'
 import type { Dashboard } from '../domain/analytics/dashboard'
 import type { MassUnit } from '../domain/units/mass'
 import { useResilience, type ResilienceState } from './useResilience'
-import { deloadWindows, listInterventions } from '../data/repositories/interventions'
+import { deloadWindows, isTrial, listInterventions } from '../data/repositories/interventions'
 import { listPrefs } from '../data/repositories/exercises'
+import { listExperiments } from '../data/repositories/experiments'
 import { activeEdits, listPlanEdits } from '../data/repositories/planEdits'
 import { listPrograms } from '../data/repositories/programs'
 import { readFeelings, type Feelings } from '../data/repositories/readiness'
-import type { ExercisePref, Intervention, PlanEditRecord, Profile, Program } from '../data/records'
+import type { ExercisePref, Experiment, Intervention, PlanEditRecord, Profile, Program } from '../data/records'
 import { REGION_TISSUES } from '../domain/body/regions'
 import { getExercise, liftFamily } from '../domain/catalog/catalog'
 import type { Inventory } from '../domain/catalog/graph'
@@ -22,11 +23,12 @@ import { lighterWeeks } from '../domain/planner/weekly'
 import { PATIENCE, type DateRange } from '../domain/plateau/engine'
 import { fitReport } from '../domain/plateau/onPlan'
 import { plateauReport, type PlateauReport } from '../domain/plateau/report'
+import { reviewTrial, type TrialReview } from '../domain/plateau/trialReview'
 import type { InterventionKind } from '../domain/plateau/interventions'
 import { areaStatusLabel, summarizeAreas, type AreaGroupId } from '../domain/resilience/groups'
 import { checkExercise } from '../domain/resilience/safety'
-import { dayNumber } from '../domain/time/time'
-import { fromKg } from '../domain/units/mass'
+import { dayNumber, weekStart } from '../domain/time/time'
+import { formatEstimate, fromKg } from '../domain/units/mass'
 import { useDb, useProfile } from './db-context'
 import { useEquipment } from './useCatalog'
 import type { PlannerState } from './usePlanner'
@@ -38,10 +40,15 @@ const LIFT_AREAS: Record<keyof typeof LIFT_EXERCISE, AreaGroupId[]> = {
   deadlift: ['hip', 'back', 'wrist'],
 }
 
+/** What didn't help, or was stopped, isn't offered again for this long. */
+const FAILED_DAYS = 84
+
 export interface PlateauState {
   asOf: string
   reports: PlateauReport[]
   interventions: Intervention[]
+  /** Changes that a running experiment in the Strength lab made, and reviews. */
+  inLab: ReadonlySet<string>
   /** Lighter weeks so far, the plan's own and those asked for. */
   lighterWeeks: DateRange[]
   /** How fast body weight changes, in percent a week. */
@@ -57,15 +64,37 @@ export function usePlateau(): PlateauState | null {
   const programs = useLiveQuery(() => listPrograms(db), [db])
   const planEdits = useLiveQuery(() => listPlanEdits(db), [db])
   const prefs = useLiveQuery(() => listPrefs(db), [db])
+  const experiments = useLiveQuery(() => listExperiments(db), [db])
   const asOf = dash?.asOf ?? null
   const feelings = useLiveQuery(async () => (asOf ? readFeelings(db, asOf) : undefined), [db, asOf])
   const { inventory } = useEquipment()
   const profile = useProfile()
   return useMemo(
-    () => (dash && res && interventions && programs && planEdits && prefs ? plateauState(dash, res, interventions, profile?.unitSystem ?? 'lb', { programs, profile, planEdits, prefs, inventory, feelings }) : null),
-    [dash, res, interventions, programs, planEdits, prefs, inventory, feelings, profile],
+    () => (dash && res && interventions && programs && planEdits && prefs && experiments ? plateauState(dash, res, interventions, profile?.unitSystem ?? 'lb', { programs, profile, planEdits, prefs, experiments, inventory, feelings }) : null),
+    [dash, res, interventions, programs, planEdits, prefs, experiments, inventory, feelings, profile],
   )
 }
+
+export interface TrialToReview {
+  trial: Intervention
+  review: TrialReview
+}
+
+/** Trials whose review date has come, with what the log says about each. Pure. */
+export function trialsToReview(plateau: Pick<PlateauState, 'reports' | 'interventions' | 'inLab'>, dash: Pick<Dashboard, 'asOf' | 'lifts' | 'weeks'>, unit: MassUnit): TrialToReview[] {
+  const effortSince = (from: string) => {
+    const whole = dash.weeks.filter((w) => w.start >= from)
+    const weeks = whole.length ? whole : dash.weeks.filter((w) => w.start >= weekStart(from))
+    const sets = weeks.reduce((n, w) => n + w.workSets, 0)
+    return { sets, rated: sets - weeks.reduce((n, w) => n + w.effortUnknown, 0) }
+  }
+  return plateau.interventions
+    .filter((i) => isTrial(i) && i.reviewOn !== null && i.reviewOn <= dash.asOf && !plateau.inLab.has(i.id))
+    .map((trial) => ({ trial, review: reviewTrial(trial, { asOf: dash.asOf, reports: plateau.reports, lifts: dash.lifts, effortSince, formatMax: (kg) => formatEstimate(kg, unit) }) }))
+}
+
+const labChanges = (experiments: readonly Pick<Experiment, 'status' | 'interventionId'>[]): ReadonlySet<string> =>
+  new Set(experiments.flatMap((e) => ((e.status === 'active' || e.status === 'paused') && e.interventionId ? [e.interventionId] : [])))
 
 /** Only the options that a normal week of the plan has room for. Pure. */
 export const plateauOnPlan = (state: PlateauState, planner: Pick<PlannerState, 'planContext'>): PlateauState => ({
@@ -85,6 +114,7 @@ export interface TrainingPlanLike {
   profile: Pick<Profile, 'experience' | 'trainingDaysPerWeek'> | null | undefined
   planEdits?: readonly PlanEditRecord[]
   prefs?: readonly ExercisePref[]
+  experiments?: readonly Pick<Experiment, 'status' | 'interventionId'>[]
   inventory?: Inventory
   feelings?: Feelings
 }
@@ -95,7 +125,7 @@ export function plateauState(
   res: ResilienceState,
   interventions: Intervention[],
   unit: MassUnit,
-  { programs, profile, planEdits = [], prefs = [], inventory, feelings }: TrainingPlanLike,
+  { programs, profile, planEdits = [], prefs = [], experiments = [], inventory, feelings }: TrainingPlanLike,
 ): PlateauState {
   const level = levelOf(profile?.experience ?? 'unknown')
   const program = programs.find((p) => p.status === 'active')
@@ -141,6 +171,9 @@ export function plateauState(
       .filter((i) => i.status === 'rejected' && end - dayNumber(i.startedOn) <= 60)
       .map((i) => i.kind as InterventionKind)
     const active = mine.filter((i) => i.status === 'active').map((i) => i.kind as InterventionKind)
+    const failed = mine
+      .filter((i) => (i.status === 'abandoned' || (i.status === 'completed' && (i.outcome === 'no-change' || i.outcome === 'worse'))) && end - dayNumber(i.reviewOn ?? i.startedOn) <= FAILED_DAYS)
+      .map((i) => i.kind as InterventionKind)
     const weeks = dash.weeks.map((w) => ({ start: w.start, hard: w.hardSetsByLift[l.lift], ...w.liftWork[l.lift] }))
     return plateauReport(l.points, {
       lift: l.lift,
@@ -166,6 +199,7 @@ export function plateauState(
       safety: check.mode,
       rejected,
       active,
+      failed,
       rules: { usable, canSpread: extraLiftDay(template, l.lift) !== null, novice: level === 'novice' },
       feelings,
       others: others?.filter((r) => r.lift !== l.lift).map((r) => ({ lift: r.lift, status: r.analysis.status })),
@@ -175,5 +209,5 @@ export function plateauState(
   }
   // Each lift is judged on its own first; how the others do is evidence for or against a cause.
   const alone = dash.lifts.map((l) => report(l))
-  return { asOf: dash.asOf, reports: dash.lifts.map((l) => report(l, alone)), interventions, lighterWeeks: [...lighter, ...deloads], weightPctPerWeek: bm }
+  return { asOf: dash.asOf, reports: dash.lifts.map((l) => report(l, alone)), interventions, inLab: labChanges(experiments), lighterWeeks: [...lighter, ...deloads], weightPctPerWeek: bm }
 }
