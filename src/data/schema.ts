@@ -286,6 +286,8 @@ export const SlotSchema = z.object({
   focusTrial: z.number().int().positive().optional(),
   /** The plan change this exercise came from, when there is one. */
   planEditId: IdSchema.optional(),
+  /** One test set, to compare this lift with the others. */
+  test: z.boolean().optional(),
 })
 export type Slot = z.infer<typeof SlotSchema>
 
@@ -579,6 +581,7 @@ export const SlotDraftSchema = z.object({
   focusId: IdSchema.optional(),
   focusTrial: z.number().int().positive().optional(),
   planEditId: IdSchema.optional(),
+  test: z.boolean().optional(),
 })
 export type SlotDraft = z.infer<typeof SlotDraftSchema>
 

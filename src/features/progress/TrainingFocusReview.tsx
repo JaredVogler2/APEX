@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { Link } from '../../app/router'
 import { useFocusSamples } from '../../app/useTrainingFocus'
 import type { TrainingFocus, TrainingFocusMeasurement } from '../../data/records'
-import { getExercise } from '../../domain/catalog/catalog'
+import { getExercise, inSentence } from '../../domain/catalog/catalog'
 import {
   MIN_FOCUS_SESSIONS,
   reviewInvestigationCheck,
@@ -384,7 +384,7 @@ export function InvestigationCheckTracking({
               {report.outcome === 'supports' && train && onAdvance ? (
                 <>
                   <p>
-                    Train {train.name.toLowerCase()} as a four-week focus, then compare the
+                    Train {inSentence(train.name)} as a four-week focus, then compare the
                     supporting movement and the linked lifts to today’s baseline.
                   </p>
                   <Button

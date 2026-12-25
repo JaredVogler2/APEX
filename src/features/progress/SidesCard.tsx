@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { useTodayPlan } from '../../app/useToday'
 import { suggestionSettled } from '../../data/repositories/planEdits'
 import { exerciseName } from '../../domain/catalog/catalog'
-import { fixSide, sideKey, sideValue } from '../../domain/planner/fixes'
+import { fixSide, SIDE_START_KEY, sideKey, sideStart, sideValue } from '../../domain/planner/fixes'
 import type { SideGap } from '../../domain/strength/sideBalance'
 import { formatLocalDate } from '../../domain/time/time'
 import { cx } from '../../ui/cx'
@@ -23,6 +23,7 @@ export function SidesCard() {
       })),
     [state],
   )
+  const start = useMemo(() => (state && !state.sides.length && !suggestionSettled(state.planEdits, SIDE_START_KEY, state.measure.asOf) ? sideStart(state.planContext()) : null), [state])
   if (!state || !rows) return null
   const { formatKg } = state.planContext()
   return (
@@ -43,7 +44,7 @@ export function SidesCard() {
                   : `The ${g.weaker} side is about ${Math.round(g.gapPct)}% behind, in ${g.behind} of ${g.sessions} workouts since ${formatLocalDate(g.first)}.`}{' '}
                 {g.trend && g.status !== 'even' ? TREND[g.trend] : ''}
               </p>
-              {fix ? <SuggestedChange edit={fix} view={state} headingLevel={4} evidence={false} /> : null}
+              {fix ? <SuggestedChange edit={fix} view={state} headingLevel={4} brief /> : null}
             </div>
           ))}
           <p className="border-t border-line pt-3 text-[13px] text-text-2">
@@ -51,10 +52,11 @@ export function SidesCard() {
           </p>
         </Card>
       ) : (
-        <Card>
+        <Card className="space-y-3">
           <p className="text-[14px] text-text-2">
             Log a one-sided exercise such as a dumbbell row or a side plank, with a set for each side, in three workouts. APEX then compares your left and right.
           </p>
+          {start ? <SuggestedChange edit={start} view={state} /> : null}
         </Card>
       )}
     </section>

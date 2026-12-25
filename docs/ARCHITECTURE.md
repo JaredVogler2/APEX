@@ -139,6 +139,11 @@ that are due. `app/planActions.ts` is the only way screens change a plan; each a
 undo. `domain/planner/swapOptions.ts` ranks replacements for the planner, the plan screen, the
 workout and the coach. `domain/planner/fit.ts` is the one order in which work is trimmed.
 
+**Lifts against each other (ADR 0020).** `strength/norms.ts` holds typical shares of the total from meet
+results; `strength/ratios.ts` compares every lift with a usable estimate and picks the next one worth a
+test. `planner/fixes.ts` turns a gap into one plan change (`liftFix`) and fits a test into today
+(`checkOffer`).
+
 **An even week (ADR 0019).** `week.ts` plans a normal week of the athlete's own plan; `balance.ts`
 uses it to choose each day's extra work, scored by `coverage.ts`. `fixes.ts` turns a finding (a short
 muscle, a left/right gap) into one plan change by trying it on that normal week first.

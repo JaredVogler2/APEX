@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { expectNoHorizontalOverflow, onboardSkipping } from './helpers'
+import { expectNoHorizontalOverflow, offlineReady, onboardSkipping } from './helpers'
 
 const DAY = 86_400_000
 
@@ -286,7 +286,7 @@ test.describe('goal training priorities', () => {
     const openPlan = priorities.getByRole('link', { name: 'Open training plan' })
     await expect(openPlan).toBeVisible()
 
-    await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
+    await offlineReady(page)
     await context.setOffline(true)
     await openPlan.click()
     await pickTrainingDay(page)

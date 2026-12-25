@@ -469,3 +469,20 @@ export function Ring({
     </div>
   )
 }
+
+/**
+ * One value against a typical range, like a lab report. The range sits in the same place on every
+ * row, so a dot to its left always means "below". The text next to it must say the numbers.
+ */
+export function RangeBar({ value, low, high, format, tone = 'accent' }: { value: number; low: number; high: number; format: (v: number) => string; tone?: ChartTone }) {
+  const at = Math.min(97, Math.max(3, 30 + ((value - low) / (high - low)) * 40))
+  return (
+    <div aria-hidden className="num relative h-10 text-[13px] text-text-2">
+      <span className="absolute inset-x-0 top-[9px] h-0.5 rounded-full bg-surface-3" />
+      <span className="absolute left-[30%] top-1 h-3 w-[40%] rounded-full" style={{ background: 'color-mix(in srgb, var(--accent-bright) 38%, var(--surface))' }} />
+      <span className="absolute top-0 size-5 -translate-x-1/2 rounded-full border-[3px] border-surface" style={{ left: `${at}%`, background: TONE[tone] }} />
+      <span className="absolute bottom-0 left-[30%] -translate-x-1/2">{format(low)}</span>
+      <span className="absolute bottom-0 left-[70%] -translate-x-1/2">{format(high)}</span>
+    </div>
+  )
+}

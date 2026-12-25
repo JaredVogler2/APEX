@@ -87,7 +87,7 @@ deadline so reloads, background throttling and screen lock cannot drift it — `
 `resilience`), `prescription` (`sets[]` of `{setType, targetReps?, targetRepsMax?, targetLoadKg?,
 targetRir?, targetDurationSec?, restSec, tempo?, side?}`), `status` (`pending`/`active`/`done`/
 `skipped`), `skipReason?`, `substitutedFrom?`, `supersetGroup?`, `addedMidSession`, `planEditId?`
-(the plan change that put it there).
+(the plan change that put it there), `test?` (a test set, to compare this lift with the main one).
 
 ### `sets` (actual performed sets — the ground truth)
 `sessionId`, `slotId?`, `exerciseId`, `equipmentId?`, `opId` (client idempotency key: a repeated
@@ -183,8 +183,8 @@ screen wake lock (`timer.wakeLock`), `input.voiceConsentAt` (when the voice disc
 body-figure choice, storage nudges,
 `coach.suggestionsHidden` (suggestion ID → hidden-until epoch ms, written by "Not now" / dismiss on
 Home's For you; pruned of expired entries on write; safety notices ignore it), `training.today`
-(choices for today's workout only: day, minutes, readiness and one-off exercise changes; ignored
-once the date has passed, cleared when a workout starts), `training.autoBalance` (spare minutes go to
+(choices for today's workout only: day, minutes, readiness and one-off exercise changes, where
+`check` marks an added test set; ignored once the date has passed, cleared when a workout starts), `training.autoBalance` (spare minutes go to
 muscles the week leaves short; default on). (AI configuration
 lives in the separate device-level `apex-ai` database below.)
 

@@ -32,8 +32,8 @@ export function withTodayEdits(view: Pick<PlanView, 'template' | 'plan'>, curren
     const merged = mergeEdit(view.template, numbered.filter((e) => e.dayKey === dayKey), { ...edit, dayKey })
     const kept = edits.filter((_, i) => !merged.end.includes(String(i)))
     if (!merged.create) return kept
-    const { kind, exerciseId, withExerciseId, sets, side } = merged.create
-    return [...kept, { kind, exerciseId, withExerciseId, sets, side, dayKey }]
+    const { kind, exerciseId, withExerciseId, sets, side, check } = merged.create
+    return [...kept, { kind, exerciseId, withExerciseId, sets, side, dayKey, ...(check ? { check } : {}) }]
   }, current)
 }
 
@@ -83,7 +83,9 @@ const todayEditOf = (slot: Pick<PlannedSlot, 'exerciseId'>) => (e: PlanEdit) => 
 export async function keepEveryWeek(ctx: RepoCtx, view: PlanView, today: TodayEdits, slot: Pick<PlannedSlot, 'exerciseId'>): Promise<Undo> {
   const edit = today.findLast(todayEditOf(slot))
   if (!edit) return async () => {}
-  const undoWeek = await changeEveryWeek(ctx, view, edit.kind === 'add' ? { ...edit, dayKey: null, timesPerWeek: 2 } : edit)
+  // A test set is for one day; every week it becomes an ordinary exercise.
+  const every = edit.kind === 'add' ? { ...edit, dayKey: null, timesPerWeek: 2, ...(edit.check ? { check: null, sets: null } : {}) } : edit
+  const undoWeek = await changeEveryWeek(ctx, view, every)
   const undoToday = await replaceToday(ctx, (edits) => edits.filter((e) => !todayEditOf(slot)(e)))
   return async () => {
     await undoToday()

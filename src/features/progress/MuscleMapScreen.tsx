@@ -2,7 +2,6 @@ import { Link } from '../../app/router'
 import { Icon } from '../../ui/Icon'
 import { PageHeader } from '../../ui/primitives'
 import { BodyMapPanel } from '../body/BodyMapPanel'
-import { SidesCard } from './SidesCard'
 
 export function MuscleMapScreen() {
   return (
@@ -20,7 +19,14 @@ export function MuscleMapScreen() {
         }
       />
       <BodyMapPanel defaultMode="balance" modes={['heat', 'balance']} />
-      <SidesCard />
+      <Link to={{ name: 'strength-balance' }} className="card mt-4 flex min-h-14 items-center gap-3 p-3.5">
+        <Icon name="scale" size={21} className="shrink-0 text-accent-ink" />
+        <span className="min-w-0 flex-1">
+          <span className="block font-semibold">Strength balance</span>
+          <span className="block text-[13px] text-text-2">Compare your lifts with each other, and left with right.</span>
+        </span>
+        <Icon name="chevronRight" size={18} className="shrink-0 text-text-3" />
+      </Link>
     </div>
   )
 }

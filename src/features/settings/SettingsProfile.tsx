@@ -196,8 +196,8 @@ export function SettingsProfile() {
           ]}
         />
         <p className="mt-2 text-[13px] text-text-2">
-          Chooses the published DOTS coefficients (totals across body weights) and the FFMI
-          reference points. Only used if you set it.
+          Chooses the published DOTS coefficients (totals across body weights), the FFMI reference
+          points and whose meet results your lifts are compared with. Only used if you set it.
         </p>
       </Card>
       <SectionTitle>Limitations (optional)</SectionTitle>

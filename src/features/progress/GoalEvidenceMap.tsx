@@ -3,7 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { useDb } from '../../app/db-context'
 import { Link } from '../../app/router'
 import type { TrainingFocusPath } from '../../data/records'
-import { getExercise } from '../../domain/catalog/catalog'
+import { getExercise, inSentence } from '../../domain/catalog/catalog'
 import type { GoalPriority } from '../../domain/strength/goalPriorities'
 import type { LiftGroup } from '../../domain/strength/goals'
 import { formatLocalDate } from '../../domain/time/time'
@@ -180,7 +180,7 @@ export function GoalEvidenceMap({
                     to={{ name: 'exercise', id: support.id }}
                     className="inline-flex min-h-11 items-center text-sm font-semibold text-accent-ink"
                   >
-                    View {support.name.toLowerCase()}
+                    View {inSentence(support.name)}
                   </Link>
                 ) : null}
                 {signal.sessionIds?.length ? (

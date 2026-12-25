@@ -31,6 +31,7 @@ import { AskApex } from '../coach/AskApex'
 import { AddExerciseSheet } from './AddExerciseSheet'
 import { ChangeExerciseSheet } from './ChangeExerciseSheet'
 import { WORKOUT_TIME_PRESETS } from './features'
+import { TestOffer } from './TestOffer'
 
 const ROLE: Record<PlannedSlot['role'], string> = { main: 'Main lift', secondary: 'Supporting', accessory: 'Accessory', resilience: 'Tendon & stability' }
 
@@ -284,7 +285,7 @@ export function PlanScreen() {
                     <div className="min-w-0 flex-1">
                       <p className="font-semibold">{ex?.name ?? s.exerciseId}</p>
                       <div className="flex flex-wrap items-center gap-1">
-                        {s.today ? <Badge tone="accent">Changed for today</Badge> : s.editId ? <Badge tone="accent">Your change</Badge> : null}
+                        {s.scheme === 'check' ? <Badge tone="accent">Test set</Badge> : s.today ? <Badge tone="accent">Changed for today</Badge> : s.editId ? <Badge tone="accent">Your change</Badge> : null}
                         {s.optional ? <Badge>Optional</Badge> : null}
                         {s.focusId ? <Badge tone="accent">Training focus</Badge> : null}
                         {s.from === 'balance' ? <Badge tone="info">Evens out your week</Badge> : null}
@@ -315,6 +316,7 @@ export function PlanScreen() {
               )
             })}
           </ol>
+          <TestOffer state={state} />
           <Button block icon="plus" onClick={() => setAdding(true)}>Add an exercise</Button>
           {today.edits.length ? (
             <Button block variant="ghost" onClick={() => void undoToday()}>Undo today’s changes</Button>

@@ -7,10 +7,11 @@ import type { CatalogExercise } from '../catalog/types'
 import { defaultPrescription, defaultRest, expandUnilateral } from '../session/drafts'
 import type { PlannedSetLike } from '../session/state'
 import { loadForReps } from '../strength/e1rm'
+import { SUPPORT_LIFTS } from '../strength/ratios'
 import { warmupRamp } from '../warmup/warmup'
 import type { PlannedSlot, PlannerInput } from './generate'
 import { holdTarget, topTarget, type LoadChange, type Target } from './progression'
-import type { LiftKey, Phase, Scheme, SlotSpec } from './templates'
+import { SCHEMES, type LiftKey, type Phase, type Scheme, type SlotSpec } from './templates'
 
 export interface Work {
   spec: SlotSpec
@@ -148,6 +149,34 @@ function withExtraSide(sets: PlannedSetLike[], side: 'left' | 'right' | undefine
   return [...sets, { ...last, restSec: rest }]
 }
 
+const LIFT_NAME: Record<LiftKey, string> = { bench: 'bench press', squat: 'back squat', deadlift: 'deadlift' }
+
+/**
+ * A test set: warm-ups, then five reps that stop about two short. An untested lift starts at the low
+ * end of what is typical for this athlete, so nobody begins too heavy.
+ */
+export function checkWork(ex: CatalogExercise, input: PlannerInput, sets = 1): SupportWork {
+  const { reps, rir } = SCHEMES.check.straight!
+  const inc = Math.max(0.5, input.incrementKg(ex.id))
+  const roundDown = (kg: number) => Math.floor(kg / inc + 1e-6) * inc
+  const against = SUPPORT_LIFTS.find((s) => s.exerciseId === ex.id)
+  const main = against ? (input.lifts[against.against]?.e1rmKg ?? null) : null
+  const own = input.exerciseE1rm(ex.id)
+  const max = own ?? (against && main !== null ? (main * against.low) / 100 : null)
+  const bar = input.barKg(ex.id)
+  const load = max === null ? null : Math.max(bar ?? 0, roundDown(loadForReps(max, reps, rir)))
+  const base = { targetDurationSec: null, tempo: null, side: 'both' as const, targetRepsMax: null }
+  const warmups = load === null ? [] : warmupRamp({ working: load, bar, round: roundDown, workingReps: reps })
+  return {
+    prescription: [
+      ...warmups.map((wu): PlannedSetLike => ({ ...base, setType: 'warmup', targetReps: wu.reps, targetLoadKg: wu.load, targetRir: null, restSec: wu.restSec })),
+      ...Array.from({ length: Math.max(1, sets) }, (): PlannedSetLike => ({ ...base, setType: 'top', targetReps: reps, targetLoadKg: load, targetRir: rir, restSec: defaultRest(ex, 'accessory') })),
+    ],
+    rationale: `Test set${against ? `, to compare with your ${LIFT_NAME[against.against]}` : ''}: ${reps} reps with about ${rir} left. Log how many you had left. If it was easy, add weight and do one more.`,
+    change: 'new',
+  }
+}
+
 export function buildSlot(w: Work, input: PlannerInput, phase: Phase): PlannedSlot {
   const { ex, spec, scheme } = w
   const rationale: string[] = [...w.rationale]
@@ -165,6 +194,8 @@ export function buildSlot(w: Work, input: PlannerInput, phase: Phase): PlannedSl
 
   // A number picked for today is used as it is; the weekly number gets lighter in review weeks.
   const exact = spec.today ? spec.sets : undefined
+
+  if (spec.scheme === 'check') return { ...common, role: 'accessory', scheme: 'check', ...checkWork(ex, input, spec.sets) }
 
   if (spec.role === 'resilience' || ex.category === 'resilience' || ex.tracking === 'time' || spec.scheme === 'accessory') {
     const role = spec.role === 'resilience' || ex.category === 'resilience' ? 'resilience' : 'accessory'

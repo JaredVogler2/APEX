@@ -31,6 +31,11 @@ export function exerciseName(id: string): string {
   return getExercise(id)?.name ?? 'Unknown exercise'
 }
 
+/** Names of people and places, and abbreviations, keep their capital. */
+const PROPER = /^(Bulgarian|Copenhagen|Nordic|Pallof|Romanian|Spanish|Spoto|[A-Z]{2})/
+/** An exercise name for the middle of a sentence. */
+export const inSentence = (name: string): string => (PROPER.test(name) ? name : name.charAt(0).toLowerCase() + name.slice(1))
+
 export function allExercises(opts: { includeDeprecated?: boolean } = {}): CatalogExercise[] {
   const list = [...byId.values(), ...custom.values()]
   return opts.includeDeprecated ? list : list.filter((e) => !e.deprecated)

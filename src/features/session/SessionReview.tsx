@@ -41,6 +41,7 @@ import { ConfirmSheet, Sheet } from '../../ui/Sheet'
 import { useToast } from '../../ui/Toast'
 import { BackButton } from '../settings/SettingsPage'
 import { SetDetailsSheet } from './SetDetailsSheet'
+import { TestResult } from './TestResult'
 import { screenIntents, type IntentCall } from '../../coach/intents'
 import { AskApex } from '../coach/AskApex'
 
@@ -224,6 +225,7 @@ export function SessionReview({ id }: { id: string }) {
           })}
         </Card>
       ) : null}
+      <TestResult sessionId={session.id} slots={slots} sets={sets} />
       {work.effortUnknown > 0 ? (
         <p className="mt-2 px-1 text-[13px] text-text-2">
           {work.effortUnknown} work set{work.effortUnknown === 1 ? '' : 's'} without effort

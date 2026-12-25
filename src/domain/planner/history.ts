@@ -104,6 +104,14 @@ export function planningEstimate(sets: readonly LoggedWork[], asOf: LocalDate): 
   return Math.max(...recent.map(best))
 }
 
+/** Workouts of the last eight weeks that say something about an exercise's max, oldest first. */
+export function estimateSessions(sets: readonly LoggedWork[], asOf: LocalDate): { id: string; on: LocalDate }[] {
+  const since = dayNumber(asOf) - ESTIMATE_DAYS
+  return bySession(sets.filter((s) => isWork(s) && dayNumber(s.localDate) >= since && effortEstimate(s) !== null))
+    .map((g) => ({ id: g[0]!.sessionId, on: g[0]!.localDate }))
+    .reverse()
+}
+
 interface SessionAnchor {
   loadKg: number
   reps: number
@@ -208,6 +216,8 @@ export function lastHold(sets: readonly LoggedWork[], asOf: LocalDate): LastHold
 
 export interface TrainingHistory {
   estimateKg: (exerciseId: string) => number | null
+  /** The workouts an estimate rests on, oldest first. */
+  estimateSessions: (exerciseId: string) => { id: string; on: LocalDate }[]
   lastSet: (exerciseId: string, reps: number, q?: LastSetQuery) => LastSet | null
   lastHold: (exerciseId: string) => LastHold | null
   /** Days since this exercise, or another version of the same competition lift, was trained. */
@@ -259,6 +269,7 @@ export function trainingHistory(
   }
   return {
     estimateKg,
+    estimateSessions: (id) => (carriesNoLoad(getExercise(id)) ? [] : estimateSessions(of(id), asOf)),
     lastSet: last,
     lastHold: hold,
     daysSinceTrained,

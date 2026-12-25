@@ -71,7 +71,7 @@ test.describe('left and right', () => {
   test('a clear gap gets one extra set for the weaker side', async ({ page }) => {
     await onboardSkipping(page)
     await seedWorkouts(page, rows(18, 30))
-    await page.goto('/progress/muscles')
+    await page.goto('/progress/balance')
     const sides = page.getByTestId('sides')
     await expect(sides).toContainText('One-arm dumbbell row')
     await expect(sides).toContainText('Clear gap')
@@ -94,7 +94,7 @@ test.describe('left and right', () => {
 
   test('small differences are left alone, and no data says how to get some', async ({ page }) => {
     await onboardSkipping(page)
-    await page.goto('/progress/muscles')
+    await page.goto('/progress/balance')
     const sides = page.getByTestId('sides')
     await expect(sides).toContainText('Log a one-sided exercise')
     await seedWorkouts(page, rows(28, 30))

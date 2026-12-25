@@ -63,6 +63,17 @@ export function Progress() {
         </span>
         <Icon name="chevronRight" size={18} className="shrink-0 text-text-3" />
       </Link>
+      <Link
+        to={{ name: 'strength-balance' }}
+        className="card mt-2 flex min-h-14 items-center gap-3 p-3.5"
+      >
+        <Icon name="scale" size={21} className="shrink-0 text-accent-ink" />
+        <span className="min-w-0 flex-1">
+          <span className="block font-semibold">Strength balance</span>
+          <span className="block text-[13px] text-text-2">Find a lift or a side that has always been behind.</span>
+        </span>
+        <Icon name="chevronRight" size={18} className="shrink-0 text-text-3" />
+      </Link>
       {!dash ? (
         <div className="space-y-3">
           <Skeleton className="h-40" />

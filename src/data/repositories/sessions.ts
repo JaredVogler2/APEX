@@ -92,6 +92,7 @@ function makeSlot(
       ...(d.rationale ? { rationale: d.rationale } : {}),
       ...(d.focusId && d.focusTrial ? { focusId: d.focusId, focusTrial: d.focusTrial } : {}),
       ...(d.planEditId ? { planEditId: d.planEditId } : {}),
+      ...(d.test ? { test: true } : {}),
     },
     'planned exercise',
   )

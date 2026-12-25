@@ -39,6 +39,7 @@ const todaySchema = z.object({
         dayKey: z.string().min(1).max(8).nullish(),
         sets: z.number().int().min(1).max(8).nullish(),
         side: z.enum(['left', 'right']).nullish(),
+        check: z.boolean().nullish(),
       }),
     )
     .max(20),

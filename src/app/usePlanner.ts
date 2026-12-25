@@ -34,12 +34,14 @@ import { getExercise } from '../domain/catalog/catalog'
 import { comparableKey } from '../domain/lifts/comparable'
 import { dueReviews, type ChangeReview, type MeasureSources } from '../domain/planner/changes'
 import { applyEdits, type EditEffect, type PlanEdit } from '../domain/planner/edits'
-import type { PlanContext } from '../domain/planner/fixes'
+import { canTrain, checkOffer, type CheckOffer, type PlanContext } from '../domain/planner/fixes'
+import { epley } from '../domain/strength/e1rm'
+import { compareLifts, COMPETITION_LIFT, nextCheck, type CompareInput, type LiftCheck, type LiftComparison, type LiftEvidence } from '../domain/strength/ratios'
 import { currentGap, sideGaps, type SideGap } from '../domain/strength/sideBalance'
 import { planSession, type PlannerInput, type SessionPlan } from '../domain/planner/generate'
 import { trainingHistory } from '../domain/planner/history'
 import { COMPETITION } from '../domain/planner/prescribe'
-import { regionKey } from '../domain/planner/suggest'
+import { checkKey, regionKey } from '../domain/planner/suggest'
 import {
   defaultTemplate,
   templateById,
@@ -52,7 +54,7 @@ import { targetedDaysPerWeek } from '../domain/resilience/targets'
 import { trainingFocusDose } from '../domain/strength/focusReview'
 import { goalPriorities, weaknessEvidenceIsFresh, type GoalPriority } from '../domain/strength/goalPriorities'
 import { investigateWeaknesses, type WeaknessInvestigation } from '../domain/strength/weaknessInvestigation'
-import { addDays, dayNumber, isoWeekKey, type LocalDate } from '../domain/time/time'
+import { addDays, dayNumber, isoWeekKey, localDateOf, type LocalDate } from '../domain/time/time'
 import type { TissueId } from '../domain/body/regions'
 import { formatMass } from '../domain/units/mass'
 
@@ -84,6 +86,12 @@ export interface PlannerState {
   autoBalance: boolean
   /** Left against right on one-sided exercises, the biggest gap first. */
   sides: SideGap[]
+  /** How the lifts compare with each other: weak spots that were always there. */
+  comparisons: LiftComparison[]
+  /** The lift worth a short test next, to compare it with the others. */
+  nextTest: LiftCheck | null
+  /** That test in today's workout, when it fits. */
+  test: CheckOffer | null
   plan: SessionPlan
   input: PlannerInput
   /** A normal week of this plan. Worked out the first time it is asked for. */
@@ -302,10 +310,10 @@ export function plannerState(
       return !ex?.liftGroup || comparableKey(ex, s as SetLog) === keyFor(s.exerciseId)
     },
   )
+  const newestBaseline = (lift: LiftKey) =>
+    baselines.filter((x) => x.liftGroup === lift).sort((x, y) => y.createdAt - x.createdAt)[0]
   const latestBaseline = (lift: LiftKey) => {
-    const b = baselines
-      .filter((x) => x.liftGroup === lift)
-      .sort((x, y) => y.createdAt - x.createdAt)[0]
+    const b = newestBaseline(lift)
     return b ? { loadKg: b.loadKg, reps: b.reps } : null
   }
   const lifts: PlannerInput['lifts'] = {}
@@ -440,9 +448,42 @@ export function plannerState(
     measure,
     formatKg: (kg) => formatMass(kg, unit),
   })
+  const plan = planSession(input)
+  const evidence = (id: string): LiftEvidence | null => {
+    const kg = history.estimateKg(id)
+    return kg === null ? null : { kg, sessions: history.estimateSessions(id) }
+  }
+  /** The athlete's own max from the log, or the one they entered. */
+  const strongest = (lift: LiftKey, ids: readonly string[]): LiftEvidence | null => {
+    const logged = ids.flatMap((id) => evidence(id) ?? []).sort((a, b) => b.kg - a.kg)[0]
+    const b = newestBaseline(lift)
+    if (logged || !b) return logged ?? null
+    const reps = b.reps + (b.rir ?? 0)
+    return { kg: reps <= 1 ? b.loadKg : epley(b.loadKg, reps), sessions: [], enteredOn: b.performedOn ?? localDateOf(b.createdAt, 'UTC') }
+  }
+  const { deadliftStyle, benchPause } = profile.liftStandards
+  const main: CompareInput['main'] = {
+    squat: strongest('squat', [COMPETITION_LIFT.squat]),
+    bench: strongest('bench', [COMPETITION_LIFT.bench]),
+    deadlift: strongest('deadlift', deadliftStyle === 'conventional' ? ['deadlift'] : deadliftStyle === 'sumo' ? ['sumo-deadlift'] : ['deadlift', 'sumo-deadlift']),
+  }
+  const comparisons = compareLifts({ asOf: dash.asOf, sex: profile.dotsCategory, benchPaused: benchPause === 'paused', main, support: evidence })
+  // Tests are for later: in the first months every lift improves with practice. They wait for an
+  // ordinary day, a "not now" holds for a week, and lifts that are already in the plan need none.
+  const planned = new Set([...template.days.flatMap((d) => d.slots), ...plan.slots].map((s) => s.exerciseId))
+  const notNow = planEdits.some((e) => e.status === 'rejected' && e.suggestionKey?.startsWith(checkKey('')) && dayNumber(dash.asOf) - dayNumber(e.endedOn ?? e.startedOn) < 7)
+  const canTest = !notNow && !plan.slots.some((s) => s.scheme === 'check') && baseTemplate.level !== 'novice' && plan.phase === 'build' && plan.feasible && !plan.blocked && input.readiness === 'normal'
+  const nextTest = canTest
+    ? nextCheck(comparisons, {
+        asOf: dash.asOf,
+        main,
+        liftsToday: new Set(plan.slots.flatMap((s) => (s.lift ? [s.lift] : []))),
+        canDo: (id) => canTrain(exerciseOf(id), input) && !input.skip?.has(id) && !planned.has(id) && !declined.has(checkKey(id)),
+      })
+    : null
   const planContext = once((): PlanContext => {
     const base = { ...input, template, skip: undefined }
     return { input: base, usualMin, week: plannedWeek(base, usualMin), measure, formatKg: (kg) => formatMass(kg, unit) }
   })
-  return { program, programs, baseTemplate, template, planEdits, editEffects: own.effects, dueReviews: due, measure, review, goalFocus: goalFocus ?? null, maintenanceFocus, goalCandidates, investigation, suggestedGoalWork, autoGoalWork, autoBalance, sides: sideGaps(done, getExercise, dash.asOf), plan: planSession(input), input, planContext }
+  return { program, programs, baseTemplate, template, planEdits, editEffects: own.effects, dueReviews: due, measure, review, goalFocus: goalFocus ?? null, maintenanceFocus, goalCandidates, investigation, suggestedGoalWork, autoGoalWork, autoBalance, sides: sideGaps(done, getExercise, dash.asOf), comparisons, nextTest, test: nextTest && checkOffer(input, nextTest), plan, input, planContext }
 }

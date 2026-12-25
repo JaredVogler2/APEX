@@ -4,11 +4,16 @@ import { NO_CONSENT } from '../ai/consent'
 import { buildCoachEnv } from '../coach/buildEnv'
 import type { RepoCtx } from '../data/repo'
 import type { SessionRecord } from '../data/records'
+import { declinePlanEdit } from '../data/repositories/planEdits'
 import { completeOnboarding, standardFor } from '../data/repositories/profile'
 import { getActiveProgram } from '../data/repositories/programs'
-import { endSession, logSet, sessionBundle } from '../data/repositories/sessions'
+import { endSession, logSet, sessionBundle, startSession } from '../data/repositories/sessions'
+import { changeToday } from '../data/repositories/settings'
 import { getExercise } from '../domain/catalog/catalog'
+import { liftFix } from '../domain/planner/fixes'
+import { checkKey } from '../domain/planner/suggest'
 import { fixedClock, SYNTHETIC_ONBOARDING, testCtx, testDb } from '../test/fixtures'
+import { changeForToday } from './planActions'
 import { clipReason, plannedSession, startPlannedSession } from './startPlan'
 
 const DAY_MS = 86_400_000
@@ -94,6 +99,91 @@ describe('weekly plan from day one', () => {
       clock.advance(DAY_MS)
     }
     expect(new Set(keys).size).toBe(4)
+    db.close()
+  }, 20_000)
+})
+
+describe('lift against lift, on a real log', () => {
+  /** One set of 5 with 2 left, at a given estimated max. */
+  const setOf5 = (maxKg: number) => Math.round((maxKg / (1 + 7 / 30)) * 100) / 100
+  async function logWorkout(ctx: RepoCtx, clock: ReturnType<typeof fixedClock>, maxes: Record<string, number>, done: Record<string, unknown> = {}) {
+    const ids = Object.keys(maxes)
+    const s = await startSession(ctx, {
+      kind: 'freeform', title: 'Workout', timeBudgetMin: 50, programId: null,
+      slots: ids.map((exerciseId) => ({ exerciseId, equipmentId: null, role: 'main' as const, prescription: [], supersetGroup: null })),
+      ...done,
+    })
+    const { slots } = (await sessionBundle(ctx.db, s.id))!
+    for (const slot of slots) {
+      const lift = getExercise(slot.exerciseId)!.liftGroup
+      clock.advance(120_000)
+      await logSet(ctx, {
+        opId: `${slot.id}-0`, sessionId: s.id, slotId: slot.id, exerciseId: slot.exerciseId, equipmentId: null, setType: 'working', side: 'both',
+        entered: { value: setOf5(maxes[slot.exerciseId]!), unit: 'kg' }, reps: 5, durationSec: null, durationMeasured: false, rir: 2, rpe: null,
+        standard: lift ? standardFor(lift, SYNTHETIC_ONBOARDING.standards) : null, planned: null, restAfterSec: null,
+      })
+    }
+    await endSession(ctx, s.id, { reason: 'completed' })
+    return s
+  }
+  const month = async (also: Record<string, number> = {}) => {
+    const db = testDb()
+    const clock = fixedClock(T0, 'UTC')
+    const ctx = testCtx(db, clock)
+    await completeOnboarding(ctx, { ...SYNTHETIC_ONBOARDING, baselines: [], weeklyPlan: { templateId: 'apex-5' }, sessionMinutes: 60 })
+    for (let i = 0; i < 4; i++) {
+      await logWorkout(ctx, clock, { 'back-squat': 150, 'bench-press': 100, ...also })
+      clock.advance(DAY_MS)
+      await logWorkout(ctx, clock, { deadlift: 180 })
+      clock.advance(6 * DAY_MS)
+    }
+    return { db, ctx, clock }
+  }
+
+  it('compares the three lifts and offers one test, which becomes a marked set in the workout', async () => {
+    const { db, ctx, clock } = await month()
+    const before = await planner(ctx)
+    expect(before.comparisons.filter((c) => c.kind === 'total').map((c) => [c.exerciseId, c.status, c.sure])).toEqual([['back-squat', 'typical', true], ['bench-press', 'typical', true], ['deadlift', 'typical', true]])
+    expect(before.nextTest).not.toBeNull()
+    expect(before.plan.slots.some((s) => s.scheme === 'check')).toBe(false)
+    // A roomy day fits it.
+    await changeToday(ctx, () => ({ budgetMin: 90 }))
+    const roomy = await planner(ctx)
+    expect(roomy.test).toMatchObject({ exerciseId: roomy.nextTest!.exerciseId, edit: { kind: 'add', check: true } })
+    await changeForToday(ctx, roomy, [roomy.test!.edit])
+    const { plan, nextTest, program } = await planner(ctx)
+    // One at a time.
+    expect(nextTest).toBeNull()
+    const s = await startPlannedSession(ctx, plan, { programId: program!.id, budgetMin: 90 })
+    const { slots } = (await sessionBundle(db, s.id))!
+    const tested = slots.filter((x) => x.test)
+    expect(tested).toHaveLength(1)
+    expect(tested[0]).toMatchObject({ exerciseId: roomy.test!.exerciseId })
+    expect(tested[0]!.prescription.filter((p) => p.setType !== 'warmup')).toMatchObject([{ targetReps: 5, targetRir: 2 }])
+    await endSession(ctx, s.id, { reason: 'completed' })
+    clock.advance(DAY_MS)
+    db.close()
+  }, 20_000)
+
+  it('a lift that was always behind is found, though it moves as well as the others', async () => {
+    const { db, ctx } = await month({ 'front-squat': 85 })
+    const { comparisons, planContext } = await planner(ctx)
+    expect(comparisons[0]).toMatchObject({ exerciseId: 'front-squat', status: 'low', sure: true })
+    expect(comparisons[0]!.pct).toBeCloseTo(56.7, 0)
+    const { fix } = liftFix(comparisons[0]!, planContext())
+    expect(fix).toMatchObject({ purpose: 'weakness', suggestionKey: 'e1rm:front-squat' })
+    db.close()
+  }, 20_000)
+
+  it('turning a test down holds for a week, and that lift for eight', async () => {
+    const { db, ctx, clock } = await month()
+    const first = (await planner(ctx)).nextTest!
+    await declinePlanEdit(ctx, { kind: 'add', exerciseId: first.exerciseId, purpose: 'weakness', origin: 'limiter', title: 'No test', reason: '', suggestionKey: checkKey(first.exerciseId) })
+    expect((await planner(ctx)).nextTest).toBeNull()
+    clock.advance(8 * DAY_MS)
+    const later = (await planner(ctx)).nextTest
+    expect(later).not.toBeNull()
+    expect(later!.exerciseId).not.toBe(first.exerciseId)
     db.close()
   }, 20_000)
 })

@@ -65,6 +65,9 @@ const SessionRunner = lazy(() =>
 const MuscleMap = lazy(() =>
   import('../features/progress/MuscleMapScreen').then((m) => ({ default: m.MuscleMapScreen })),
 )
+const StrengthBalance = lazy(() =>
+  import('../features/progress/StrengthBalanceScreen').then((m) => ({ default: m.StrengthBalanceScreen })),
+)
 const Progress = lazy(() =>
   import('../features/progress/Progress').then((m) => ({ default: m.Progress })),
 )
@@ -127,6 +130,8 @@ function Screen({ route }: { route: Route }): ReactNode {
       return <Progress />
     case 'muscle-map':
       return <MuscleMap />
+    case 'strength-balance':
+      return <StrengthBalance />
     case 'coach':
       return <CoachScreen />
     case 'coach-thread':

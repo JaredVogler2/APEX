@@ -16,7 +16,10 @@ export interface SuggestedEdit extends PlanEdit {
   purpose: EditPurpose
   origin: EditSource
   title: string
+  /** Why, from the log. */
   reason: string
+  /** What it takes: minutes, or an exercise that gives way. Empty when neither. */
+  cost: string
   suggestionKey: string
   /** The numbers behind it, for display and for the record. */
   evidence: { label: string; value: string }[]
@@ -78,3 +81,5 @@ export const suggestionKeyOf = (edit: PlanEdit, prediction: PlanPrediction | nul
   prediction ? `${prediction.metric}:${prediction.target}` : `${edit.kind}:${edit.exerciseId}${edit.withExerciseId ? `:${edit.withExerciseId}` : ''}`
 
 export const regionKey = (region: BodyRegionId) => `region-sets:${region}`
+/** A test set the athlete turned down stays away as long as a turned-down change. */
+export const checkKey = (exerciseId: string) => `check:${exerciseId}`

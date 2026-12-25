@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
-import { expectNoHorizontalOverflow, onboardSkipping } from './helpers'
+import { expectNoHorizontalOverflow, offlineReady, onboardSkipping } from './helpers'
 
 test('sets up local fueling, edits protein and recalls daily totals', async ({ page, context }) => {
   await onboardSkipping(page)
@@ -39,7 +39,7 @@ test('sets up local fueling, edits protein and recalls daily totals', async ({ p
   await page.evaluate(async () => {
     await navigator.serviceWorker.ready
   })
-  await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
+  await offlineReady(page)
   await context.setOffline(true)
   await page.reload()
   await expect(page.getByTestId('fueling-daily-kcal')).toHaveText('2,700 kcal')

@@ -66,3 +66,6 @@ encrypted backup round-trip and wrong-passphrase failure; cross-tab live-query p
 14. An even week (`balance.spec.ts`): extra work shows its reason and can be turned off, kept or turned
     down; a muscle's sheet offers one change; a clear left/right gap offers one extra set; small gaps
     are left alone; axe; 320–430 px. `seedWorkouts` in `helpers.ts` adds finished workouts.
+15. Strength balance (`strength-balance.spec.ts`): a lift that is always behind is named with its range,
+    its source and one change; ordinary proportions need none; the comparison group; a test is offered,
+    added, logged and read back on the review; axe; 320–430 px.

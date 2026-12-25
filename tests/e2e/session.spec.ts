@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
-import { onboardSkipping, onboardWithLifts } from './helpers'
+import { offlineReady, onboardSkipping, onboardWithLifts } from './helpers'
 
 async function startBench(page: Page) {
   await page.goto('/train')
@@ -268,7 +268,7 @@ test.describe('workout execution', () => {
   }) => {
     await onboardSkipping(page)
     await page.reload()
-    await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
+    await offlineReady(page)
     await context.setOffline(true)
     await startBench(page)
     await setWeight(page, '135')

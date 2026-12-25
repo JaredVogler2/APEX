@@ -29,6 +29,11 @@ export async function onboardWithLifts(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { name: "Today's training", level: 1 })).toBeVisible()
 }
 
+/** Waits until the offline copy is in charge. It is a 7 MB download, so a busy machine needs a while. */
+export async function offlineReady(page: Page): Promise<void> {
+  await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller), { timeout: 25_000 }).toBe(true)
+}
+
 /** Asserts the page has no horizontal overflow; names the widest offending elements if it does. */
 export async function expectNoHorizontalOverflow(page: Page, where = page.url()): Promise<void> {
   const report = await page.evaluate(() => {

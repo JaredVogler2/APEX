@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
-import { expectNoHorizontalOverflow, onboardSkipping, onboardWithLifts } from './helpers'
+import { expectNoHorizontalOverflow, offlineReady, onboardSkipping, onboardWithLifts } from './helpers'
 
 test.describe('foundation', () => {
   test('first launch → onboarding (all skipped) → home survives reload', async ({ page }) => {
@@ -42,7 +42,7 @@ test.describe('foundation', () => {
     })
     // Reload once so the page is controlled by the installed worker.
     await page.reload()
-    await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
+    await offlineReady(page)
     await context.setOffline(true)
     await page.reload()
     await expect(page.getByRole('heading', { name: /Get stronger/ })).toBeVisible()

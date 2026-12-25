@@ -35,6 +35,8 @@ export interface PlanEdit {
   /** add: how many days a week. */
   timesPerWeek?: number | null
   side?: 'left' | 'right' | null
+  /** add, for today only: one test set to compare this lift with the others. */
+  check?: boolean | null
 }
 
 export interface EditEffect {
@@ -128,9 +130,12 @@ export function applyEdits(
           if (edit.side) existing.extraSide = edit.side
           Object.assign(existing, mark)
         } else {
-          const slot: SlotSpec = { exerciseId: ex.id, ...addedSlot(ex), priority: 2, ...(edit.sets ? { sets: edit.sets } : {}), ...(edit.side ? { extraSide: edit.side } : {}), ...mark }
-          // Tendon work closes the session; everything else goes before the optional work.
-          const at = slot.role === 'resilience' ? d.slots.length : d.slots.findLastIndex((s) => s.priority <= 2 && s.role !== 'resilience') + 1
+          const how = edit.check ? ({ role: 'accessory', scheme: 'check' } as const) : addedSlot(ex)
+          const slot: SlotSpec = { exerciseId: ex.id, ...how, priority: 2, ...(edit.sets ? { sets: edit.sets } : {}), ...(edit.side ? { extraSide: edit.side } : {}), ...mark }
+          // Tendon work closes the session, a test comes right after the lifts, and everything else
+          // goes before the optional work.
+          const before = edit.check ? (s: SlotSpec) => s.role === 'main' || s.role === 'secondary' : (s: SlotSpec) => s.priority <= 2 && s.role !== 'resilience'
+          const at = slot.role === 'resilience' ? d.slots.length : d.slots.findLastIndex(before) + 1
           d.slots.splice(at, 0, slot)
         }
         touched.push(d.key)
@@ -227,6 +232,7 @@ const fields = (e: PlanEdit): PlanEdit => ({
   sets: e.sets ?? null,
   timesPerWeek: e.timesPerWeek ?? null,
   side: e.side ?? null,
+  ...(e.check ? { check: true } : {}),
 })
 
 const TIMES = ['', 'once', 'twice', 'three times', 'four times', 'five times', 'six times']
@@ -238,6 +244,7 @@ export function describeEdit(e: PlanEdit, nameOf: (id: string) => string, dayLab
   const on = dayLabel ? ` on ${dayLabel}` : ''
   switch (e.kind) {
     case 'add':
+      if (e.check) return `${name}: one test set`
       return `${name}${dayLabel ? on : ` ${timesAWeek(e.timesPerWeek ?? 2)}`}${e.sets ? `, ${e.sets} ${e.sets === 1 ? 'set' : 'sets'}` : ''}${e.side ? ` and one more on the ${e.side}` : ''}`
     case 'swap':
       return `${nameOf(e.withExerciseId ?? '')} instead of ${name}${on}`

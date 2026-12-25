@@ -13,7 +13,7 @@
 export type LiftKey = 'bench' | 'squat' | 'deadlift'
 export type Strategy = 'linear' | 'double-progression' | 'top-set-backoff' | 'undulating'
 export type Level = 'novice' | 'intermediate' | 'advanced'
-export type SchemeKey = 'heavy' | 'medium' | 'volume' | 'range' | 'light' | 'technique' | 'accessory'
+export type SchemeKey = 'heavy' | 'medium' | 'volume' | 'range' | 'light' | 'technique' | 'accessory' | 'check'
 export type Role = 'main' | 'secondary' | 'accessory' | 'resilience'
 
 export interface Scheme {
@@ -34,6 +34,8 @@ export const SCHEMES: Record<SchemeKey, Scheme> = {
   technique: { label: 'Technique: 3 × 3, crisp', straight: { sets: 3, reps: 3, rir: 4 } },
   /** Accessories use the exercise's own rep range (see prescribe.ts); 8–12 is the common case. */
   accessory: { label: 'Accessory: 3 sets', straight: { sets: 3, reps: 8, repsMax: 12, rir: 2 } },
+  /** One set that shows how a lift compares with the others; never part of a weekly plan. */
+  check: { label: 'Check: one set of 5', straight: { sets: 1, reps: 5, rir: 2 } },
 }
 
 export interface SlotSpec {

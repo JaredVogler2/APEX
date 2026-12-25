@@ -51,6 +51,22 @@ before the next. Status here is updated as stages land.
   `plan-changes`, `goal-priorities`, `heatmap` and `lab` on phone and `balance`, `plan` and
   `plan-changes` on desktop.
 
+### 4. Weak spots that were always there ✅
+- **Strength balance** (`/progress/balance`) compares squat, bench and deadlift with each other and
+  supporting lifts with the lift they help, next to the range that is typical for lifters and where that
+  range comes from. A clear gap, seen in two workouts, offers one change to the plan. See ADR 0020.
+- **Test sets**: one set of five for a lift that isn't in the log, offered on the plan at most once a
+  week when it fits, marked in the workout, with the result on the review.
+- Left and right moved here from the muscle map. A plan without one-sided exercises can swap one in.
+- Fixed: the coach planned with the usual minutes and day instead of today's choices, so "Ask APEX"
+  could describe a different workout from the one on screen.
+- Tests run on 2026-12-25: 770 unit tests, lint, types, secret scan, build; Playwright on phone
+  `strength-balance`, `balance`, `plan`, `plan-changes`, `goal-priorities`, `heatmap`, `ask-apex` and
+  `progress` (36 passed, 1 skipped by design), on desktop `strength-balance`, `balance`, `plan`,
+  `session`, `foundation` and `fueling`. One offline test timed out once while two suites ran at the
+  same time; it waited 7 s for a 7 MB offline copy. That wait is now 25 s everywhere, and the test passed
+  6 of 6 on its own.
+
 ## Public fitness site and product review (2026-12-06)
 
 The [JaredVogler.com launch route](https://jaredvogler.com/apex-fitness) opens the production APEX project. [The product review](PRODUCT_REVIEW.md) tracks findings, changes, graphics, and storage behavior across the main journeys.

@@ -43,6 +43,7 @@ export function plannedSession(
       ...(x.rationale ? { rationale: clipReason(x.rationale) } : {}),
       ...(x.focusId ? { focusId: x.focusId, focusTrial: x.focusTrial } : {}),
       ...(x.editId ? { planEditId: x.editId } : {}),
+      ...(x.scheme === 'check' ? { test: true } : {}),
     })),
   }
 }

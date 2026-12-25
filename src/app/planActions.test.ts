@@ -87,6 +87,21 @@ describe('changes for every week', () => {
     expect(activeEdits(await listPlanEdits(db))).toEqual([])
   })
 
+  it('a test set is for today; kept every week it becomes an ordinary exercise', async () => {
+    const { db, ctx } = await onboardedDb()
+    await changeForToday(ctx, view(), [{ kind: 'add', exerciseId: 'romanian-deadlift', check: true }])
+    const today = (await getSetting(db, SETTINGS.today))!.edits
+    expect(today).toMatchObject([{ kind: 'add', exerciseId: 'romanian-deadlift', check: true, dayKey: 'U1' }])
+    expect(applyEdits(apex4, today, getExercise).template.days[0]!.slots.find((s) => s.exerciseId === 'romanian-deadlift')).toMatchObject({ scheme: 'check' })
+    await keepEveryWeek(ctx, view(), today, { exerciseId: 'romanian-deadlift' })
+    const [saved] = activeEdits(await listPlanEdits(db))
+    expect(saved).toMatchObject({ kind: 'add', exerciseId: 'romanian-deadlift', timesPerWeek: 2, dayKey: null })
+    expect(saved).not.toHaveProperty('check', true)
+    const weekly = applyEdits(apex4, [saved!], getExercise).template.days.flatMap((d) => d.slots).filter((s) => s.exerciseId === 'romanian-deadlift')
+    expect(weekly.length).toBeGreaterThan(0)
+    expect(weekly.every((s) => s.scheme !== 'check')).toBe(true)
+  })
+
   it('putting an exercise back ends the change behind it', async () => {
     const { db, ctx } = await onboardedDb()
     await changeEveryWeek(ctx, view(), swap)

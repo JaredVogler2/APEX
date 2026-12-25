@@ -2,11 +2,12 @@ import { describe, expect, it } from 'vitest'
 import { plannerInput, withWeek } from '../../test/plannerInput'
 import { BODY_REGIONS } from '../body/muscleBalance'
 import { allExercises, getExercise } from '../catalog/catalog'
+import { COMPETITION_LIFT, SUPPORT_LIFTS, type LiftComparison } from '../strength/ratios'
 import type { SideGap } from '../strength/sideBalance'
 import type { MeasureSources } from './changes'
 import { applyEdits } from './edits'
-import { fixMuscle, fixSide, muscleFix, sideValue, weekWith, type PlanContext } from './fixes'
-import type { PlannerInput } from './generate'
+import { checkOffer, fixMuscle, fixSide, liftFix, muscleFix, sideStart, sideValue, weekWith, type PlanContext } from './fixes'
+import { planSession, type PlannerInput } from './generate'
 import { TEMPLATES } from './templates'
 import { plannedWeek } from './week'
 
@@ -33,7 +34,8 @@ describe('more work for a muscle', () => {
     const { week } = weekWith(c, fix)
     expect(week.sets('side-delts')).toBeGreaterThanOrEqual(c.week.sets('side-delts') + 2)
     expect(fix.evidence.find((e) => e.label === 'With this change')!.value).toMatch(new RegExp(`^${week.sets('side-delts')} set`))
-    expect(fix.reason).toMatch(/^Your plan gives side delts about 0 sets a week\. A typical week has at least 4\. It (takes the place of|adds about)/)
+    expect(fix.reason).toBe('Your plan gives side delts about 0 sets a week. A typical week has at least 4.')
+    expect(fix.cost).toMatch(/^It (takes the place of|adds about)/)
     expect(fix.prediction).toMatchObject({ metric: 'region-sets', target: 'side-delts', baseline: 0 })
     expect(fix.prediction!.expected).toBeLessThanOrEqual(week.sets('side-delts'))
   })
@@ -106,5 +108,148 @@ describe('an extra set for the weaker side', () => {
     expect(sideValue(gap(), 'left', f)).toBe('38 kg est. max')
     expect(sideValue(gap({ by: 'reps', left: 8 }), 'left', f)).toBe('8 reps')
     expect(sideValue(gap({ by: 'time', left: 24.4 }), 'left', f)).toBe('24 s')
+  })
+})
+
+const weak = (exerciseId: string, over: Partial<LiftComparison> = {}): LiftComparison => {
+  const s = SUPPORT_LIFTS.find((x) => x.exerciseId === exerciseId)
+  const lift = s?.against ?? (Object.entries(COMPETITION_LIFT).find(([, id]) => id === exerciseId)![0] as LiftComparison['lift'])
+  return {
+    exerciseId, kind: s ? 'support' : 'total', lift, status: 'low', pct: s ? s.low - 12 : 29, low: s?.low ?? 32.4, high: s?.high ?? 38.3, basis: s?.basis ?? 'meets', percentile: null, behindPct: 13, sure: true,
+    kg: 78, againstKg: 100, sessions: [], entered: false, points: s?.points ?? 'more work for the lift itself', region: s?.region ?? 'quads', train: s?.train ?? { bench: ['bench-press', 'close-grip-bench'], squat: ['back-squat', 'paused-squat', 'leg-press'], deadlift: ['romanian-deadlift', 'back-extension'] }[lift], ...over,
+  }
+}
+
+describe('work for a lift that was always behind', () => {
+  it('takes the place of another version of the lift, and says what the number points to', () => {
+    const c = context({ templateId: 'apex-4' }, 50)
+    const { fix } = liftFix(weak('front-squat'), c)
+    expect(fix).toMatchObject({ kind: 'swap', exerciseId: 'paused-squat', withExerciseId: 'front-squat', dayKey: 'L2', purpose: 'weakness', origin: 'limiter', suggestionKey: 'e1rm:front-squat', reviewDays: 42 })
+    expect(fix!.title).toBe('Front squat instead of Paused squat on Deadlift heavy')
+    expect(fix!.reason).toBe('Your front squat is 58% of your squat. Typical is 70 to 90%. That usually points to the quads and holding your torso upright.')
+    expect(fix!.prediction).toMatchObject({ metric: 'e1rm', target: 'front-squat', baseline: 78, expected: 80.3 })
+    expect(fix!.evidence.map((e) => e.value)).toEqual(['78 kg est.', '100 kg est.', '58%', '70 to 90%'])
+  })
+
+  it('gives a competition lift another day of its own, never two on one day', () => {
+    // Squat is trained once a week here, so a second day is the obvious answer when there is time.
+    const { fix } = liftFix(weak('back-squat'), context({ templateId: 'apex-2' }, 75))
+    expect(fix).toMatchObject({ kind: 'add', exerciseId: 'back-squat', timesPerWeek: 2 })
+    expect(fix!.reason).toContain('Your squat is 29% of your total. For 8 in 10 lifters it is 32 to 38%')
+    // With less time, one more set on the day it already has.
+    expect(liftFix(weak('back-squat'), context({ templateId: 'apex-2' }, 60)).fix).toMatchObject({ kind: 'sets', exerciseId: 'back-squat', sets: 4, title: 'Back squat: 4 sets on Bench heavy + squat' })
+  })
+
+  it('needs a finding two workouts agree on, and an exercise that is an option', () => {
+    const c = context({ templateId: 'apex-4' }, 60)
+    expect(liftFix(weak('front-squat', { sure: false }), c).fix).toBeNull()
+    expect(liftFix(weak('front-squat', { status: 'typical' }), c)).toEqual({ fix: null, because: 'enough' })
+    const none = context({ templateId: 'apex-4', avoid: new Set(SUPPORT_LIFTS.find((s) => s.exerciseId === 'front-squat')!.train) }, 60)
+    expect(liftFix(weak('front-squat'), none)).toEqual({ fix: null, because: 'no-exercise' })
+  })
+
+  it('every change it offers really happens, keeps the main lifts and tendon work, and fits', () => {
+    let offered = 0
+    for (const t of TEMPLATES)
+      for (const minutes of [40, 50, 60]) {
+        const c = context({ template: t }, minutes)
+        for (const id of [...SUPPORT_LIFTS.map((s) => s.exerciseId), ...Object.values(COMPETITION_LIFT)]) {
+          const { fix } = liftFix(weak(id), c)
+          if (!fix) continue
+          offered++
+          const at = `${t.id} ${minutes} ${id}`
+          const { week, days } = weekWith(c, fix)
+          for (const k of days) expect(week.days.find((d) => d.dayKey === k)!.slots.some((s) => s.exerciseId === (fix.withExerciseId ?? fix.exerciseId)), at).toBe(true)
+          const tendon = (w: typeof week) => w.days.flatMap((d) => d.slots.filter((s) => s.role === 'resilience')).length
+          expect(tendon(week), at).toBeGreaterThanOrEqual(tendon(c.week))
+          week.days.forEach((d, i) => {
+            expect(d.estimate.total <= d.budgetSec || !c.week.days[i]!.feasible, at).toBe(true)
+            expect(d.slots.filter((s) => s.role === 'main').map((s) => s.exerciseId), at).toEqual(c.week.days[i]!.slots.filter((s) => s.role === 'main').map((s) => s.exerciseId))
+          })
+        }
+      }
+    expect(offered).toBeGreaterThan(60)
+  }, 30_000)
+})
+
+describe('a test set', () => {
+  const edit = { kind: 'add', exerciseId: 'front-squat', sets: 1, check: true } as const
+  const withCheck = (input: PlannerInput) => planSession({ ...input, template: applyEdits(input.template, [{ ...edit, dayKey: input.dayKey }], getExercise).template })
+  const input = withWeek(plannerInput({ templateId: 'apex-4' }))
+
+  it('is one set of five after the lifts, starting where a low result would be', () => {
+    const plan = withCheck(input)
+    const at = plan.slots.findIndex((s) => s.exerciseId === 'front-squat')
+    expect(plan.slots.slice(0, at).every((s) => s.role === 'main' || s.role === 'secondary')).toBe(true)
+    const work = plan.slots[at]!.prescription.filter((s) => s.setType !== 'warmup')
+    expect(work).toHaveLength(1)
+    // 70% of a 140 kg squat for five with two left.
+    expect(work[0]).toMatchObject({ setType: 'top', targetReps: 5, targetRir: 2 })
+    expect(work[0]!.targetLoadKg).toBeGreaterThan(75)
+    expect(work[0]!.targetLoadKg).toBeLessThanOrEqual(98 / (1 + 7 / 30) + 0.01)
+    expect(plan.slots[at]!.prescription.some((s) => s.setType === 'warmup')).toBe(true)
+    expect(plan.slots[at]!.rationale).toBe('Test set, to compare with your back squat: 5 reps with about 2 left. Log how many you had left. If it was easy, add weight and do one more.')
+    expect(plan.estimate.total).toBeLessThanOrEqual(plan.budgetSec)
+  })
+
+  it('says how long it takes and what gives way, and stays quiet when that is too much', () => {
+    const check = { exerciseId: 'front-squat', lift: 'squat', again: false } as const
+    const at = (templateId: string, minutes: number, dayKey?: string) => checkOffer(withWeek(plannerInput({ templateId, budgetMin: minutes, ...(dayKey ? { dayKey } : {}) }), undefined, minutes), check)
+    const roomy = at('apex-4', 60)!
+    expect(roomy).toMatchObject({ ...check, instead: [], edit: { kind: 'add', exerciseId: 'front-squat', sets: 1, check: true } })
+    expect(roomy.minutes).toBeGreaterThan(4)
+    expect(roomy.minutes).toBeLessThan(10)
+    expect(at('apex-3', 50, 'C')!.instead).toEqual(['Standing calf raise', 'Leg curl'])
+    // Two main lifts in 30 minutes leave no room for a test.
+    expect(at('apex-3', 30)).toBeNull()
+    // It never costs a lift or the day's last tendon work, and at most two extras.
+    for (const t of TEMPLATES)
+      for (const minutes of [40, 50, 60])
+        for (const d of t.days) {
+          const input = withWeek(plannerInput({ template: t, budgetMin: minutes, dayKey: d.key }), undefined, minutes)
+          if (d.slots.some((s) => s.exerciseId === 'front-squat')) continue
+          const offer = checkOffer(input, check)
+          if (!offer) continue
+          const [before, after] = [planSession(input), planSession({ ...input, template: applyEdits(t, [{ ...offer.edit, dayKey: d.key }], getExercise).template })]
+          const missing = before.slots.filter((s) => !after.slots.some((x) => x.exerciseId === s.exerciseId))
+          const where = `${t.id} ${minutes} ${d.key}`
+          expect(missing.map((s) => getExercise(s.exerciseId)!.name), where).toEqual(offer.instead)
+          expect(missing.length, where).toBeLessThanOrEqual(2)
+          expect(missing.some((s) => s.role === 'main' || s.role === 'secondary'), where).toBe(false)
+          expect(after.slots.some((s) => s.role === 'resilience'), where).toBe(before.slots.some((s) => s.role === 'resilience'))
+        }
+  })
+
+  it('without a number to compare with, the athlete picks the weight', () => {
+    const plan = withCheck({ ...input, lifts: {} })
+    const slot = plan.slots.find((s) => s.exerciseId === 'front-squat')!
+    expect(slot.prescription).toMatchObject([{ setType: 'top', targetLoadKg: null }])
+  })
+})
+
+describe('a first one-sided exercise', () => {
+  it('trades one exercise for its one-sided version, for plans that have none', () => {
+    let offered = 0
+    for (const t of TEMPLATES) {
+      const c = context({ template: t })
+      const fix = sideStart(c)
+      const has = t.days.some((d) => d.slots.some((s) => getExercise(s.exerciseId)?.laterality === 'unilateral'))
+      if (has) expect(fix, t.id).toBeNull()
+      if (!fix) continue
+      offered++
+      expect(getExercise(fix.withExerciseId!)?.laterality, t.id).toBe('unilateral')
+      expect(fix).toMatchObject({ kind: 'swap', purpose: 'side', origin: 'sides', suggestionKey: 'side-gap:start', prediction: null })
+      const { week } = weekWith(c, fix)
+      const day = week.days.find((d) => d.dayKey === fix.dayKey)!
+      expect(day.slots.some((s) => s.exerciseId === fix.withExerciseId), t.id).toBe(true)
+      expect(day.estimate.total, t.id).toBeLessThanOrEqual(day.budgetSec)
+      expect(sideStart(context({ template: applyEdits(t, [fix], getExercise).template })), t.id).toBeNull()
+    }
+    expect(offered).toBeGreaterThan(2)
+  })
+
+  it('needs an exercise the athlete can do', () => {
+    const oneSided = new Set(allExercises().filter((e) => e.laterality === 'unilateral').map((e) => e.id))
+    expect(sideStart(context({ templateId: 'apex-3', avoid: oneSided }))).toBeNull()
   })
 })

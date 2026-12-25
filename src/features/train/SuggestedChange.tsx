@@ -12,17 +12,18 @@ interface SuggestedChangeProps {
   edit: SuggestedEdit
   view: Pick<PlanView, 'baseTemplate'>
   headingLevel?: 3 | 4
-  /** Off when the numbers are already on the screen next to it. */
-  evidence?: boolean
+  /** For places that already show why, with the numbers. */
+  brief?: boolean
 }
 
 /** One suggested plan change: what, why, the numbers behind it, and a yes or no. */
-export function SuggestedChange({ edit, view, headingLevel = 3, evidence = true }: SuggestedChangeProps) {
+export function SuggestedChange({ edit, view, headingLevel = 3, brief = false }: SuggestedChangeProps) {
   const { ctx } = useDb()
   const toast = useToast()
   const [busy, setBusy] = useState(false)
   const Heading = `h${headingLevel}` as 'h3' | 'h4'
   const { title } = edit
+  const why = brief ? edit.cost : `${edit.reason} ${edit.cost}`.trim()
 
   async function run(action: () => Promise<() => Promise<void>>, message: string) {
     setBusy(true)
@@ -48,10 +49,10 @@ export function SuggestedChange({ edit, view, headingLevel = 3, evidence = true 
         <ExerciseThumbnail id={edit.withExerciseId ?? edit.exerciseId} />
         <div className="min-w-0 flex-1">
           <Heading className="text-[16px] font-bold leading-snug">{title}</Heading>
-          <p className="mt-0.5 text-[14px] text-text-2">{edit.reason}</p>
+          {why ? <p className="mt-0.5 text-[14px] text-text-2">{why}</p> : null}
         </div>
       </div>
-      {evidence && edit.evidence.length ? (
+      {!brief && edit.evidence.length ? (
         <dl className="num grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 text-[14px]">
           {edit.evidence.map((e) => (
             <div key={e.label} className="contents">

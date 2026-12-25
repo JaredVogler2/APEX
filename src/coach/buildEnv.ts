@@ -8,6 +8,7 @@ import { loadFocusReviewSamples } from '../app/useTrainingFocus'
 import { plannerState, RECENT_DAYS } from '../app/usePlanner'
 import { plateauState } from '../app/usePlateau'
 import { resilienceState } from '../app/useResilience'
+import { todayFrom } from '../app/useToday'
 import { loadDashboardInput } from '../data/analyticsInput'
 import type { ApexDB } from '../data/db'
 import { listMemories } from '../data/repositories/coach'
@@ -85,6 +86,7 @@ export async function buildCoachEnv(
     autoBalance,
     planEdits,
     prefs,
+    storedToday,
   ] = await Promise.all([
     getProfile(db),
     listEquipment(db),
@@ -101,7 +103,10 @@ export async function buildCoachEnv(
     getSetting(db, SETTINGS.autoBalance),
     listPlanEdits(db),
     listPrefs(db),
+    getSetting(db, SETTINGS.today),
   ])
+  // The coach talks about the workout the athlete sees: their minutes, their day, their changes.
+  const today = todayFrom(storedToday, asOf)
   const goalFocus = focuses.find((focus) => focus.status !== 'closed')
   const reviewDue = !!goalFocus && asOf >= goalFocus.reviewOn
   const [sets70, sessions7, sets84, sessions84, focusSamples, fueling] = await Promise.all([
@@ -151,7 +156,7 @@ export async function buildCoachEnv(
           },
           programSessions,
         },
-        { dayKey: null, budgetMin: null, readiness: 'normal' },
+        { dayKey: today.dayKey, budgetMin: today.budgetMin, readiness: today.readiness, todayEdits: today.edits },
       )
     : null
   return {
