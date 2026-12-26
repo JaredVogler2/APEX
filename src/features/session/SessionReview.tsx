@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useDb, useProfile } from '../../app/db-context'
+import { useAttempt } from '../../app/useAttempt'
 import { useEnergyBodyMass } from '../../app/useEnergyBodyMass'
 import { back, navigate } from '../../app/router'
-import { RepoError } from '../../data/errors'
 import {
   deleteSession,
   deleteSet,
@@ -41,6 +41,8 @@ import { ConfirmSheet, Sheet } from '../../ui/Sheet'
 import { useToast } from '../../ui/Toast'
 import { BackButton } from '../settings/SettingsPage'
 import { SetDetailsSheet } from './SetDetailsSheet'
+import { skipReasonText } from './skipReasons'
+import { TestResult } from './TestResult'
 import { screenIntents, type IntentCall } from '../../coach/intents'
 import { AskApex } from '../coach/AskApex'
 
@@ -81,6 +83,7 @@ export function SessionReview({ id }: { id: string }) {
   const { db, ctx } = useDb()
   const profile = useProfile()
   const toast = useToast()
+  const attempt = useAttempt()
   const unit = profile?.unitSystem ?? 'lb'
   const bundle = useLiveQuery(() => sessionBundle(db, id), [db, id])
   const bodyMass = useEnergyBodyMass(bundle?.session.localDate ?? null, bundle?.session.startedAt)
@@ -166,7 +169,7 @@ export function SessionReview({ id }: { id: string }) {
 
   return (
     <div className="mx-auto max-w-xl px-4 pb-12">
-      <header className="safe-top pt-4">
+      <header className="safe-top">
         <BackButton label="Back" onClick={() => back({ name: 'history' })} />
         <div className="flex items-start justify-between gap-3">
           <h1 className="min-w-0 text-[28px] font-bold leading-tight">{session.title}</h1>
@@ -224,6 +227,7 @@ export function SessionReview({ id }: { id: string }) {
           })}
         </Card>
       ) : null}
+      <TestResult sessionId={session.id} slots={slots} sets={sets} />
       {work.effortUnknown > 0 ? (
         <p className="mt-2 px-1 text-[13px] text-text-2">
           {work.effortUnknown} work set{work.effortUnknown === 1 ? '' : 's'} without effort
@@ -261,7 +265,7 @@ export function SessionReview({ id }: { id: string }) {
 
       {energy && bodyMass && energy.exercises.length ? (
         <>
-          <SectionTitle>Session energy</SectionTitle>
+          <SectionTitle>Energy used</SectionTitle>
           <Card className="space-y-1.5 text-[14px]">
             <p className="num font-semibold" data-testid="review-energy-estimate">
               Estimated {formatEnergyRange(energy.range, 10)} active kcal
@@ -314,16 +318,14 @@ export function SessionReview({ id }: { id: string }) {
           const ex = getExercise(sl.exerciseId)
           const slotSets = sets.filter((s) => s.slotId === sl.id)
           const exerciseEnergy = energyBySlot.get(sl.id)
+          const skipped = sl.status === 'skipped' ? skipReasonText(sl.skipReason) : null
           return (
             <Card key={sl.id}>
               <div className="flex items-baseline justify-between gap-2">
                 <p className="font-semibold">{ex?.name ?? 'Exercise'}</p>
-                {sl.status === 'skipped' ? (
-                  <Badge tone="warn">
-                    Skipped{sl.skipReason ? `: ${sl.skipReason.replace('-', ' ')}` : ''}
-                  </Badge>
-                ) : null}
+                {sl.status === 'skipped' ? <Badge tone="warn">Skipped</Badge> : null}
               </div>
+              {skipped ? <p className="mt-1 text-[14px] text-text-2">{skipped}</p> : null}
               {exerciseEnergy ? (
                 <p className="num mt-1 text-[13px] text-text-2">
                   Estimated {formatEnergyRange(exerciseEnergy)} active kcal
@@ -381,13 +383,7 @@ export function SessionReview({ id }: { id: string }) {
                         icon="trash"
                         label={`Delete set ${i + 1}`}
                         size="sm"
-                        onClick={async () => {
-                          await deleteSet(ctx(), s.id)
-                          toast({
-                            message: 'Set deleted.',
-                            action: { label: 'Undo', run: () => restoreSet(ctx(), s.id) },
-                          })
-                        }}
+                        onClick={() => void attempt(() => deleteSet(ctx(), s.id).then(() => () => restoreSet(ctx(), s.id)), 'Set deleted.')}
                       />
                     </li>
                   ))}
@@ -408,14 +404,13 @@ export function SessionReview({ id }: { id: string }) {
       <SectionTitle>Notes</SectionTitle>
       <Card className="space-y-3">
         {session.notes ? <p className="text-[15px]">{session.notes}</p> : null}
-        <Field label="Note for next session" htmlFor="rv-next">
+        <Field label="Note for next time" htmlFor="rv-next">
           <TextArea
             id="rv-next"
             value={nextNote ?? session.nextSessionNote ?? ''}
             onChange={(e) => setNextNote(e.target.value)}
             onBlur={() => {
-              if (nextNote !== null)
-                void updateSessionInfo(ctx(), session.id, { nextSessionNote: nextNote })
+              if (nextNote !== null) void attempt(() => updateSessionInfo(ctx(), session.id, { nextSessionNote: nextNote }).then(() => {}), undefined, { failed: 'Could not save the note.' })
             }}
             maxLength={2000}
           />
@@ -431,20 +426,14 @@ export function SessionReview({ id }: { id: string }) {
           onClick={async () => {
             const drafts = draftsFromSession(bundle)
             if (!drafts.length) return toast({ message: 'Nothing to repeat.', tone: 'warn' })
-            try {
-              const s = await startSession(ctx(), {
-                kind: 'repeat',
-                title: session.title,
-                timeBudgetMin: session.timeBudgetMin,
-                slots: drafts,
-              })
-              navigate({ name: 'session', id: s.id })
-            } catch (e) {
-              toast({
-                message: e instanceof RepoError ? e.userMessage : 'Could not start.',
-                tone: 'bad',
-              })
-            }
+            await attempt(
+              async () => {
+                const s = await startSession(ctx(), { kind: 'repeat', title: session.title, timeBudgetMin: session.timeBudgetMin, slots: drafts })
+                navigate({ name: 'session', id: s.id })
+              },
+              undefined,
+              { failed: 'Could not start.' },
+            )
           }}
         >
           Repeat this workout
@@ -493,12 +482,8 @@ export function SessionReview({ id }: { id: string }) {
         tone="danger"
         onCancel={() => setConfirmDelete(false)}
         onConfirm={async () => {
-          await deleteSession(ctx(), session.id)
+          if (!(await attempt(() => deleteSession(ctx(), session.id).then(() => () => restoreSession(ctx(), session.id)), 'Workout deleted.'))) return
           setConfirmDelete(false)
-          toast({
-            message: 'Workout deleted.',
-            action: { label: 'Undo', run: () => restoreSession(ctx(), session.id) },
-          })
           navigate({ name: 'history' }, { replace: true })
         }}
       />
@@ -521,20 +506,8 @@ export function SessionReview({ id }: { id: string }) {
             variant="primary"
             block
             onClick={async () => {
-              try {
-                await saveTemplate(ctx(), {
-                  name: templateName || session.title,
-                  slots: draftsFromSession(bundle),
-                  timeBudgetMin: session.timeBudgetMin,
-                })
-                setTemplateOpen(false)
-                toast({ message: 'Template saved. Find it in Train.', tone: 'good' })
-              } catch (e) {
-                toast({
-                  message: e instanceof RepoError ? e.userMessage : 'Could not save.',
-                  tone: 'bad',
-                })
-              }
+              const save = () => saveTemplate(ctx(), { name: templateName || session.title, slots: draftsFromSession(bundle), timeBudgetMin: session.timeBudgetMin }).then(() => {})
+              if (await attempt(save, 'Template saved. Find it in Train.', { tone: 'good' })) setTemplateOpen(false)
             }}
           >
             Save template

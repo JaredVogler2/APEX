@@ -399,6 +399,24 @@ export interface Inventory {
   readonly kinds: ReadonlySet<CatalogEquipmentKind>
 }
 
+/** Assumed when the athlete hasn't listed any equipment. */
+export const TYPICAL_GYM: Inventory = {
+  kinds: new Set([
+    'barbell',
+    'plates',
+    'rack',
+    'bench',
+    'dumbbells',
+    'cable',
+    'machine-selectorized',
+    'machine-plate-loaded',
+    'bodyweight-station',
+    'band',
+    'ez-bar',
+    'trap-bar',
+  ]),
+}
+
 /** True when every required equipment kind is available. Bodyweight-only exercises always pass. */
 export function equipmentAvailable(e: CatalogExercise, inv: Inventory): boolean {
   return e.equipment.every((k) => inv.kinds.has(k))
@@ -463,7 +481,7 @@ export function substitutes(
     const shared = target.primary.filter((m) => e.primary.includes(m))
     if (shared.length)
       reasons.push(
-        `Trains ${shared.length === target.primary.length ? 'the same prime movers' : 'some of the same prime movers'}`,
+        shared.length === target.primary.length ? 'Same main muscles' : 'Some of the same main muscles',
       )
     if (e.variationOf === target.id || target.variationOf === e.id) reasons.push('Close variation')
     const categoryPenalty =

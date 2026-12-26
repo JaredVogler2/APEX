@@ -3,6 +3,7 @@ import { formatUsd } from '../../../ai/budget'
 import { sessionSpend } from '../../../ai/client'
 import { clearUsage, type AiConfig } from '../../../ai/store'
 import type { useMonthUsage } from '../../../app/useAi'
+import { parseNumber } from '../../../domain/units/number'
 import { Button } from '../../../ui/Button'
 import { Card, Field, SectionTitle, Segmented, Stat, TextInput } from '../../../ui/primitives'
 import { ConfirmSheet } from '../../../ui/Sheet'
@@ -32,8 +33,8 @@ function LimitField({
 }) {
   const [text, setText] = useState(value.toFixed(2))
   const id = useId()
-  const n = Number(text)
-  const ok = text.trim() !== '' && Number.isFinite(n) && n >= 0.01 && n <= max
+  const n = parseNumber(text)
+  const ok = n !== null && n >= 0.01 && n <= max
   return (
     <Field
       label={`${label} (USD)`}
@@ -107,8 +108,9 @@ export function AiBudget({
         </div>
         <p className="text-[13px] text-text-2">
           Every request is checked against these limits before it is sent, assuming the longest
-          possible reply. This is a local safeguard, not a billing cap — set a spend limit in your
-          provider console too.
+          possible reply. A reply that is stopped or breaks off counts at its highest possible cost,
+          because nobody says what it really was. This is a local safeguard, not a billing cap — set
+          a spend limit in your provider console too.
         </p>
         <Button
           size="sm"

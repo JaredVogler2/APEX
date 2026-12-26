@@ -11,6 +11,7 @@ import { CURRENT_SCHEMA_VERSION, DATA_TABLES, upgradeProfileV3, type ApexDB, typ
 import { canonicalJson, decryptString, encryptString, sha256Hex, type Envelope } from './crypto'
 import { RepoError, toRepoError, zodIssues } from './errors'
 import { writeAudit, type RepoCtx } from './repo'
+import { keepOneProgram } from './repositories/programs'
 import { LEGACY_FOCUS_KEY, migrateLegacyTrainingFocus } from './trainingFocusMigration'
 import {
   AuditEventSchema,
@@ -18,6 +19,7 @@ import {
   BodyMetricSchema,
   BodyCompSchema,
   InterventionSchema,
+  PlanEditSchema,
   ProgramSchema,
   CoachThreadSchema,
   CoachMessageSchema,
@@ -73,6 +75,7 @@ export const TABLE_SCHEMAS: Record<DataTable, z.ZodType> = {
   coachMemories: CoachMemorySchema,
   experiments: ExperimentSchema,
   trainingFocuses: TrainingFocusSchema,
+  planEdits: PlanEditSchema,
 }
 
 const PRIMARY_KEY: Partial<Record<DataTable, string>> = { settings: 'key' }
@@ -312,6 +315,8 @@ export function migrateTables(
     if (!out.trainingFocuses) out.trainingFocuses = focus ? [focus] : []
     if (out.settings) out.settings = out.settings.filter((row) => row !== oldFocus)
   }
+  // v8 → v9: plan changes added.
+  if (fromVersion < 9 && !out.planEdits) out.planEdits = []
   return out
 }
 
@@ -479,7 +484,7 @@ export async function applyImport(
   ctx: RepoCtx,
   preview: ImportPreview,
   strategy: ImportStrategy,
-): Promise<{ written: number }> {
+): Promise<{ written: number; plan: string | null }> {
   const { db } = ctx
   if (preview.fileMode !== db.mode) {
     throw new RepoError(
@@ -492,6 +497,8 @@ export async function applyImport(
   if (strategy === 'replace' && !preview.complete)
     throw new RepoError('validation', 'This backup contains only some tables. Choose Merge to restore its records.')
   let written = 0
+  // Named when both sides had a weekly plan, so the athlete knows which one goes on.
+  let plan: string | null = null
   try {
     await db.transaction(
       'rw',
@@ -546,6 +553,7 @@ export async function applyImport(
         const openFocuses = await db.trainingFocuses.where('status').anyOf(['active', 'paused']).count()
         if (openFocuses > 1)
           throw new RepoError('state', 'This import would leave two training focuses open. Close your active focus before merging.')
+        plan = (await keepOneProgram(ctx))?.name ?? null
         await writeAudit(ctx, {
           entity: 'database',
           entityId: db.name,
@@ -558,7 +566,7 @@ export async function applyImport(
   } catch (e) {
     throw toRepoError(e)
   }
-  return { written }
+  return { written, plan }
 }
 
 /** Deletes every training record in the current database (keeps nothing). */

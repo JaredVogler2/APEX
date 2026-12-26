@@ -1,6 +1,6 @@
 import type { Dashboard } from '../analytics/dashboard'
 import { REGION_INFO, type BodyRegionId } from '../body/muscleBalance'
-import { getExercise } from '../catalog/catalog'
+import { getExercise, inSentence } from '../catalog/catalog'
 import type { CatalogEdge } from '../catalog/types'
 import { dayNumber } from '../time/time'
 import type { BenchmarkEvidence, StrengthImbalance } from './benchmarks'
@@ -125,7 +125,7 @@ export function strengthPath(
     ...new Set(phaseEvidence.map((observation) => observation.sessionId)),
   ].slice(0, 100)
   const recorded = observedSessions.length > 0
-  const nextTest = `Repeat ${supportName.toLowerCase()} and ${liftName.toLowerCase()} at the saved setups and rep counts. Record a phase check for ${phaseName.toLowerCase()} at a comparable load in Set details.`
+  const nextTest = `Repeat ${inSentence(supportName)} and ${liftName.toLowerCase()} at the saved setups and rep counts. Record a phase check for ${phaseName.toLowerCase()} at a comparable load in Set details.`
   const alternatives = [
     'Recent workload, fatigue, or a change in setup can affect both benchmarks.',
   ]

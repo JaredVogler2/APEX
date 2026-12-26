@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { getExercise, allExercises } from '../catalog/catalog'
 import { addDays } from '../time/time'
 import { setContribution, tissueExposure, type ExposureSet } from './exposure'
-import { checkExercise, classifySymptom, evaluateSafety, type RestrictionLike, type SymptomLike } from './safety'
+import { checkExercise, classifySymptom, evaluateSafety, soreArea, type RestrictionLike, type SymptomLike } from './safety'
 import { pendingCheckins } from './checkins'
 import { suggestConditioning } from './conditioning'
 
@@ -64,6 +64,15 @@ describe('tissue exposure', () => {
     // Skip the latest session: the last 7 days hold nothing against a usual of 2/week.
     const dropped = steady.filter((x) => x.localDate !== '2026-11-28')
     expect(tissueExposure(dropped, getExercise, '2026-12-02').get('patellar-tendon')!.status).toBe('below')
+  })
+
+  it('before today’s workout, a day that isn’t over doesn’t make the week look light', () => {
+    // Heavy Mondays, light Thursdays; it is Monday morning again.
+    const sets = [0, 7, 14, 21, 28].flatMap((d) => [...[1, 2, 3].map(() => X('leg-extension', addDays('2026-10-26', d))), X('leg-extension', addDays('2026-10-29', d))])
+    const morning = tissueExposure(sets, getExercise, '2026-11-30').get('patellar-tendon')!
+    expect(morning).toMatchObject({ recent7Units: 4, status: 'in-range' })
+    const trained = tissueExposure([...sets, X('leg-extension', '2026-11-30')], getExercise, '2026-11-30').get('patellar-tendon')!
+    expect(trained.recent7Units).toBe(2)
   })
 })
 
@@ -133,6 +142,17 @@ describe('symptom safety rules', () => {
     expect(checkExercise(getExercise('deadlift')!, c)).toMatchObject({ mode: 'hold', maxLoadKg: 140 })
     expect(checkExercise(getExercise('bench-press')!, c)).toMatchObject({ mode: 'ok', maxLoadKg: null })
     expect(evaluateSafety([], [R({ active: false, exerciseIds: ['dip'] })], '2026-11-28').blockedExerciseIds.size).toBe(0)
+  })
+
+  it('names the area a check-in protects, and never blames one for a restriction', () => {
+    const R = (over: Partial<RestrictionLike>): RestrictionLike => ({ id: 'r', regions: [], exerciseIds: [], patterns: [], rule: 'avoid', maxLoadKg: null, startsOn: '2026-11-01', reviewOn: null, active: true, origin: 'self', deletedAt: null, ...over })
+    const sore = evaluateSafety([SY('shoulder', '2026-11-28', 1), SY('elbow', '2026-11-28', 8)], [R({ exerciseIds: ['dip'] }), R({ id: 'r2', regions: ['knee'] })], '2026-11-28')
+    expect(soreArea(getExercise('bench-press')!, sore)).toBe('elbow')
+    expect(soreArea(getExercise('dip')!, sore)).toBeNull()
+    // The knee is off limits because of a restriction, not a check-in.
+    expect(checkExercise(getExercise('back-squat')!, sore).mode).toBe('blocked')
+    expect(soreArea(getExercise('back-squat')!, sore)).toBeNull()
+    expect(soreArea(getExercise('face-pull')!, evaluateSafety([], [], '2026-11-28'))).toBeNull()
   })
 })
 

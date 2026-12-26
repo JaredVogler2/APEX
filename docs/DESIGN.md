@@ -40,22 +40,25 @@ Radius 12/16/20/24 px; spacing on a 4 px grid; motion 120–220 ms, off under re
 
 ## Information architecture
 Bottom navigation (5 tabs): **Home · Train · Progress · Coach · Settings**. Resilience is reached
-from Train ("Tendon & recovery") and Progress ("Resilience"), and from Home when a check-in is due.
-An active workout shows a persistent "In progress" bar above the nav on every tab.
+from Train ("Tendon & recovery"), Progress ("Resilience") and its card on Home. Home opens with
+today's workout and its Start button, then what needs attention and the goals. Goals have their own
+screen, one tap from Home and Progress and in the sidebar on wide screens. An active workout shows a persistent "In progress" bar above the
+nav on every other tab.
 
 ## Core journeys (wireflow)
 ```mermaid
 flowchart TD
   L[First launch] --> W[Welcome: Start · Explore demo]
-  W -->|Start| G[Goal: 1,000 lb total + 315 bench preset · units]
+  W -->|Start| G[Goal: 1,000 lb total + 315 bench preset, own numbers, or train every week · units]
   G --> A[About you — every field skippable]
   A --> B[Known lifts? weight × reps or Skip/calibrate]
   B --> E[Equipment preset: commercial / home / custom]
   E --> H[Home]
   W -->|Explore demo| D[Demo database, banner 'Demo data']
-  H -->|Start today's plan| P[Plan preview: time breakdown · trade-offs]
-  P -->|Start| R[Session runner]
-  H -->|Quick session| R
+  H -->|Start| R[Session runner]
+  H -->|Pick another day, change| P[Plan: time breakdown · trade-offs]
+  P -->|Start| R
+  H -->|Quick workout| R
   R -->|Log set| T[Rest timer sheet · Undo · details]
   T --> R
   R -->|End| V[Session review: PRs · duration · next-session note]
@@ -70,24 +73,26 @@ flowchart TD
   S --> AI[AI coach: off by default · gateway · consent · budget]
 ```
 
-## Session runner layout (portrait, thumb zone at bottom)
+## Session runner layout (portrait, one button in the thumb zone)
 ```
 ┌──────────────────────────────┐
-│ 18:42 elapsed · ~31 min left ⋯│  header: time vs budget, menu (pause/end/budget/reorder)
-│ BENCH PRESS          Set 2/4 │  exercise + role chip
-│ Target 230 × 5 · RIR 2       │  prescription (planned)
-│ Last 225 × 5 @2 · Nov 21     │  previous comparable set
+│ ⌄   Bench heavy + squat   ✦ ⋯│  minimise · title · Ask APEX · menu
+│    18:42 · ~31 min left ⌄    │  tap to change the time
+│ (Bench 3/10)(Squat 0/6) ⏸ ✕ │  exercises · Pause · Cancel
 ├──────────────────────────────┤
-│      [ − ]  230 lb  [ + ]    │  weight stepper (tap value → keypad); plate chip below
-│       45 25 10 / side        │
-│      [ − ]   5 reps [ + ]    │  reps stepper (or hold timer for timed sets)
-│  RIR  0  1  2  3  4+         │  optional effort chips
-│ ┌──────────────────────────┐ │
-│ │        LOG SET           │ │  64 px primary button
-│ └──────────────────────────┘ │
+│ [pic] Bench press          ⇄ │  how-to · name · swap
+│       Last: 225 × 5 · Nov 21 │  previous comparable set
+│ ✓45×8 ✓95×5 [135×3] 185×2 …+ │  every set: done, current, planned
+│ Set 3 of 10     Warm-up ⌄    │
+│      [ − ]  135 lb  [ + ]    │  weight; plates and kg below
+│      [ − ]    3     [ + ]    │  reps (or the hold clock)
+│ Reps left 0 1 2 3 4 5+       │  optional effort
+├──────────────────────────────┤
+│ 1:12 Rest        −15 +15 Skip│  the bar: always in view
+│ ↺  │  LOG SET 3 · 135 lb × 3 │  Undo · the one next step
 └──────────────────────────────┘
-After logging: rest sheet (big countdown, −15/+15, skip, next set preview, Undo, Add details).
 ```
+See ADR 0023.
 
 ## Empty, loading and error states
 Skeletons for async panels; empty states say what will appear and the one action that creates it

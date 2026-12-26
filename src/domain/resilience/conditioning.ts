@@ -11,12 +11,17 @@ import { estimateItem } from '../timing/timeModel'
 import { defaultPrescription } from '../session/drafts'
 import type { TissueExposure } from './exposure'
 import { checkExercise, type SafetyConstraints } from './safety'
+import { targetsTissue } from './targets'
 
 export const LIFT_TISSUES: Record<'bench' | 'squat' | 'deadlift', readonly TissueId[]> = {
   bench: ['distal-triceps', 'pec-tendon', 'rotator-cuff'],
   squat: ['patellar-tendon', 'quadriceps-tendon', 'adductor-tendons'],
   deadlift: ['proximal-hamstring', 'wrist-finger-flexors'],
 }
+
+/** Lifts whose tendons an exercise targets. */
+export const tendonLiftsOf = (ex: CatalogExercise | undefined): ('bench' | 'squat' | 'deadlift')[] =>
+  (['bench', 'squat', 'deadlift'] as const).filter((lift) => LIFT_TISSUES[lift].some((t) => targetsTissue(ex, t)))
 
 export interface ConditioningSuggestion {
   exercise: CatalogExercise
@@ -35,6 +40,8 @@ export function suggestConditioning(args: {
   liftContext?: 'today' | 'general'
   maxSec?: number
   maxItems?: number
+  /** Tendons the weekly plan already takes care of. */
+  covered?: ReadonlySet<TissueId>
 }): ConditioningSuggestion[] {
   const maxSec = args.maxSec ?? 8 * 60
   const maxItems = args.maxItems ?? 2
@@ -49,6 +56,7 @@ export function suggestConditioning(args: {
     if (!e.targetedRecent) bump(t, (score.get(t)?.s ?? 0) + 1, 'No targeted work in 2 weeks')
     if (e.status === 'gap') bump(t, 2.5, 'Exposure gap — keep tissues used to load')
   }
+  for (const t of args.covered ?? []) score.delete(t)
   for (const [t] of args.constraints.tissueLimits) score.delete(t)
   for (const t of args.constraints.holdTissues) score.delete(t)
 

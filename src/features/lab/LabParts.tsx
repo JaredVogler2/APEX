@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useDb } from '../../app/db-context'
+import { useAttempt } from '../../app/useAttempt'
 import { decideExperiment, updateReported } from '../../data/repositories/experiments'
 import { RepoError } from '../../data/errors'
 import type { Experiment } from '../../data/records'
@@ -104,7 +105,7 @@ export function AnalysisSummary({
       <div className="flex flex-wrap items-center gap-2">
         <Badge tone={VERDICT_TONE[a.verdict]}>{VERDICT_LABEL[a.verdict]}</Badge>
         <span className="text-[13px] text-text-2">
-          {a.baseline.n} sessions before · {a.follow.n} after
+          {a.baseline.n} workouts before · {a.follow.n} after
         </span>
       </div>
       <p className="text-[15px]" data-testid="experiment-headline">
@@ -118,8 +119,8 @@ export function AnalysisSummary({
 
 export function Cautions({ a }: { a: Analysis }) {
   return (
-    <details className="rounded-2xl bg-surface-2 p-3 text-[14px]">
-      <summary className="min-h-8 cursor-pointer font-semibold">Why APEX is careful here</summary>
+    <details className="rounded-2xl bg-surface-2 px-3 text-[14px] open:pb-3">
+      <summary className="min-h-11 cursor-pointer py-3 font-semibold">Why APEX is careful here</summary>
       <ul className="mt-2 list-disc space-y-1 pl-5 text-text-2">
         {a.cautions.map((c) => (
           <li key={c}>{c}</li>
@@ -145,10 +146,11 @@ export function ReviewSheet({
 }) {
   const { ctx } = useDb()
   const toast = useToast()
+  const attempt = useAttempt()
   const [busy, setBusy] = useState(false)
   const r = exp.reported
   const set = (patch: Partial<Experiment['reported']>) =>
-    void updateReported(ctx(), exp.id, { ...r, ...patch })
+    void attempt(() => updateReported(ctx(), exp.id, { ...r, ...patch }))
   const decide = async (decision: 'keep' | 'modify' | 'revert') => {
     setBusy(true)
     try {
@@ -182,13 +184,13 @@ export function ReviewSheet({
     [
       'Before (median)',
       analysis.baseline.medianKg !== null
-        ? `${formatKg(analysis.baseline.medianKg)} · ${analysis.baseline.n} sessions`
+        ? `${formatKg(analysis.baseline.medianKg)} · ${analysis.baseline.n} workouts`
         : '—',
     ],
     [
       'After (median)',
       analysis.follow.medianKg !== null
-        ? `${formatKg(analysis.follow.medianKg)} · ${analysis.follow.n} sessions`
+        ? `${formatKg(analysis.follow.medianKg)} · ${analysis.follow.n} workouts`
         : '—',
     ],
     [
@@ -201,7 +203,7 @@ export function ReviewSheet({
       'Earlier trend',
       analysis.baseline.trendKgPerWeek !== null
         ? `${analysis.baseline.trendKgPerWeek >= 0 ? '+' : '−'}${formatKg(Math.abs(analysis.baseline.trendKgPerWeek))}/week${analysis.baseline.trendUsed ? ' (subtracted)' : ' (too noisy to use)'}`
-        : 'not enough sessions',
+        : 'not enough workouts',
     ],
   ]
   return (

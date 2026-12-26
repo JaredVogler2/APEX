@@ -5,6 +5,7 @@
  * There is no direct Apple Health connection — the athlete exports the file themselves.
  */
 import { dayNumber, isLocalDate, localDateOf, type LocalDate } from '../time/time'
+import { parseNumber } from '../units/number'
 
 export interface WeighIn {
   localDate: LocalDate
@@ -116,8 +117,8 @@ export function parseWeightCsv(
       continue
     }
     const raw = (cells[weightCol] ?? '').replace(/"/g, '')
-    const num = Number(sep === ';' ? raw.replace(',', '.') : raw.replace(/[^0-9.]/g, ''))
-    if (!Number.isFinite(num) || num <= 0) {
+    const num = parseNumber(raw.replace(/[a-z]/gi, ''))
+    if (num === null || num <= 0) {
       skip(`No weight value: ${raw || '(empty)'}`)
       continue
     }

@@ -3,7 +3,9 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { useDb, useProfile } from '../../app/db-context'
 import { navigate } from '../../app/router'
 import { useDashboard } from '../../app/useDashboard'
+import { useActiveGoals } from '../../app/useGoals'
 import { usePlateau } from '../../app/usePlateau'
+import { useTodayPlan } from '../../app/useToday'
 import { intentDef, starterIntents, type IntentCall } from '../../coach/intents'
 import { listThreads } from '../../data/repositories/coach'
 import { deterministicInsights, type Insight } from '../../domain/coach/insights'
@@ -19,6 +21,7 @@ import {
   Skeleton,
   TextInput,
 } from '../../ui/primitives'
+import { WeeklyReviewCard } from '../review/WeeklyReviewCard'
 import { AiStatusCard } from './AiStatusCard'
 import { stopCoach, useCoachRun } from './coachService'
 import { MemoryCard } from './MemoryCard'
@@ -43,25 +46,29 @@ export function CoachScreen() {
   const profile = useProfile()
   const dash = useDashboard()
   const plateau = usePlateau()
+  const goals = useActiveGoals()
+  const planner = useTodayPlan().state
   const flow = useAskFlow()
   const run = useCoachRun()
   const threads = useLiveQuery(() => listThreads(db), [db])
   const [text, setText] = useState('')
   const inputId = useId()
-  const insights = dash
+  const ready = dash && plateau && planner && goals
+  const week = planner?.review
+  const insights = ready
     ? deterministicInsights(dash, {
         unit: profile?.unitSystem ?? 'lb',
         daysPerWeek: profile?.trainingDaysPerWeek ?? null,
+        week: week ? { done: week.done, target: week.target, next: week.nextDay.label } : null,
+        reports: plateau.reports,
       })
     : null
-  const starters = dash
-    ? starterIntents({
-        dashboard: dash,
-        plateau,
-        profile: profile ?? null,
-        planner: profile ? {} : null,
-      })
-    : []
+  const starters = ready
+    ? starterIntents(
+        { dashboard: dash, plateau, profile: profile ?? null, planner, goals },
+        Math.round(planner.input.budgetMin),
+      )
+    : null
 
   return (
     <div className="mx-auto max-w-3xl px-4 pb-10">
@@ -74,14 +81,16 @@ export function CoachScreen() {
         }
       />
 
-      <Card className="mt-2 space-y-4 border border-accent/20 bg-linear-to-br from-accent-soft/55 to-surface">
+      <WeeklyReviewCard planner={planner} />
+
+      <Card className="mt-3 space-y-4 border border-accent/20 bg-linear-to-br from-accent-soft/55 to-surface">
         <div className="flex items-center gap-3">
           <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-accent-soft text-accent-ink">
             <Icon name="sparkles" size={22} />
           </span>
           <h2 className="text-[21px] font-bold tracking-tight">Ask APEX</h2>
         </div>
-        {!dash ? (
+        {!starters ? (
           <Skeleton className="h-20" />
         ) : (
           <div
@@ -211,10 +220,10 @@ export function CoachScreen() {
                           if (a.route === 'lift')
                             navigate({ name: 'lift', key: a.liftKey ?? 'bench' })
                           else if (a.route === 'goals')
-                            navigate({ name: 'settings-section', section: 'goals' })
+                            navigate({ name: 'goals' })
                           else if (a.route === 'train') navigate({ name: 'train' })
                           else if (a.route === 'body') navigate({ name: 'body' })
-                          else navigate({ name: 'progress' })
+                          else navigate({ name: 'plateau' })
                         }}
                       >
                         {i.action.label}

@@ -167,7 +167,7 @@ export function analyzeExperiment(input: AnalysisInput): Analysis {
   const cautions: string[] = []
   if (excluded)
     cautions.push(
-      `${excluded} session${excluded === 1 ? '' : 's'} with a different setup or standard ${excluded === 1 ? 'was' : 'were'} left out — only comparable sets count.`,
+      `${excluded} workout${excluded === 1 ? '' : 's'} with a different setup or standard ${excluded === 1 ? 'was' : 'were'} left out — only comparable sets count.`,
     )
 
   const bVals = B.map((p) => p.e1rm!)
@@ -191,7 +191,7 @@ export function analyzeExperiment(input: AnalysisInput): Analysis {
       .join(' and ')
     return {
       verdict: 'insufficient',
-      headline: `Not enough comparable sessions yet: ${B.length} before, ${F.length} after (need ${minN} each).`,
+      headline: `Not enough comparable workouts yet: ${B.length} before, ${F.length} after (need ${minN} each).`,
       baseline: base,
       follow: fol,
       effectKg: null,
@@ -282,7 +282,7 @@ export function analyzeExperiment(input: AnalysisInput): Analysis {
     )
   else if (B.length < 5)
     cautions.push(
-      'Too few baseline sessions to estimate a trend; continued progress could look like an effect.',
+      'Too few baseline workouts to estimate a trend; continued progress could look like an effect.',
     )
   cautions.push(
     'One athlete, no control: a change after the experiment is not proof the experiment caused it.',
@@ -318,7 +318,7 @@ export function analyzeExperiment(input: AnalysisInput): Analysis {
     cautions,
     needs:
       verdict === 'inconclusive' && !major.length
-        ? 'More follow-up sessions would narrow the range.'
+        ? 'More follow-up workouts would narrow the range.'
         : null,
   }
 }
@@ -400,7 +400,7 @@ export const EXPERIMENT_TEMPLATES: readonly ExperimentTemplate[] = [
       `Progress the ${l} with the smallest available jumps; keep the plan otherwise unchanged.`,
     weeks: 4,
     planChange: { kind: 'smaller-increments', exerciseId: null },
-    safety: 'Progression only when the previous session hit its target.',
+    safety: 'Progression only when the previous workout hit its target.',
   },
   {
     id: 'accessory-swap',
@@ -409,7 +409,7 @@ export const EXPERIMENT_TEMPLATES: readonly ExperimentTemplate[] = [
     title: (l) => `Add a ${l} support exercise`,
     hypothesis: (l) => `A targeted support exercise helps my ${l}.`,
     change: (l) =>
-      `Your plan adds the support exercise you choose to sessions with the ${l}, at moderate effort.`,
+      `Your plan adds the support exercise you choose to workouts with the ${l}, at moderate effort.`,
     weeks: 4,
     planChange: { kind: 'accessory', exerciseId: null },
     safety: 'Moderate effort (2–3 reps in reserve); stop if it causes symptoms.',

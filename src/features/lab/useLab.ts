@@ -2,16 +2,17 @@ import { useMemo } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useDb, useProfile } from '../../app/db-context'
 import { useDashboard } from '../../app/useDashboard'
-import { usePlateau } from '../../app/usePlateau'
+import { usePlateauOnPlan } from '../../app/usePlateau'
+import { useTodayPlan } from '../../app/useToday'
 import { useResilience } from '../../app/useResilience'
 import { listExperiments } from '../../data/repositories/experiments'
-import { listPrograms } from '../../data/repositories/programs'
+import { activeProgram, listPrograms } from '../../data/repositories/programs'
 import type { Experiment } from '../../data/records'
 import { allExercises, getExercise } from '../../domain/catalog/catalog'
 import { supportersOf } from '../../domain/catalog/graph'
 import { experimentBlocked, type Analysis, type LiftKey } from '../../domain/lab/experiment'
 import { transferAssociations, type TransferReport } from '../../domain/lab/transfer'
-import { defaultTemplate, templateById } from '../../domain/planner/templates'
+import { defaultTemplate, levelOf, templateById } from '../../domain/planner/templates'
 import { checkExercise } from '../../domain/resilience/safety'
 import { addDays, dayNumber, type LocalDate } from '../../domain/time/time'
 import { analysisFor, LIFT_EXERCISE } from '../../app/labAnalysis'
@@ -41,17 +42,14 @@ export function useLab() {
   const unit: MassUnit = profile?.unitSystem ?? 'lb'
   const dash = useDashboard()
   const res = useResilience()
-  const plateau = usePlateau()
+  const plateau = usePlateauOnPlan(useTodayPlan().state)
   const experiments = useLiveQuery(() => listExperiments(db), [db])
   const programs = useLiveQuery(() => listPrograms(db), [db])
-  const active = programs?.find((p) => p.status === 'active' && p.deletedAt === null) ?? null
+  const active = programs ? activeProgram(programs) : null
   /** The weekly plan's template (the planner's default when no plan was chosen). */
   const planTemplate = profile
     ? (active && templateById(active.templateId)) ||
-      defaultTemplate(
-        profile.experience === 'new' ? 'novice' : profile.experience,
-        profile.trainingDaysPerWeek,
-      )
+      defaultTemplate(levelOf(profile.experience), profile.trainingDaysPerWeek)
     : null
   const asOf = dash?.asOf ?? null
   const supportIds = useMemo(() => {
@@ -119,7 +117,7 @@ export function useLab() {
     return (
       l?.points.filter(
         (p) =>
-          p.e1rm !== null &&
+          p.estimate !== null &&
           dayNumber(p.localDate) >= from &&
           dayNumber(p.localDate) < dayNumber(dash.asOf),
       ).length ?? 0
@@ -131,7 +129,7 @@ export function useLab() {
     const l = dash.lifts.find((x) => x.lift === lift)
     if (!l) return null
     return transferAssociations({
-      main: l.points.map((p) => ({ localDate: p.localDate, e1rm: p.e1rm })),
+      main: l.points.map((p) => ({ localDate: p.localDate, e1rm: p.estimate })),
       candidates: supportIds[lift].map((id) => ({
         exerciseId: id,
         name: getExercise(id)?.name ?? id,

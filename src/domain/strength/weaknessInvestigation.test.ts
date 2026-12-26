@@ -287,4 +287,12 @@ describe('goal weakness investigation', () => {
     })
     expect(investigateWeaknesses(dashboard([], []), {}).nextCheck).toBeNull()
   })
+
+  it('does not ask for a first baseline when the lift is already in the log', () => {
+    const empty = investigateWeaknesses(dashboard([], ['bench']), {})
+    expect(empty.hasBaseline).toBe(false)
+    expect(empty.nextCheck!.title).toBe('Log a bench press baseline')
+    const logged = investigateWeaknesses(dashboard([20, 13, 6].map((age) => set('bench-press', age, 100, { standard: { pause: 'paused', gear: 'raw' } })), ['bench']), {})
+    expect(logged).toMatchObject({ candidates: [], hasBaseline: true, nextCheck: { title: 'Note where a hard bench press slows down', stage: 'phase' } })
+  })
 })

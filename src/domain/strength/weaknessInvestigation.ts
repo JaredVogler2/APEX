@@ -50,6 +50,8 @@ export interface WeaknessInvestigation {
   pendingGoals: string[]
   candidates: WeaknessInvestigationCandidate[]
   nextCheck: WeaknessCheck | null
+  /** Every lift behind an open goal has a recent estimate, so "log a baseline first" would be wrong. */
+  hasBaseline: boolean
 }
 
 interface StoredCheck {
@@ -526,7 +528,7 @@ function phaseLink(route: EvaluatedRoute): WeaknessPathLink {
   const text = phase.legacy
     ? `${phase.limited.length} workouts reported brace loss. The exact phase and effort still need a check.`
     : phaseSessions.length
-      ? `${phase.limited.length} limited and ${phase.controlled.length} controlled sessions${phase.measured ? ' at comparable recorded load, reps and effort' : ' on the recorded setup'}.`
+      ? `${phase.limited.length} limited and ${phase.controlled.length} controlled workouts${phase.measured ? ' at comparable recorded load, reps and effort' : ' on the recorded setup'}.`
       : 'Log whether this phase is controlled or limited at comparable load, reps and effort.'
   return {
     from: phaseLabel(terminal),
@@ -823,15 +825,16 @@ function directCandidate(priority: GoalPriority): WeaknessInvestigationCandidate
   }
 }
 
+const hasEstimate = (dash: Dashboard, lift: LiftGroup) =>
+  dash.lifts.find((entry) => entry.lift === lift)?.now?.from === 'log'
+
 function baselineCheck(
   dash: Dashboard,
   importance: ReadonlyMap<LiftGroup, number>,
 ): WeaknessCheck | null {
   const lift = [...importance.keys()].sort((a, b) => {
-    const prior = (group: LiftGroup) =>
-      dash.lifts.find((entry) => entry.lift === group)?.latestE1rm != null
     return (
-      Number(prior(a)) - Number(prior(b)) ||
+      Number(hasEstimate(dash, a)) - Number(hasEstimate(dash, b)) ||
       importance.get(b)! - importance.get(a)! ||
       a.localeCompare(b)
     )
@@ -839,13 +842,16 @@ function baselineCheck(
   if (!lift) return null
   const key = dash.lifts.find((entry) => entry.lift === lift)?.keys[0]
   const exerciseId = key ? parseComparableKey(key).exerciseId : LIFT_EXERCISE[lift]
+  const lower = LIFT_NAMES[lift].toLowerCase()
+  const logged = hasEstimate(dash, lift)
   return {
     id: `baseline:${key ?? lift}`,
     exerciseId,
     stage: 'phase',
-    title: `Log a ${LIFT_NAMES[lift].toLowerCase()} baseline`,
-    instructions:
-      'On normal work sets, keep the same setup and record load, reps and reps in reserve. If a phase slows or feels unstable, mark it in Set details. Repeat on another day to see whether it recurs.',
+    title: logged ? `Note where a hard ${lower} slows down` : `Log a ${lower} baseline`,
+    instructions: logged
+      ? 'After a hard set, open Set details and mark the part that slowed or felt unstable. The same place on two days points to what limits the lift.'
+      : 'On normal work sets, keep the same setup and record load, reps and reps in reserve. If a phase slows or feels unstable, mark it in Set details. Repeat on another day to see whether it recurs.',
     measurements: [
       {
         id: `lift:${key ?? lift}`,
@@ -905,6 +911,7 @@ export function investigateWeaknesses(
     pendingGoals: base.pendingGoals,
     candidates,
     nextCheck: candidates[0]?.check ?? baselineCheck(dash, importance),
+    hasBaseline: importance.size > 0 && [...importance.keys()].every((lift) => hasEstimate(dash, lift)),
   }
 }
 

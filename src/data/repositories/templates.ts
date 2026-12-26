@@ -1,7 +1,7 @@
 import type { ApexDB } from '../db'
 import { RepoError } from '../errors'
 import type { SlotDraft, Template } from '../records'
-import { baseMeta, tx, validate, writeAudit, type RepoCtx } from '../repo'
+import { baseMeta, tx, updateRecord, validate, writeAudit, type RepoCtx } from '../repo'
 import { TemplateSchema } from '../schema'
 
 export async function listTemplates(db: ApexDB): Promise<Template[]> {
@@ -57,4 +57,8 @@ export async function deleteTemplate(ctx: RepoCtx, id: string): Promise<void> {
       summary: `Deleted template ${t.name}`,
     })
   })
+}
+
+export async function restoreTemplate(ctx: RepoCtx, id: string): Promise<void> {
+  await updateRecord(ctx, ctx.db.templates, TemplateSchema, id, () => ({ deletedAt: null }), { entity: 'template', summary: 'Restored template (undo)' })
 }

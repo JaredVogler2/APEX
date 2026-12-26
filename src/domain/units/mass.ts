@@ -70,6 +70,8 @@ export function displayMass(
   return Math.round(v * f) / f
 }
 
+const withCommas = (s: string) => s.replace(/^-?\d+/, (whole) => whole.replace(/\B(?=(\d{3})+$)/g, ','))
+
 export function formatMass(
   kg: number | null | undefined,
   unit: MassUnit,
@@ -78,7 +80,20 @@ export function formatMass(
   if (kg === null || kg === undefined || !Number.isFinite(kg)) return '—'
   const v = displayMass(kg, unit, opts.entered ?? null, opts.decimals ?? 1)
   const s = Number.isInteger(v) ? v.toString() : v.toFixed(opts.decimals ?? 1).replace(/\.?0+$/, '')
-  return opts.withUnit === false ? s : `${s} ${unit}`
+  // Without a unit the text may end up in a number field, where a comma would break it.
+  return opts.withUnit === false ? s : `${withCommas(s)} ${unit}`
+}
+
+/** An estimate, in whole numbers from 50 up: it isn't more exact than that. */
+export const formatEstimate = (kg: number, unit: MassUnit): string => formatMass(kg, unit, { decimals: fromKg(kg, unit) >= 50 ? 0 : 1 })
+
+/** How far an estimate is from its target, as exact as the estimate itself. */
+export const formatToGo = (kg: number, unit: MassUnit): string => formatMass(kg, unit, { decimals: fromKg(kg, unit) >= 1 ? 0 : 1 })
+
+/** A weekly trend: "+1.9 lb/week", or "steady" when it would read as zero. */
+export function formatTrend(perWeekKg: number, unit: MassUnit): string {
+  const v = Math.round(Math.abs(fromKg(perWeekKg, unit)) * 10) / 10
+  return v === 0 ? 'steady' : `${perWeekKg > 0 ? '+' : '−'}${v} ${unit}/week`
 }
 
 /** Default plate-friendly increments by unit. */

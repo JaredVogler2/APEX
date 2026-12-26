@@ -209,7 +209,9 @@ export function WeaknessInvestigation({
             {result.candidates.length
               ? 'Trace what may be limiting your lifts and see what to test next.'
               : check
-                ? 'Start with a comparable baseline for a lift in your goals.'
+                ? result.hasBaseline
+                  ? 'No weak link shows in your log right now.'
+                  : 'Start with a comparable baseline for a lift in your goals.'
                 : 'Log new comparable sets to reassess the results saved in Focus history.'}
           </p>
         </div>
@@ -284,8 +286,9 @@ export function WeaknessInvestigation({
               </>
             ) : (
               <p className="text-sm text-text-2">
-                Once you log comparable working sets, APEX can check how progress on supporting
-                movements relates to {result.pendingGoals.join(' and ')}.
+                {result.hasBaseline
+                  ? `One shows when a supporting exercise falls behind its own level, or when hard sets slow in the same place twice. APEX keeps checking for ${result.pendingGoals.join(' and ')}.`
+                  : `Once you log comparable working sets, APEX can check how progress on supporting movements relates to ${result.pendingGoals.join(' and ')}.`}
               </p>
             )}
             {check ? <InvestigationCheckDetails check={check} /> : null}

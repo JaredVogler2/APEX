@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { cmToFtIn, ftInToCm, LIMITS } from '../../domain/body/composition'
+import { numberChars, parseNumber } from '../../domain/units/number'
 import { TextInput } from '../../ui/primitives'
 
 /**
@@ -52,13 +53,13 @@ export function HeightField({
           <TextInput id={`${id}-ft`} inputMode="numeric" value={text.ft} onChange={(e) => update({ ...text, ft: e.target.value.replace(/[^\d]/g, '').slice(0, 1) })} placeholder="5" className="w-20 text-center" aria-describedby={`${id}-u1`} />
           <span id={`${id}-u1`} className="text-[15px] text-text-2">ft</span>
           <label htmlFor={`${id}-in`} className="sr-only">Inches</label>
-          <TextInput id={`${id}-in`} inputMode="decimal" value={text.inch} onChange={(e) => update({ ...text, inch: e.target.value.replace(/[^\d.]/g, '').slice(0, 4) })} placeholder="11" className="w-20 text-center" aria-describedby={`${id}-u2`} />
+          <TextInput id={`${id}-in`} inputMode="decimal" value={text.inch} onChange={(e) => update({ ...text, inch: numberChars(e.target.value, 4) })} placeholder="11" className="w-20 text-center" aria-describedby={`${id}-u2`} />
           <span id={`${id}-u2`} className="text-[15px] text-text-2">in</span>
         </div>
       ) : (
         <div className="flex items-center gap-2">
           <label htmlFor={`${id}-cm`} className="sr-only">Centimetres</label>
-          <TextInput id={`${id}-cm`} inputMode="decimal" value={text.cm} onChange={(e) => update({ ...text, cm: e.target.value.replace(/[^\d.]/g, '').slice(0, 5) })} placeholder="180" className="w-28 text-center" />
+          <TextInput id={`${id}-cm`} inputMode="decimal" value={text.cm} onChange={(e) => update({ ...text, cm: numberChars(e.target.value, 5) })} placeholder="180" className="w-28 text-center" />
           <span className="text-[15px] text-text-2">cm</span>
         </div>
       )}
@@ -69,13 +70,13 @@ export function HeightField({
 
 function parse(t: { ft: string; inch: string; cm: string }, system: 'imperial' | 'metric'): number | null {
   if (system === 'metric') {
-    const cm = Number(t.cm)
-    return t.cm !== '' && Number.isFinite(cm) && cm >= LIMITS.heightCm.min && cm <= LIMITS.heightCm.max ? cm : null
+    const cm = parseNumber(t.cm)
+    return cm !== null && cm >= LIMITS.heightCm.min && cm <= LIMITS.heightCm.max ? cm : null
   }
   if (t.ft === '') return null
   const ft = Number(t.ft)
-  const inch = t.inch === '' ? 0 : Number(t.inch)
-  if (!Number.isFinite(ft) || !Number.isFinite(inch) || inch < 0 || inch >= 12) return null
+  const inch = t.inch === '' ? 0 : parseNumber(t.inch)
+  if (inch === null || inch < 0 || inch >= 12) return null
   const cm = ftInToCm(ft, inch)
   return cm >= LIMITS.heightCm.min && cm <= LIMITS.heightCm.max ? cm : null
 }

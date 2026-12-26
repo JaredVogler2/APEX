@@ -21,7 +21,7 @@ export function TodayFocusCard({ focus, asOf }: { focus: TrainingFocus; asOf: Lo
         : checking ? 'Weakness check' : 'Training focus'
 
   return (
-    <Link to={{ name: 'progress', ...(checking ? { investigation: true } : {}) }} className="card mt-4 flex min-h-16 items-center gap-3 p-3.5">
+    <Link to={{ name: 'weak-links' }} className="card mt-4 flex min-h-16 items-center gap-3 p-3.5">
       <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent-ink">
         <Icon name={paused ? 'pause' : reviewDue ? 'clipboardList' : 'target'} size={20} />
       </span>

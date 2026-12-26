@@ -81,7 +81,7 @@ test.describe('Strength lab', () => {
     await expect(card).toContainText('plan changed')
     await expect(card).toContainText('Active')
     await expect(card.getByTestId('experiment-headline')).toContainText(
-      'Not enough comparable sessions yet',
+      'Not enough comparable workouts yet',
     )
     expect(await planChanges(page)).toEqual([{ kind: 'smaller-increments', status: 'active' }])
 
@@ -110,7 +110,7 @@ test.describe('Strength lab', () => {
     await turnOnLab(page)
     const compare = page.getByTestId('compare-plans')
     await compare.getByLabel('Alternative plan').selectOption('apex-4')
-    await expect(compare.getByRole('row', { name: /Sessions per week/ })).toContainText('4')
+    await expect(compare.getByRole('row', { name: /Workouts per week/ })).toContainText('4')
     await expect(compare).toContainText('does not predict strength gains')
     await expect(page.getByTestId('transfer')).toContainText('Exploratory')
     let r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()

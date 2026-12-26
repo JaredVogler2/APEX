@@ -28,6 +28,7 @@ import type {
   BodyComp,
   Intervention,
   Program,
+  PlanEditRecord,
   CoachThread,
   CoachMessage,
   CoachMemory,
@@ -90,7 +91,10 @@ export const SCHEMA_V8 = {
   trainingFocuses: 'id, status, startedOn, updatedAt',
 } as const
 
-export const CURRENT_SCHEMA_VERSION = 8
+/** v9: changes to the weekly plan. Additive. */
+export const SCHEMA_V9 = { ...SCHEMA_V8, planEdits: 'id, status, startedOn' } as const
+
+export const CURRENT_SCHEMA_VERSION = 9
 
 /** v2 → v3 data change, shared by the IndexedDB upgrade and file import. */
 export function upgradeProfileV3<T extends Record<string, unknown>>(p: T): T & { heightCm: number | null } {
@@ -122,6 +126,7 @@ export class ApexDB extends Dexie {
   coachMemories!: EntityTable<CoachMemory, 'id'>
   experiments!: EntityTable<Experiment, 'id'>
   trainingFocuses!: EntityTable<TrainingFocus, 'id'>
+  planEdits!: EntityTable<PlanEditRecord, 'id'>
 
   readonly mode: DbMode
 
@@ -153,6 +158,7 @@ export class ApexDB extends Dexie {
       if (focus) await transaction.table('trainingFocuses').put(focus)
       await settings.delete(LEGACY_FOCUS_KEY)
     })
+    this.version(9).stores(SCHEMA_V9)
   }
 }
 
@@ -182,6 +188,7 @@ export const DATA_TABLES = [
   'coachMemories',
   'experiments',
   'trainingFocuses',
+  'planEdits',
 ] as const
 export type DataTable = (typeof DATA_TABLES)[number]
 

@@ -55,6 +55,7 @@ async function seedStalledBench(page: Page) {
   )
 }
 
+/** Saved decisions; one that was undone stays in the database, marked as deleted. */
 async function interventions(page: Page): Promise<{ status: string; kind: string }[]> {
   return page.evaluate(async () => {
     const req = indexedDB.open('apex')
@@ -62,12 +63,12 @@ async function interventions(page: Page): Promise<{ status: string; kind: string
       req.onsuccess = () => res(req.result)
       req.onerror = () => rej(req.error)
     })
-    const rows = await new Promise<{ status: string; kind: string }[]>((res) => {
+    const rows = await new Promise<{ status: string; kind: string; deletedAt: number | null }[]>((res) => {
       const r = db.transaction('interventions').objectStore('interventions').getAll()
-      r.onsuccess = () => res(r.result as { status: string; kind: string }[])
+      r.onsuccess = () => res(r.result)
     })
     db.close()
-    return rows
+    return rows.filter((x) => x.deletedAt === null)
   })
 }
 
@@ -85,40 +86,51 @@ test.describe('plateau check', () => {
     await seedStalledBench(page)
     await page.goto('/progress/plateau')
     const bench = page.getByRole('region', { name: 'Bench press' })
-    await expect(page.getByTestId('plateau-headline-bench')).toContainText('Potential plateau')
+    await expect(page.getByTestId('plateau-headline-bench')).toHaveText(/^No clear gain for about \d+ weeks\.$/)
     await bench.getByText('Why this was flagged').click()
-    await expect(bench.getByText(/Robust trend/)).toBeVisible()
-    await expect(bench.getByRole('button', { name: /Open session from/ }).first()).toBeVisible()
+    await expect(bench.getByText(/^Typical estimated max in the last 4 weeks: \d+ lb/)).toBeVisible()
+    await expect(bench.getByRole('button', { name: /Open workout from/ }).first()).toBeVisible()
     await bench.getByText('Possible causes', { exact: true }).click()
     await expect(bench.getByText('How to check safely:').first()).toBeVisible()
     await expect(bench.getByText(/Evidence (for|against)/).first()).toBeVisible()
 
     const rec = page.getByTestId('plateau-recommended-bench')
     await expect(rec).toBeVisible()
-    await expect(rec).toContainText('Test:')
-    const firstTitle = (await rec.locator('p').nth(1).textContent())!.trim()
+    // What it costs, how it is judged and when.
+    await expect(rec).toContainText('It takes the place of')
+    await expect(rec).toContainText(/Success: .*Next look: /)
+    const title = rec.getByRole('heading')
+    const firstTitle = (await title.textContent())!.trim()
 
-    // "Not now" records a preference only; a different option comes first next.
+    // "Not now" records a preference only; a different option comes first next. Undo takes the no back.
     await rec.getByRole('button', { name: 'Not now' }).click()
-    await expect(page.getByText(/won’t be suggested first again soon/)).toBeVisible()
-    await expect(rec.locator('p').nth(1)).not.toHaveText(firstTitle)
+    await expect(page.getByText('Okay. APEX looks for something else.')).toBeVisible()
+    await expect(title).not.toHaveText(firstTitle)
     expect((await interventions(page)).map((i) => i.status)).toEqual(['rejected'])
+    await page.getByRole('button', { name: 'Undo', exact: true }).click()
+    await expect(title).toHaveText(firstTitle)
+    await rec.getByRole('button', { name: 'Not now' }).click()
+    await expect(title).not.toHaveText(firstTitle)
 
     // Accept → an active, reviewable change; one at a time.
-    await rec.getByRole('button', { name: 'Accept' }).click()
-    await expect(page.getByText('Change accepted. Review date set.')).toBeVisible()
-    await expect(page.getByText('Active change')).toBeVisible()
-    await expect(page.getByText(/review /).first()).toBeVisible()
+    await rec.getByRole('button', { name: 'Try it' }).click()
+    await expect(page.getByText(/Started\. APEX checks it again on/)).toBeVisible()
+    const active = page.getByTestId('plateau-active-bench')
+    await expect(active).toContainText('Trying this now')
+    await expect(active).toContainText(/next look \w+/)
     expect((await interventions(page)).map((i) => i.status).sort()).toEqual(['active', 'rejected'])
     await page.getByRole('button', { name: 'Stop this change' }).click()
-    await expect(page.getByText('Change stopped.')).toBeVisible()
+    await expect(page.getByText('Stopped. Your plan is as it was.')).toBeVisible()
     await expect(page.getByTestId('plateau-recommended-bench')).toBeVisible()
 
-    // A planned deload means sessions aren't judged.
-    await page.getByRole('button', { name: 'Plan a deload week' }).click()
-    await expect(page.getByTestId('plateau-headline-bench')).toContainText('Planned deload')
-    await page.getByRole('button', { name: 'End deload' }).click()
-    await expect(page.getByTestId('plateau-headline-bench')).toContainText('Potential plateau')
+    // A lighter week: its workouts aren't judged, and the plan really gets lighter.
+    await page.getByRole('button', { name: 'Take a lighter week' }).click()
+    await expect(page.getByTestId('plateau-headline-bench')).toContainText('Lighter week')
+    await page.goto('/train/plan')
+    await expect(page.getByTestId('plan-slot-1')).toContainText(/lighter week/i)
+    await page.goto('/progress/plateau')
+    await page.getByRole('button', { name: 'End it now' }).click()
+    await expect(page.getByTestId('plateau-headline-bench')).toContainText('No clear gain for about')
 
     await expectNoHorizontalOverflow(page, '/progress/plateau')
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()
@@ -129,10 +141,17 @@ test.describe('plateau check', () => {
     await onboardSkipping(page)
     await seedStalledBench(page)
     await page.goto('/progress')
-    await expect(page.getByText('Potential plateau').first()).toBeVisible()
+    await expect(page.getByTestId('holding-back').getByRole('heading', { name: /bench press/i }).first()).toBeVisible()
+    await expect(page.getByRole('link', { name: /^Bench press/ })).toContainText('Potential plateau')
     await page.goto('/progress/lift/bench')
     await expect(page.getByTestId('lift-plateau-status')).toContainText('Potential plateau')
     await page.getByTestId('lift-plateau-status').click()
+    await expect(page.getByRole('heading', { name: 'Plateau check', level: 1 })).toBeVisible()
+    // The coach tab tells the same story in the same words, and leads here too.
+    const headline = (await page.getByTestId('plateau-headline-bench').innerText()).replace(/\.$/, '').toLowerCase()
+    await page.goto('/coach')
+    await expect(page.getByRole('heading', { name: new RegExp(`^Bench press: ${headline}$`) })).toBeVisible()
+    await page.getByRole('button', { name: 'Open the plateau check' }).first().click()
     await expect(page.getByRole('heading', { name: 'Plateau check', level: 1 })).toBeVisible()
   })
 })

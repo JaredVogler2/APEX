@@ -23,18 +23,20 @@ export const CATEGORY_INFO: Record<
   { title: string; description: string; available: boolean }
 > = {
   training: {
-    title: 'Training summaries',
-    description: 'Lift trends, estimated maxes, weekly sets and goal progress — no raw logs.',
+    title: 'Training log and plan',
+    description:
+      'Your workouts with their sets, weights and dates, your lifts, goals, plan, equipment and experiments, with the names you gave them.',
     available: true,
   },
   recovery: {
     title: 'Recovery & symptoms',
-    description: 'Recent pain or stiffness by body area (0–10), readiness. Health-adjacent.',
+    description:
+      'Pain and stiffness by body area (0–10), how you felt, limits you set and what follows from them. This is health data.',
     available: true,
   },
   profile: {
     title: 'Profile basics',
-    description: 'Experience, schedule, unit, body weight, height and strength-standard category.',
+    description: 'Your experience level, body weight and its trend, and the calories a workout uses.',
     available: true,
   },
   nutrition: {
@@ -44,7 +46,8 @@ export const CATEGORY_INFO: Record<
   },
   notes: {
     title: 'Free-text notes',
-    description: 'Notes you typed. They can contain names or details you’d rather keep private.',
+    description:
+      'Notes you typed and what you asked APEX to remember. They can contain names or details you’d rather keep private.',
     available: true,
   },
   media: {

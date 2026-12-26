@@ -5,6 +5,7 @@
 import { z } from 'zod'
 import { BODY_REGIONS } from '../domain/body/muscleBalance'
 import { FuelingGoalSchema } from '../domain/fueling/fueling'
+import { EDIT_KINDS } from '../domain/planner/edits'
 
 const goalFocusSchema = z
   .object({
@@ -18,6 +19,40 @@ const goalFocusSchema = z
   .refine((focus) => focus.startedOn < focus.reviewOn)
 
 export type GoalFocus = z.infer<typeof goalFocusSchema>
+
+const exerciseId = z.string().min(1).max(80)
+const todaySchema = z.object({
+  date: z.iso.date(),
+  /** Goes up with every change, so a screen knows whether what it shows has been saved yet. */
+  rev: z.number().int().nonnegative(),
+  /** Null = the next day of the weekly plan. */
+  dayKey: z.string().min(1).max(8).nullable(),
+  /** Null = the usual session length. */
+  budgetMin: z.number().int().min(15).max(180).nullable(),
+  /** How the athlete feels today. Null until they say so. Low makes the workout lighter. */
+  readiness: z.enum(['good', 'normal', 'low']).nullable(),
+  edits: z
+    .array(
+      z.object({
+        kind: z.enum(EDIT_KINDS),
+        exerciseId,
+        withExerciseId: exerciseId.nullish(),
+        dayKey: z.string().min(1).max(8).nullish(),
+        sets: z.number().int().min(1).max(8).nullish(),
+        side: z.enum(['left', 'right']).nullish(),
+        check: z.boolean().nullish(),
+        insteadOf: exerciseId.nullish(),
+      }),
+    )
+    .max(20),
+})
+/** What the athlete chose for one day's workout. It lapses when the day is over. */
+export type TodayChoice = z.infer<typeof todaySchema>
+/** The choices themselves. */
+export type Today = Omit<TodayChoice, 'date' | 'rev'>
+export const NOTHING_CHOSEN: Today = { dayKey: null, budgetMin: null, readiness: null, edits: [] }
+/** The planner only needs to know whether to go easier. */
+export const planReadiness = (r: Today['readiness']): 'low' | 'normal' => (r === 'low' ? 'low' : 'normal')
 
 export interface SettingDef<T> {
   readonly key: string
@@ -45,6 +80,8 @@ export const SETTINGS = {
   oneHand: def('ui.oneHand', z.boolean(), true),
   timerSound: def('timer.sound', z.boolean(), false),
   timerHaptics: def('timer.haptics', z.boolean(), true),
+  /** A few seconds to get into position before a timed hold starts. */
+  holdLead: def('timer.holdLead', z.boolean(), true),
   wakeLock: def('timer.wakeLock', z.boolean(), false),
   e1rmMethod: def('analytics.e1rmMethod', z.enum(['epley', 'brzycki', 'mean']), 'epley'),
   e1rmMaxReps: def('analytics.e1rmMaxReps', z.number().int().min(2).max(12), 8),
@@ -60,9 +97,17 @@ export const SETTINGS = {
   bodyFigure: def('ui.bodyFigure', z.enum(['auto', 'male', 'female']), 'auto'),
   goalFocus: def('training.goalFocus', goalFocusSchema.nullable(), null),
   autoGoalWork: def('training.autoGoalWork', z.boolean(), true),
+  /** Spend spare and optional minutes on the muscles the week leaves short. */
+  autoBalance: def('training.autoBalance', z.boolean(), true),
+  /** Plan with how long the athlete's own workouts take, not only with the time model. */
+  realPace: def('training.realPace', z.boolean(), true),
+  /** Choices for today's workout only: day, minutes, readiness and one-off changes. */
+  today: def('training.today', todaySchema.nullable(), null),
   fuelingGoal: def('fueling.goal', FuelingGoalSchema.nullable(), null),
   /** When the athlete accepted the voice-input disclosure (null = not yet; stage 11). */
   voiceConsentAt: def('input.voiceConsentAt', z.number().int().nullable(), null),
+  /** Monday of the last week whose review the athlete opened. */
+  weeklyReviewSeen: def('coach.weeklyReviewSeen', z.iso.date().nullable(), null as string | null),
   /** Proactive coach suggestions hidden until a time (snoozed or dismissed). */
   suggestionsHidden: def(
     'coach.suggestionsHidden',

@@ -6,8 +6,10 @@
  * per competition lift, tendon-work minutes, what gets trimmed — and never forecasts strength
  * gains as established fact.
  */
+import { applyEdits, type PlanEdit } from '../planner/edits'
 import { planSession, type PlannerInput } from '../planner/generate'
 import { templateById } from '../planner/templates'
+import { inputFor } from '../planner/week'
 
 export type LiftKey = 'bench' | 'squat' | 'deadlift'
 
@@ -35,25 +37,30 @@ export interface ScenarioResult {
 }
 
 export const COMPARISON_ASSUMPTIONS: readonly string[] = [
-  'Loads and set counts come from your current estimates and plan rules; real sessions adapt to how you feel.',
-  'Times use the same session model as Plan: warm-ups, setup, safe rests and transitions included.',
+  'Loads and set counts come from your current estimates and plan rules; real workouts adapt to how you feel.',
+  'Times use the same time model as your plan: warm-ups, setup, safe rests and transitions included.',
   'This compares what each plan asks of you. It does not predict strength gains.',
 ]
 
+/** `edits` are the athlete's own plan changes: they come along to whichever plan they pick. */
 export function compareScenarios(
   base: PlannerInput,
   scenarios: readonly Scenario[],
+  edits: readonly PlanEdit[] = [],
 ): ScenarioResult[] {
   return scenarios.flatMap((sc) => {
-    const template = templateById(sc.templateId)
-    if (!template) return []
+    const published = templateById(sc.templateId)
+    if (!published) return []
+    const { template } = applyEdits(published, edits, (id) => base.pool.find((e) => e.id === id))
+    // Every plan compared gets its own week, evened out the same way as the athlete's.
+    const input = inputFor(base, template, sc.minutes)
     const hardSets: Record<LiftKey, number> = { bench: 0, squat: 0, deadlift: 0 }
     let totalSec = 0
     let tendonSec = 0
     let over = 0
     let trimmed = 0
     const days = template.days.map((d) => {
-      const plan = planSession({ ...base, template, dayKey: d.key, budgetMin: sc.minutes })
+      const plan = planSession({ ...input, dayKey: d.key, budgetMin: sc.minutes })
       totalSec += plan.estimate.total
       if (!plan.feasible || plan.estimate.total > plan.budgetSec) over++
       trimmed += plan.trimmed.length

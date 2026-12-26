@@ -34,6 +34,7 @@ import {
 import { BenchmarkDetails, benchmarkLabel, benchmarkResult } from './BenchmarkDetails'
 import { BodyHeatMap, type BodyHeatMode } from './BodyHeatMap'
 import { GoalTrainingPriorities } from '../progress/GoalTrainingPriorities'
+import { RegionPlan } from '../progress/RegionPlan'
 
 const SWATCH: Record<BalanceTone, string> = {
   green: 'bg-[var(--heat-green)]',
@@ -176,8 +177,7 @@ export function BodyMapPanel({
             sticking: dash.sticking,
             lifts: dash.lifts.map((l) => ({
               lift: l.lift,
-              latestE1rm: l.latestE1rm,
-              bestE1rm84d: l.bestE1rm84d,
+              currentKg: l.now?.kg ?? null,
               targetKg: l.targetKg,
               targetBasis: l.targetBasis,
             })),
@@ -767,6 +767,7 @@ export function BodyMapPanel({
                 <li key={reason}>{reason}</li>
               ))}
             </ul>
+            <RegionPlan region={sel.region} />
           </>
         ) : null}
         {affectedLifts.length ? (

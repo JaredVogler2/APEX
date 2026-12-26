@@ -278,7 +278,7 @@ export function GoalTrainingPriorities({
           <p className="text-text-2">
             {priority.confidence === 'supported' && !focus
               ? 'The highest-ranked priority can go into your daily plan when it fits. Start a focus to track the work and review its effect.'
-              : 'The planner can trade one optional accessory for this focus when it fits your session.'}
+              : 'The planner can trade one optional accessory for this focus when it fits your workout.'}
           </p>
           <p className="text-text-2">{priority.success}</p>
         </div>
@@ -553,7 +553,7 @@ export function GoalTrainingPriorities({
         <div className="text-sm text-text-2">
           <p>Add a lift or total goal to see what may be holding it back.</p>
           <Link
-            to={{ name: 'settings-section', section: 'goals' }}
+            to={{ name: 'goals' }}
             className="inline-flex min-h-11 items-center gap-1 font-semibold text-accent-ink"
           >
             Set a strength goal <Icon name="chevronRight" size={14} />

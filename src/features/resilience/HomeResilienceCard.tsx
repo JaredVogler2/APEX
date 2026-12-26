@@ -13,6 +13,7 @@ export function HomeResilienceCard() {
   const res = useResilience()
   const areas = useMemo(() => (res ? summarizeAreas(res.exposure, res.constraints) : []), [res])
   if (!res) return null
+  const loaded = areas.some((a) => a.status.kind === 'symptom' || a.status.status !== 'no-data')
   const alert = res.constraints.messages.find((m) => m.level === 'urgent' || m.level === 'stop' || m.level === 'caution')
   return (
     <Link to={{ name: 'resilience' }} className="card block p-4" aria-label="Resilience: tendon and connective tissue conditioning">
@@ -29,14 +30,15 @@ export function HomeResilienceCard() {
       ) : res.prompts.length ? (
         <p className="mt-3 rounded-xl bg-accent-soft px-3 py-2 text-[13px] font-semibold text-accent-ink">Check-in due: {res.prompts.length} area{res.prompts.length === 1 ? '' : 's'}</p>
       ) : null}
-      <ul className="mt-3 grid grid-cols-4 gap-1">
+      {loaded ? null : <p className="mt-3 text-[13px] text-text-2">After your first workout, this shows how much each joint area has done.</p>}
+      <ul className={cx('mt-3 grid grid-cols-2 gap-x-3 gap-y-2 min-[430px]:grid-cols-4', !loaded && 'hidden')}>
         {SHOW.map((id) => {
           const a = areas.find((x) => x.group.id === id)
           const lbl = a ? areaStatusLabel(a.status) : { text: 'No data', tone: 'neutral' as const }
           return (
             <li key={id} className="min-w-0">
               <span className="flex items-center gap-1 text-[13px] font-semibold"><span className={cx('size-2 shrink-0 rounded-full', DOT[lbl.tone])} aria-hidden />{SHORT[id]}</span>
-              <span className="block truncate text-[11px] text-text-2">{lbl.text}</span>
+              <span className="block pl-3 text-[12px] leading-tight text-text-2">{lbl.text}</span>
             </li>
           )
         })}

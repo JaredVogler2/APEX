@@ -1,14 +1,13 @@
-import { useState } from 'react'
-import { useLiveQuery } from 'dexie-react-hooks'
-import { useDb, useProfile } from '../../../app/db-context'
-import { useDashboard } from '../../../app/useDashboard'
-import { useNow } from '../../../app/useNow'
-import { CATEGORY_INFO, DATA_CATEGORIES, renderFragments } from '../../../ai/consent'
-import { buildContext } from '../../../ai/context'
+import { useEffect, useState } from 'react'
+import { useDb } from '../../../app/db-context'
+import { CATEGORY_INFO, DATA_CATEGORIES } from '../../../ai/consent'
 import type { AiConfig } from '../../../ai/store'
-import { listSymptoms } from '../../../data/repositories/symptoms'
+import type { CoachEnv } from '../../../coach/env'
+import type * as CoachPreview from '../../../coach/preview'
+import { systemClock } from '../../../domain/time/time'
 import { Button } from '../../../ui/Button'
-import { Card, SectionTitle, Toggle } from '../../../ui/primitives'
+import { Icon } from '../../../ui/Icon'
+import { Card, SectionTitle, Skeleton, Toggle } from '../../../ui/primitives'
 import { Sheet } from '../../../ui/Sheet'
 import { useAiSave } from './shared'
 
@@ -20,9 +19,8 @@ export function AiSharing({ config, origin }: { config: AiConfig; origin: string
       <SectionTitle>What can be shared</SectionTitle>
       <Card className="space-y-1">
         <p className="pb-1 text-[14px] text-text-2">
-          All off by default. Only allowed categories are ever sent, and only when you ask —{' '}
-          {origin ? `to ${origin}` : 'to the connection you choose'}. Names, record IDs and exact
-          dates are left out.
+          All off by default. Only what you switch on is ever sent, and only when you ask —{' '}
+          {origin ? `to ${origin}` : 'to the connection you choose'}.
         </p>
         {DATA_CATEGORIES.map((c) => (
           <Toggle
@@ -49,64 +47,17 @@ export function AiSharing({ config, origin }: { config: AiConfig; origin: string
   )
 }
 
-function PreviewSheet({ config, onClose }: { config: AiConfig; onClose: () => void }) {
-  const { db, mode } = useDb()
-  const profile = useProfile()
-  const dashboard = useDashboard()
-  const symptoms = useLiveQuery(() => listSymptoms(db), [db])
-  const now = useNow(60_000)
-  const fragments =
-    dashboard && symptoms
-      ? buildContext(
-          {
-            now,
-            unit: profile?.unitSystem ?? 'lb',
-            dashboard,
-            profile: profile
-              ? {
-                  experience: profile.experience,
-                  trainingDaysPerWeek: profile.trainingDaysPerWeek,
-                  sessionMinutes: profile.sessionMinutes,
-                  dotsCategory: profile.dotsCategory,
-                  heightCm: profile.heightCm,
-                  limitationsNote: profile.limitationsNote,
-                }
-              : null,
-            symptoms: symptoms.map((s) => ({
-              at: s.at,
-              region: s.region,
-              side: s.side,
-              pain: s.pain,
-              quality: s.quality,
-              redFlagCount: Object.values(s.redFlags).filter(Boolean).length,
-              note: s.note,
-            })),
-            demo: mode === 'demo',
-          },
-          config.consent,
-        )
-      : null
+/** The real thing: the coach's own tools, run with what is switched on right now. */
+function PreviewSheet({ config: { consent }, onClose }: { config: AiConfig; onClose: () => void }) {
+  const shared = DATA_CATEGORIES.filter((c) => CATEGORY_INFO[c].available && consent[c])
   return (
     <Sheet open onClose={onClose} title="What would be shared" size="tall">
-      {!fragments ? (
-        <p className="text-text-2">Preparing…</p>
-      ) : fragments.length === 0 ? (
+      {shared.length ? (
+        <Preview consent={consent} />
+      ) : (
         <p className="text-text-2" data-testid="share-preview-empty">
           Nothing. With every category off, AI requests carry only your question.
         </p>
-      ) : (
-        <div className="space-y-3">
-          <p className="text-[14px] text-text-2">
-            This is the exact data block added to a request right now. Your question is added after
-            it.
-          </p>
-          <pre
-            data-testid="share-preview"
-            className="max-h-[55vh] overflow-auto whitespace-pre-wrap rounded-2xl bg-surface-2 p-3 text-[13px] [overflow-wrap:anywhere]"
-          >
-            {renderFragments(fragments)}
-          </pre>
-        </div>
       )}
       <div className="mt-4">
         <Button block onClick={onClose}>
@@ -114,5 +65,79 @@ function PreviewSheet({ config, onClose }: { config: AiConfig; onClose: () => vo
         </Button>
       </div>
     </Sheet>
+  )
+}
+
+function Preview({ consent }: Pick<AiConfig, 'consent'>) {
+  const { db, mode } = useDb()
+  const [state, setState] = useState<{ env: CoachEnv; from: typeof CoachPreview } | 'failed' | null>(null)
+  useEffect(() => {
+    let open = true
+    // Loaded here, so that the settings don't carry the whole coach with them.
+    void Promise.all([import('../../../coach/preview'), import('../../../coach/buildEnv')])
+      .then(async ([from, { buildCoachEnv }]) => ({ from, env: await buildCoachEnv(db, { now: Date.now(), tz: systemClock.timeZone(), consent, demo: mode === 'demo' }) }))
+      .then((s) => open && setState(s), () => open && setState('failed'))
+    return () => {
+      open = false
+    }
+  }, [db, mode, consent])
+
+  if (state === 'failed') return <p className="text-[15px]">The preview couldn’t be made. Close it and try again.</p>
+  if (!state) return <div aria-busy><Skeleton className="h-40" /></div>
+  const { env, from } = state
+  const first = from.opening(env)
+  const parts = from.sharedParts(consent)
+  return (
+    <div className="space-y-4 text-[15px]">
+      {first ? (
+        <div>
+          <p className="mb-2">This goes along with every question:</p>
+          <Sent text={first} label="Sent with every question" testId="share-preview" />
+        </div>
+      ) : null}
+      {parts.length ? (
+        <div>
+          <p>Your AI can then ask for any of these. Open one to read it as it would go out right now.</p>
+          {DATA_CATEGORIES.filter((c) => parts.some((p) => p.category === c)).map((c) => (
+            <section key={c} aria-label={CATEGORY_INFO[c].title} className="mt-3">
+              <h3 className="mb-1 text-[13px] font-semibold text-text-2">{CATEGORY_INFO[c].title}</h3>
+              <div className="divide-y divide-[var(--line)] border-y border-line">
+                {parts.filter((p) => p.category === c).map((p) => <Part key={p.name} part={p} read={() => from.readPart(env, p.name)} />)}
+              </div>
+            </section>
+          ))}
+        </div>
+      ) : null}
+      <p className="text-[14px] text-text-2">
+        Your question goes along too, and so do the last answers of the same conversation. When your AI suggests a change, it reads back what that change does to your plan.
+      </p>
+    </div>
+  )
+}
+
+function Part({ part, read }: { part: CoachPreview.SharePart; read: () => Promise<string> }) {
+  const [text, setText] = useState<string | null>(null)
+  return (
+    <details
+      className="group"
+      data-testid="share-part"
+      onToggle={(e) => {
+        if (e.currentTarget.open && text === null) void read().then(setText)
+      }}
+    >
+      <summary className="flex min-h-12 cursor-pointer items-center justify-between gap-3">
+        {part.title}
+        <Icon name="chevronDown" size={16} className="shrink-0 text-text-3 transition-transform group-open:rotate-180" />
+      </summary>
+      <div className="pb-3">{text === null ? <Skeleton className="h-24" /> : <Sent text={text} label={part.title} />}</div>
+    </details>
+  )
+}
+
+function Sent({ text, label, testId }: { text: string; label: string; testId?: string }) {
+  return (
+    <div role="region" aria-label={label} tabIndex={0} className="max-h-[45vh] overflow-auto rounded-2xl bg-surface-2 p-3" data-testid={testId}>
+      <pre className="whitespace-pre-wrap text-[13px] [overflow-wrap:anywhere]">{text}</pre>
+    </div>
   )
 }

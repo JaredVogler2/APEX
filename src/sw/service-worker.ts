@@ -8,6 +8,8 @@
  *   credential-bearing request bypass the worker entirely and are never stored.
  * - Waits for explicit update acceptance from the app when a workout is paused or no workout is running.
  */
+import { fillCache } from './fillCache'
+
 declare const self: ServiceWorkerGlobalScope
 
 // Placeholders are replaced at build time by vite-plugins/apex-sw.ts with JSON string literals.
@@ -20,7 +22,7 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     (async () => {
       const cache = await caches.open(CACHE)
-      await cache.addAll(MANIFEST.map((u) => new Request(u, { cache: 'reload' })))
+      await fillCache(cache, MANIFEST, (u) => fetch(new Request(u, { cache: 'reload' })), (ms) => new Promise((done) => setTimeout(done, ms)))
     })(),
   )
 })
@@ -40,6 +42,7 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('message', (event) => {
   const data = event.data as { type?: string } | null
   if (data?.type === 'SKIP_WAITING') void self.skipWaiting()
+  if (data?.type === 'CLAIM') event.waitUntil(self.clients.claim())
   if (data?.type === 'GET_VERSION') event.ports[0]?.postMessage({ version: VERSION })
 })
 

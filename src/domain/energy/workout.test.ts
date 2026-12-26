@@ -28,6 +28,7 @@ function plan(
     })),
     estimate: {
       generalWarmup: 240,
+      pace: 0,
       setup: 60,
       work: 180,
       rest: 210,

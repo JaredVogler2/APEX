@@ -26,7 +26,9 @@ export const AREA_GROUPS: readonly AreaGroup[] = [
   { id: 'achilles', label: 'Achilles & calves', tissues: ['achilles-tendon'], regions: ['achilles-ankle', 'calf'] },
 ]
 
-export type AreaStatus = { kind: 'symptom'; level: Exclude<SafetyLevel, 'none'> } | { kind: 'exposure'; status: ExposureStatus }
+/** Quiet: trained lately and not less than usual, but not in the last seven days. */
+export type AreaExposure = ExposureStatus | 'quiet'
+export type AreaStatus = { kind: 'symptom'; level: Exclude<SafetyLevel, 'none'> } | { kind: 'exposure'; status: AreaExposure }
 
 export interface AreaSummary {
   group: AreaGroup
@@ -37,6 +39,8 @@ export interface AreaSummary {
   targetedLast7: number
   lastExerciseId: string | null
   daysSince: number | null
+  /** Tendons with no work for two weeks or more while the rest of the area had some. */
+  idle: TissueId[]
 }
 
 const EXPOSURE_ORDER: Record<ExposureStatus, number> = { spike: 5, gap: 4, below: 3, building: 2, 'in-range': 1, 'no-data': 0 }
@@ -46,17 +50,22 @@ export function summarizeAreas(exposure: ReadonlyMap<TissueId, TissueExposure>, 
   return AREA_GROUPS.map((group) => {
     const members = group.tissues.map((t) => exposure.get(t)).filter((x): x is TissueExposure => !!x)
     const symptom = constraints.regions.filter((r) => group.regions.includes(r.region)).reduce<SafetyLevel>((m, r) => (SAFETY_ORDER[r.level] > SAFETY_ORDER[m] ? r.level : m), 'none')
-    const exp = members.length ? members.reduce<ExposureStatus>((m, e) => (EXPOSURE_ORDER[e.status] > EXPOSURE_ORDER[m] ? e.status : m), 'no-data') : 'no-data'
+    // One tendon without work says nothing about the others, so an area has a gap only when all of it does.
+    const loaded = members.filter((m) => m.status !== 'gap' && m.status !== 'no-data')
+    const unitsLast7 = members.reduce((t, m) => t + m.recent7Units, 0)
+    const worst = loaded.reduce<ExposureStatus>((m, e) => (EXPOSURE_ORDER[e.status] > EXPOSURE_ORDER[m] ? e.status : m), 'no-data')
+    const exp: AreaExposure = !loaded.length ? (members.some((m) => m.status === 'gap') ? 'gap' : 'no-data') : unitsLast7 === 0 && worst !== 'below' ? 'quiet' : worst
     const last = members.filter((m) => m.last).sort((a, b) => (a.daysSince ?? 1e9) - (b.daysSince ?? 1e9))[0]
     const baseline = members.reduce<number | null>((t, m) => (m.baselineUnits === null ? t : (t ?? 0) + m.baselineUnits), null)
     return {
       group,
       status: symptom !== 'none' ? { kind: 'symptom', level: symptom } : { kind: 'exposure', status: exp },
-      unitsLast7: members.reduce((t, m) => t + m.recent7Units, 0),
+      unitsLast7,
       baselineUnits: baseline,
       targetedLast7: members.reduce((t, m) => t + m.recent7TargetedUnits, 0),
       lastExerciseId: last?.last?.exerciseId ?? null,
       daysSince: last?.daysSince ?? null,
+      idle: loaded.length ? members.filter((m) => m.status === 'gap').map((m) => m.tissue) : [],
     }
   })
 }
@@ -77,8 +86,10 @@ export function areaStatusLabel(s: AreaStatus): { text: string; tone: 'good' | '
       return { text: 'Sharp increase', tone: 'warn' }
     case 'below':
       return { text: 'Lower than usual', tone: 'neutral' }
+    case 'quiet':
+      return { text: 'Not this week', tone: 'neutral' }
     case 'gap':
-      return { text: 'Gap 2+ weeks', tone: 'neutral' }
+      return { text: 'Not for 2+ weeks', tone: 'neutral' }
     default:
       return { text: 'No recent data', tone: 'neutral' }
   }

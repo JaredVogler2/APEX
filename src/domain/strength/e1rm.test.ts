@@ -4,7 +4,6 @@ import {
   brzycki,
   epley,
   estimate1rm,
-  estimate1rmWithRir,
   loadForReps,
   rirToRpe,
   rpeToRir,
@@ -30,10 +29,6 @@ describe('e1RM (hand-calculated)', () => {
     expect(estimate1rm(135, 9, 'epley', 10)).toBeCloseTo(175.5, 9)
     expect(estimate1rm(135, 0)).toBeNull()
     expect(estimate1rm(0, 5)).toBeNull()
-  })
-  it('RIR-adjusted: 225 × 5 @ RIR 2 → Epley(225, 7) = 277.5', () => {
-    expect(estimate1rmWithRir(225, 5, 2)).toBeCloseTo(277.5, 9)
-    expect(estimate1rmWithRir(225, 5, null)).toBeNull()
   })
   it('inverse recovers load', () => {
     expect(loadForReps(262.5, 5, 0, 'epley')).toBeCloseTo(225, 9)

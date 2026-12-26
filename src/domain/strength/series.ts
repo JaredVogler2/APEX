@@ -1,12 +1,14 @@
 /**
  * Comparable strength series. One point per session per comparable key, derived only from actual
- * logged sets: best estimated max (rep window), best actual single and top load, with evidence IDs.
- * Trends use Theil–Sen with minimum-data rules; forecasts are ranges and only when data allow.
+ * logged sets: estimated max with and without the reps left, best actual single and top load, with
+ * evidence IDs. Trends use Theil–Sen with minimum-data rules; forecasts are ranges and only when data
+ * allow.
  */
 import { dayNumber, type LocalDate } from '../time/time'
 import type { StandardLike } from '../lifts/comparable'
 import { theilSen } from '../stats/robust'
-import { estimate1rm, estimate1rmWithRir, type E1rmMethod } from './e1rm'
+import { estimate1rm, type E1rmMethod } from './e1rm'
+import { effortEstimate, isMainWork, missedReps, type EffortSet, type WorkoutEstimate } from './estimate'
 
 export interface AnalyticsSet {
   id: string
@@ -29,21 +31,24 @@ export interface AnalyticsSet {
   side: 'both' | 'left' | 'right'
   durationSec: number | null
   durationMeasured?: boolean
+  failedReps?: number | null
+  planned?: EffortSet['planned']
 }
 
-export interface SeriesPoint {
+/** One workout with a lift. `estimate` counts the reps left; `repsOnly` is what the reps alone show. */
+export interface SeriesPoint extends WorkoutEstimate {
   key: string
   sessionId: string
-  localDate: LocalDate
-  e1rm: number | null
-  e1rmSetId: string | null
-  rirE1rm: number | null
+  estimateSetId: string | null
+  repsOnly: number | null
   bestSingle: number | null
   bestSingleSetId: string | null
   topLoad: number | null
   topSetId: string | null
   workSets: number
   avgRir: number | null
+  /** Reps left on the heaviest set. */
+  topRir: number | null
   setIds: string[]
 }
 
@@ -78,37 +83,33 @@ export function buildSeries(
   for (const [key, sessions] of byKeySession) {
     const pts: SeriesPoint[] = []
     for (const [sessionId, ss] of sessions) {
-      let e1rm: number | null = null
-      let e1rmSetId: string | null = null
-      let rirE1rm: number | null = null
+      let repsOnly: number | null = null
+      let estimate: number | null = null
+      let estimateSetId: string | null = null
       let bestSingle: number | null = null
       let bestSingleSetId: string | null = null
       let topLoad: number | null = null
       let topSetId: string | null = null
+      let topRir: number | null = null
       const rirs: number[] = []
       for (const s of [...ss].sort((a, b) => a.id.localeCompare(b.id))) {
         const e = estimate1rm(s.loadKg!, s.reps!, method, maxReps)
-        if (e !== null && (e1rm === null || e > e1rm)) {
-          e1rm = e
-          e1rmSetId = s.id
+        if (e !== null && (repsOnly === null || e > repsOnly)) repsOnly = e
+        const shown = effortEstimate(s)
+        if (shown !== null && (estimate === null || shown > estimate)) {
+          estimate = shown
+          estimateSetId = s.id
         }
-        const er = estimate1rmWithRir(
-          s.loadKg!,
-          s.reps!,
-          s.rir ?? (s.rpe !== null ? 10 - s.rpe : null),
-          method,
-          maxReps,
-        )
-        if (er !== null && (rirE1rm === null || er > rirE1rm)) rirE1rm = er
         if (s.reps === 1 && (bestSingle === null || s.loadKg! > bestSingle)) {
           bestSingle = s.loadKg
           bestSingleSetId = s.id
         }
+        const r = s.rir ?? (s.rpe !== null ? 10 - s.rpe : null)
         if (topLoad === null || s.loadKg! > topLoad) {
           topLoad = s.loadKg
           topSetId = s.id
+          topRir = r
         }
-        const r = s.rir ?? (s.rpe !== null ? 10 - s.rpe : null)
         if (r !== null) rirs.push(r)
       }
       const first = ss.reduce((a, b) => (a.completedAt <= b.completedAt ? a : b))
@@ -116,15 +117,18 @@ export function buildSeries(
         key,
         sessionId,
         localDate: first.localDate,
-        e1rm,
-        e1rmSetId,
-        rirE1rm,
+        at: Math.max(...ss.map((s) => s.completedAt)),
+        estimate,
+        estimateSetId,
+        missed: ss.some((s) => isMainWork(s.setType) && missedReps(s)),
+        repsOnly,
         bestSingle,
         bestSingleSetId,
         topLoad,
         topSetId,
         workSets: ss.length,
         avgRir: rirs.length ? rirs.reduce((a, b) => a + b, 0) / rirs.length : null,
+        topRir,
         setIds: ss.map((s) => s.id),
       })
     }
@@ -153,6 +157,7 @@ export interface TrendResult {
 
 export const TREND_DEFAULTS = { minPoints: 4, minSpanDays: 21, windowDays: 84 }
 
+/** The trend of the estimated max. Effort rises through a block, so reps alone would look like progress. */
 export function e1rmTrend(
   points: readonly SeriesPoint[],
   asOf: LocalDate,
@@ -162,7 +167,7 @@ export function e1rmTrend(
   const end = dayNumber(asOf)
   const used = points.filter(
     (p) =>
-      p.e1rm !== null &&
+      p.estimate !== null &&
       dayNumber(p.localDate) <= end &&
       end - dayNumber(p.localDate) <= o.windowDays,
   )
@@ -172,20 +177,20 @@ export function e1rmTrend(
   const base = {
     n: used.length,
     spanDays: span,
-    evidence: used.map((p) => p.e1rmSetId!).filter(Boolean),
+    evidence: used.map((p) => p.estimateSetId!).filter(Boolean),
   }
   if (used.length < o.minPoints || span < o.minSpanDays) {
     return {
       status: 'insufficient',
-      reason: `Needs at least ${o.minPoints} sessions over ${o.minSpanDays} days with this exact lift and standard.`,
+      reason: `Needs at least ${o.minPoints} workouts over ${o.minSpanDays} days with this exact lift and standard.`,
       slopePerWeek: null,
       lowPerWeek: null,
       highPerWeek: null,
-      current: used.length ? used[used.length - 1]!.e1rm : null,
+      current: used.length ? used[used.length - 1]!.estimate : null,
       ...base,
     }
   }
-  const ts = theilSen(used.map((p) => ({ x: dayNumber(p.localDate), y: p.e1rm! })))!
+  const ts = theilSen(used.map((p) => ({ x: dayNumber(p.localDate), y: p.estimate! })))!
   const lastX = dayNumber(used[used.length - 1]!.localDate)
   return {
     status: 'ok',
@@ -194,64 +199,5 @@ export function e1rmTrend(
     highPerWeek: ts.high !== null ? ts.high * 7 : null,
     current: ts.intercept + ts.slope * lastX,
     ...base,
-  }
-}
-
-export interface Forecast {
-  status: 'insufficient' | 'reached' | 'no-upward-trend' | 'beyond-horizon' | 'range'
-  weeksLow?: number
-  weeksHigh?: number | null
-  note: string
-}
-
-/**
- * Scenario range for reaching a target if the recent trend continued. Never a promised date:
- * strength gains typically slow, and the range widens with noise.
- */
-export function forecastToTarget(
-  trend: TrendResult,
-  targetKg: number,
-  opts: { minPoints?: number; minSpanDays?: number; maxWeeks?: number } = {},
-): Forecast {
-  const minPoints = opts.minPoints ?? 6
-  const minSpan = opts.minSpanDays ?? 28
-  const maxWeeks = opts.maxWeeks ?? 26
-  if (
-    trend.status !== 'ok' ||
-    trend.n < minPoints ||
-    trend.spanDays < minSpan ||
-    trend.current === null ||
-    trend.slopePerWeek === null
-  ) {
-    return {
-      status: 'insufficient',
-      note: `A projection needs at least ${minPoints} comparable sessions over ${Math.round(minSpan / 7)} weeks.`,
-    }
-  }
-  const gap = targetKg - trend.current
-  if (gap <= 0)
-    return {
-      status: 'reached',
-      note: 'Your estimated max is already at or above this target. Only a confirmed single counts as reaching it.',
-    }
-  const hi = trend.highPerWeek ?? trend.slopePerWeek
-  const lo = trend.lowPerWeek
-  if (hi <= 0)
-    return {
-      status: 'no-upward-trend',
-      note: 'No upward trend in the recent window, so no projection is shown.',
-    }
-  const weeksLow = gap / hi
-  const weeksHigh = lo !== null && lo > 0 ? gap / lo : null
-  if (weeksLow > maxWeeks)
-    return {
-      status: 'beyond-horizon',
-      note: `At the recent rate this is more than ${maxWeeks} weeks away — too far to project meaningfully.`,
-    }
-  return {
-    status: 'range',
-    weeksLow,
-    weeksHigh: weeksHigh !== null && weeksHigh <= maxWeeks * 2 ? weeksHigh : null,
-    note: 'If the recent trend held. Progress usually slows over time; this is a scenario, not a prediction.',
   }
 }

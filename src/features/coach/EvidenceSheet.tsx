@@ -11,6 +11,7 @@ const KIND_LABEL: Record<string, string> = {
   estimate: 'Estimate',
   goal: 'Goal',
   plateau: 'Plateau check',
+  limiter: 'Finding',
   week: 'Week',
   symptom: 'Check-in',
   area: 'Tendon area',
@@ -24,6 +25,7 @@ const KIND_LABEL: Record<string, string> = {
   focus: 'Training focus',
   investigation: 'Strength investigation',
   fueling: 'Fueling plan',
+  experiment: 'Experiment',
 }
 
 export function routeFor(r: EvidenceRecord): Route | null {
@@ -44,12 +46,16 @@ export function routeFor(r: EvidenceRecord): Route | null {
       return { name: 'plan' }
     case 'progress':
       return { name: 'progress' }
+    case 'goal':
+      return l.id ? { name: 'goal', id: l.id } : { name: 'goals' }
     case 'investigation':
-      return { name: 'progress', investigation: true }
+      return { name: 'weak-links' }
     case 'lab':
       return { name: 'lab' }
     case 'body':
       return { name: 'body' }
+    case 'weekly-review':
+      return { name: 'weekly-review' }
   }
 }
 

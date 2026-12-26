@@ -24,7 +24,7 @@ const VARIANT: Record<Variant, string> = {
   danger: 'bg-bad text-white hover:brightness-110 font-semibold dark:text-[#111112]',
 }
 const SIZE: Record<Size, string> = {
-  sm: 'min-h-9 px-3 text-sm rounded-xl gap-1.5',
+  sm: 'reach min-h-9 px-3 text-sm rounded-xl gap-1.5',
   md: 'min-h-12 px-4 text-[15px] rounded-2xl gap-2',
   lg: 'min-h-14 px-5 text-base rounded-2xl gap-2',
   xl: 'min-h-16 px-6 text-lg rounded-3xl gap-2.5',
@@ -91,7 +91,7 @@ export function IconButton({
   type,
   ...rest
 }: IconButtonProps) {
-  const dim = size === 'sm' ? 'size-9' : size === 'lg' ? 'size-14' : 'size-11'
+  const dim = size === 'sm' ? 'reach size-9' : size === 'lg' ? 'size-14' : 'size-11'
   return (
     <button
       type={type ?? 'button'}

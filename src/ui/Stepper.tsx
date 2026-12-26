@@ -1,7 +1,11 @@
-import { useEffect, useId, useState } from 'react'
+import { useId, useState } from 'react'
 import { cleanFloat } from '../domain/units/mass'
+import { parseNumber } from '../domain/units/number'
 import { cx } from './cx'
 import { Icon } from './Icon'
+import { selectAll } from './selectAll'
+
+const written = (value: number | null) => (value === null ? '' : String(cleanFloat(value)))
 
 /**
  * Large +/- numeric control for gym use. The center value is a native input (numeric keypad on
@@ -36,10 +40,13 @@ export function Stepper({
   onStep?: (dir: 1 | -1) => number
 }) {
   const id = useId()
-  const [text, setText] = useState(value === null ? '' : String(value))
-  useEffect(() => {
-    setText(value === null ? '' : String(cleanFloat(value)))
-  }, [value])
+  const [text, setText] = useState(written(value))
+  // A new number from outside (a button, the next set) shows in the same frame, so nothing typed after it is lost.
+  const [shown, setShown] = useState(value)
+  if (!Object.is(value, shown)) {
+    setShown(value)
+    setText(written(value))
+  }
 
   const clamp = (n: number) => Math.min(max, Math.max(min, n))
   const bump = (dir: 1 | -1) => {
@@ -51,21 +58,20 @@ export function Stepper({
     const next = clamp(cleanFloat(Math.round((base + dir * step) / step) * step))
     onChange(next)
   }
-  const commit = (t: string) => {
-    const trimmed = t.replace(',', '.').trim()
-    if (trimmed === '') {
-      onChange(allowNull ? null : min)
-      return
-    }
-    const n = Number(trimmed)
-    if (!Number.isFinite(n)) {
-      setText(value === null ? '' : String(value))
-      return
-    }
-    const f = 10 ** decimals
-    onChange(clamp(Math.round(n * f) / f))
+  const take = (next: number | null) => {
+    // Also when the number stays the same: "5000" that was cut to the limit must not stay on the screen.
+    setText(written(next))
+    onChange(next)
   }
-  const btn = size === 'lg' ? 'size-16' : 'size-12'
+  const commit = (t: string) => {
+    if (t.trim() === '') return take(allowNull ? null : min)
+    const n = parseNumber(t)
+    if (n === null) return setText(written(value))
+    const f = 10 ** decimals
+    take(clamp(Math.round(n * f) / f))
+  }
+  // A little smaller on short screens, so a whole set fits above the log button.
+  const btn = size === 'lg' ? 'size-16 [@media(max-height:700px)]:size-14' : 'size-12'
   return (
     <div className="flex items-center gap-2" data-testid={testId}>
       <button
@@ -91,6 +97,7 @@ export function Stepper({
             enterKeyHint="done"
             autoComplete="off"
             value={text}
+            onFocus={selectAll}
             onChange={(e) => setText(e.target.value)}
             onBlur={(e) => commit(e.target.value)}
             onKeyDown={(e) => {
@@ -107,12 +114,12 @@ export function Stepper({
             placeholder="—"
             className={cx(
               'num w-full min-w-0 bg-transparent text-center font-bold tracking-tight text-text outline-none placeholder:text-text-3 focus:rounded-xl focus:bg-surface-2',
-              size === 'lg' ? 'h-16 text-[52px] leading-none' : 'h-12 text-[34px] leading-none',
+              size === 'lg' ? 'h-16 text-[52px] leading-none [@media(max-height:700px)]:h-14 [@media(max-height:700px)]:text-[46px]' : 'h-12 text-[34px] leading-none',
             )}
           />
         </div>
         {unit ? (
-          <span className="text-[13px] font-semibold uppercase tracking-wide text-text-2">
+          <span className={cx('text-[13px] font-semibold uppercase tracking-wide text-text-2', size === 'lg' && '-mt-1.5')}>
             {unit}
           </span>
         ) : null}

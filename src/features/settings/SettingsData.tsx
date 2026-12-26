@@ -360,6 +360,7 @@ const TABLE_LABELS: Record<DataTable, string> = {
   coachMemories: 'Coach memories',
   experiments: 'Experiments',
   trainingFocuses: 'Training focuses',
+  planEdits: 'Plan changes',
 }
 
 function ImportCard() {
@@ -577,7 +578,7 @@ function ImportCard() {
                 setBusy(true)
                 try {
                   const r = await applyImport(ctx('import'), preview, strategy)
-                  toast({ message: `Imported ${r.written} records.`, tone: 'good' })
+                  toast({ message: `Imported ${r.written} records.${r.plan ? ` Your plan is ${r.plan}.` : ''}`, tone: 'good' })
                   setPreview(null)
                   const p = await db.profiles.get('primary')
                   if (p?.onboardingCompletedAt) {

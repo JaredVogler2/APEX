@@ -4,6 +4,7 @@ import { RepoError } from '../../data/errors'
 import { startExperiment, type ExperimentDraft } from '../../data/repositories/experiments'
 import { getExercise } from '../../domain/catalog/catalog'
 import { liftName, templatesFor, type LiftKey } from '../../domain/lab/experiment'
+import { optionDetail } from '../../domain/plateau/onPlan'
 import { Button } from '../../ui/Button'
 import { cx } from '../../ui/cx'
 import { Banner, Select, Segmented } from '../../ui/primitives'
@@ -84,7 +85,7 @@ export function NewExperimentSheet({
         liftKey: lift,
         title: o.title,
         hypothesis: `${o.title} addresses ${h ? h.title.toLowerCase() : 'the stall'} and improves my comparable ${name}.`,
-        change: o.detail,
+        change: optionDetail(o),
         safety: 'A conservative change from your plateau check; stop if symptoms appear.',
         evidenceIds: [`plateau:${lift}`],
         weeks,
@@ -115,7 +116,7 @@ export function NewExperimentSheet({
         ? `Adding ${accessoryName} helps my ${name}.`
         : template.hypothesis(name),
       change: isAccessory
-        ? `Your plan adds ${accessoryName} to sessions with the ${name}, at moderate effort.`
+        ? `Your plan adds ${accessoryName} to workouts with the ${name}, at moderate effort.`
         : template.change(name),
       safety: template.safety,
       evidenceIds: [],
@@ -246,7 +247,7 @@ export function NewExperimentSheet({
         ) : null}
         {baseline < 3 ? (
           <Banner tone="info">
-            Fewer than 3 comparable {name} sessions in the last 6 weeks — you can start, but a
+            Fewer than 3 comparable {name} workouts in the last 6 weeks — you can start, but a
             result needs more baseline.
           </Banner>
         ) : null}

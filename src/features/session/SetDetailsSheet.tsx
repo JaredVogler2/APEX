@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useDb } from '../../app/db-context'
+import { useAttempt } from '../../app/useAttempt'
 import { RepoError } from '../../data/errors'
 import { skipSlot, updateSet, type SetPatch } from '../../data/repositories/sessions'
 import type { SetLog } from '../../data/records'
@@ -13,6 +14,9 @@ import { Banner, Field, Select, Segmented, TextInput } from '../../ui/primitives
 import { Sheet } from '../../ui/Sheet'
 import { Stepper } from '../../ui/Stepper'
 import { useToast } from '../../ui/Toast'
+import { useAsk } from '../../ui/useAsk'
+import { useOnOpen } from '../../ui/useOnOpen'
+import { ASK, noWeight } from './draft'
 
 type Sticking = NonNullable<SetLog['stickingPoint']>
 type PhaseAssessment = NonNullable<SetLog['phaseAssessment']>
@@ -51,15 +55,21 @@ export function SetDetailsSheet({
   unit,
   onClose,
   slotId,
+  onRemove,
 }: {
   open: boolean
+  /** The set as it was when the sheet was opened, so a change made elsewhere is noticed on saving. */
   set: SetLog | null
   unit: MassUnit
   onClose: () => void
   slotId: string | null
+  /** Offers to remove the set, where the screen behind has no button for it. */
+  onRemove?: (set: SetLog) => void
 }) {
   const { ctx } = useDb()
   const toast = useToast()
+  const attempt = useAttempt()
+  const { area, asked, ask } = useAsk<'weight' | 'assistance' | 'reps' | 'seconds' | 'pain'>()
   const [effort, setEffort] = useState<'rir' | 'rpe'>('rir')
   const [rir, setRir] = useState<number | null>(null)
   const [rpe, setRpe] = useState<number | null>(null)
@@ -82,7 +92,7 @@ export function SetDetailsSheet({
   const [verified, setVerified] = useState(false)
   const [safety, setSafety] = useState(false)
 
-  useEffect(() => {
+  useOnOpen(open, () => {
     if (!set) return
     setEffort(set.rpe !== null && set.rir === null ? 'rpe' : 'rir')
     setRir(set.rir)
@@ -105,7 +115,8 @@ export function SetDetailsSheet({
     setNote(set.note ?? '')
     setVerified(set.verification !== 'none')
     setSafety(false)
-  }, [set, unit])
+    ask(null)
+  })
 
   if (!set) return null
   const ex = getExercise(set.exerciseId)
@@ -116,6 +127,12 @@ export function SetDetailsSheet({
 
   async function save() {
     if (!set) return
+    // A cleared field is a question, not a 0: nothing is saved until it is answered.
+    if (set.entered && load !== set.entered.value && noWeight(set.loadConvention, load)) return ask('weight')
+    if (set.loadConvention === 'assistance' && assistance === null && set.assistanceKg !== null) return ask('assistance')
+    if (set.setType === 'timed' ? seconds === null || seconds <= 0 : reps === null) return ask(set.setType === 'timed' ? 'seconds' : 'reps')
+    if (painOn && pain === null) return ask('pain')
+    ask(null)
     const patch: SetPatch = {
       rir: effort === 'rir' ? rir : null,
       rpe: effort === 'rpe' ? rpe : null,
@@ -140,11 +157,7 @@ export function SetDetailsSheet({
       patch.reps = reps
       patch.completed = reps > 0
     }
-    if (set.setType === 'timed' && seconds !== set.durationSec) {
-      if (seconds === null || seconds <= 0)
-        return toast({ message: 'Enter the time in seconds.', tone: 'warn' })
-      patch.durationSec = seconds
-    }
+    if (set.setType === 'timed' && seconds !== set.durationSec) patch.durationSec = seconds
     if (set.setType !== 'timed' && (misses !== set.failedReps || reps !== set.reps))
       patch.failedReps = reps === 0 ? Math.max(1, misses ?? 0) : misses
     if (set.loadConvention === 'assistance' && assistance !== null &&
@@ -187,9 +200,7 @@ export function SetDetailsSheet({
               block
               size="lg"
               onClick={async () => {
-                await skipSlot(ctx(), slotId, 'pain')
-                toast({ message: 'Exercise stopped. Logged with reason "pain".' })
-                onClose()
+                if (await attempt(() => skipSlot(ctx(), slotId, 'pain').then(() => {}), 'Exercise stopped. Logged with reason "pain".')) onClose()
               }}
             >
               Stop this exercise
@@ -215,7 +226,7 @@ export function SetDetailsSheet({
         </Button>
       }
     >
-      <div className="space-y-5 pb-2">
+      <div className="space-y-5 pb-2" ref={area}>
         <p className="num text-[15px] text-text-2">
           {ex?.name} ·{' '}
           {formatLoggedSet(set, unit)}
@@ -227,7 +238,7 @@ export function SetDetailsSheet({
               verified ? 'border-good bg-good-soft' : 'border-line',
             )}
           >
-            <label className="flex items-start gap-3">
+            <label className="flex min-h-11 items-start gap-3">
               <input
                 type="checkbox"
                 className="mt-1 size-5 accent-[var(--good)]"
@@ -251,13 +262,17 @@ export function SetDetailsSheet({
         ) : null}
         <div className="space-y-3">
           {set.entered ? (
-            <Field label={`Weight (${set.entered.unit}${set.loadConvention === 'per-hand' ? ' per hand' : ''})`}>
-              <Stepper value={load} onChange={setLoad} step={set.entered.unit === 'kg' ? 2.5 : 5} label="Weight" size="md" />
+            <Field
+              name="weight"
+              label={`Weight (${set.entered.unit}${set.loadConvention === 'per-hand' ? ' per hand' : ''})`}
+              error={asked === 'weight' && noWeight(set.loadConvention, load) ? ASK.weight : undefined}
+            >
+              <Stepper value={load} onChange={setLoad} step={set.entered.unit === 'kg' ? 2.5 : 5} label="Weight" size="md" allowNull={set.loadConvention !== 'bodyweight-plus'} />
             </Field>
           ) : null}
           {set.loadConvention === 'assistance' ? (
-            <Field label={`Assistance (${unit})`}>
-              <Stepper value={assistance} onChange={setAssistance} step={unit === 'kg' ? 2.5 : 5} label="Assistance" size="md" />
+            <Field name="assistance" label={`Assistance (${unit})`} error={asked === 'assistance' && assistance === null ? ASK.assistance : undefined}>
+              <Stepper value={assistance} onChange={setAssistance} step={unit === 'kg' ? 2.5 : 5} label="Assistance" size="md" allowNull />
             </Field>
           ) : null}
           {set.loadConvention === 'band' ? (
@@ -266,13 +281,13 @@ export function SetDetailsSheet({
             </Field>
           ) : null}
           {set.setType === 'timed' ? (
-            <Field label="Duration (seconds)">
-              <Stepper value={seconds} onChange={setSeconds} step={1} min={0.1} max={3600} label="Duration in seconds" size="md" />
+            <Field name="seconds" label="Duration (seconds)" error={asked === 'seconds' && !seconds ? ASK.seconds : undefined}>
+              <Stepper value={seconds} onChange={setSeconds} step={1} min={0} max={3600} label="Duration in seconds" size="md" allowNull />
             </Field>
           ) : (
             <>
-              <Field label="Completed reps">
-                <Stepper value={reps} onChange={setReps} step={1} max={200} label="Reps" decimals={0} size="md" />
+              <Field name="reps" label="Completed reps" error={asked === 'reps' && reps === null ? ASK.reps : undefined}>
+                <Stepper value={reps} onChange={setReps} step={1} max={200} label="Reps" decimals={0} size="md" allowNull />
               </Field>
               <Field label="Missed reps (optional)">
                 <Stepper value={misses} onChange={setMisses} step={1} max={50} label="Missed reps" decimals={0} size="md" allowNull />
@@ -307,7 +322,7 @@ export function SetDetailsSheet({
                   aria-pressed={on}
                   onClick={() => (effort === 'rir' ? setRir(on ? null : v) : setRpe(on ? null : v))}
                   className={cx(
-                    'num min-h-10 min-w-11 rounded-xl px-2 text-[15px] font-semibold',
+                    'num min-h-11 min-w-11 rounded-xl px-2 text-[15px] font-semibold',
                     on ? 'bg-text text-bg' : 'bg-surface-2 text-text-2',
                   )}
                 >
@@ -330,7 +345,7 @@ export function SetDetailsSheet({
                   aria-pressed={phase === s.value}
                   onClick={() => setPhase(phase === s.value ? null : s.value)}
                   className={cx(
-                    'min-h-10 rounded-full border px-3 text-[14px] font-semibold',
+                    'min-h-11 rounded-full border px-3 text-[14px] font-semibold',
                     phase === s.value
                       ? 'border-text bg-text text-bg'
                       : 'border-line text-text-2',
@@ -379,8 +394,8 @@ export function SetDetailsSheet({
             placeholder="e.g. Elbows flared on rep 4"
           />
         </Field>
-        <details className="rounded-2xl border border-line p-3" open={angle !== null || rom !== ''}>
-          <summary className="min-h-8 cursor-pointer text-[14px] font-semibold">Joint angle / range of motion (optional)</summary>
+        <details className="rounded-2xl border border-line px-3 open:pb-3" open={angle !== null || rom !== ''}>
+          <summary className="min-h-11 cursor-pointer py-3 text-[14px] font-semibold">Joint angle / range of motion (optional)</summary>
           <div className="mt-3 space-y-3">
             {set.setType === 'timed' ? (
               <Field label="Joint angle held (degrees)">
@@ -393,7 +408,7 @@ export function SetDetailsSheet({
           </div>
         </details>
         <div className="rounded-2xl border border-line p-3">
-          <label className="flex items-center gap-3">
+          <label className="-my-1 flex min-h-11 items-center gap-3">
             <input
               type="checkbox"
               className="size-5"
@@ -418,17 +433,8 @@ export function SetDetailsSheet({
                   ))}
                 </Select>
               </Field>
-              <Field label="How bad (0 = none, 10 = worst)">
-                <Stepper
-                  value={pain}
-                  onChange={setPain}
-                  step={1}
-                  min={0}
-                  max={10}
-                  label="Pain score"
-                  decimals={0}
-                  size="md"
-                />
+              <Field name="pain" label="How bad (0 = none, 10 = worst)" error={asked === 'pain' && pain === null ? 'Enter how bad it is, or untick pain.' : undefined}>
+                <Stepper value={pain} onChange={setPain} step={1} min={0} max={10} label="Pain score" decimals={0} size="md" allowNull />
               </Field>
             </div>
           ) : null}
@@ -441,6 +447,11 @@ export function SetDetailsSheet({
             maxLength={500}
           />
         </Field>
+        {onRemove ? (
+          <Button variant="ghost" block icon="trash" onClick={() => onRemove(set)}>
+            Remove this set
+          </Button>
+        ) : null}
       </div>
     </Sheet>
   )

@@ -25,6 +25,7 @@ import { loadAiConfig, monthUsage, recordUsage, type AiConfig, type UsageEntry }
 import type {
   AdapterResult,
   AiMessage,
+  AiUsage,
   ConnectionMode,
   Depth,
   Effort,
@@ -254,6 +255,7 @@ export async function runAi<T>(
 
   session.reservedUsd += perCall
   const started = deps.now()
+  let sent = false
   let streamedChars = 0
   const record = async (e: Omit<UsageEntry, 'id' | 'month'>) => {
     try {
@@ -267,6 +269,7 @@ export async function runAi<T>(
     try {
       if (req.signal?.aborted) throw new AiError('aborted')
       const adapter = await deps.createAdapter(ac)
+      sent = true
       const res = await adapter.send<T>({
         model,
         system,
@@ -310,24 +313,26 @@ export async function runAi<T>(
       }
     } catch (e) {
       const err = asAiError(e)
-      // Output may already have been generated (and billed) when a stream fails or is stopped.
-      const outTokens = streamedChars ? estimateTokens('x'.repeat(streamedChars)) : 0
-      const est = streamedChars ? worstCaseUsd(price, inputTokens, outTokens) : 0
+      // A request that fails or is stopped can cost money too. Where the reply broke off, nobody says how much was
+      // written, reasoning included, so it counts at its highest possible cost.
+      const { billed } = err
+      const underWay = billed || streamedChars > 0 || (sent && (err.kind === 'aborted' || err.kind === 'timeout'))
+      const usage: AiUsage = billed?.complete
+        ? billed.usage
+        : { inputTokens: underWay ? inputTokens : 0, cacheReadTokens: 0, cacheWriteTokens: 0, ...billed?.usage, outputTokens: underWay ? maxOutputTokens : 0 }
+      const cost = costUsd((billed && priceFor(billed.model, config.customPrice, config.mode)) ?? price, usage)
       await record({
         at: started,
         purpose: req.purpose,
         provider: config.provider,
-        model,
-        inputTokens: streamedChars ? inputTokens : 0,
-        outputTokens: outTokens,
-        cacheReadTokens: 0,
-        cacheWriteTokens: 0,
-        costUsd: est,
-        estimated: true,
+        model: billed?.model ?? model,
+        ...usage,
+        costUsd: cost,
+        estimated: !billed?.complete,
         status: err.kind === 'aborted' ? 'aborted' : 'error',
         errorKind: err.kind,
       })
-      session.usd += est
+      session.usd += cost
       throw err
     } finally {
       session.reservedUsd = Math.max(0, session.reservedUsd - perCall)

@@ -31,6 +31,14 @@ describe('exercise history labels', () => {
     ).toBe('44.1 lb assistance × 8')
   })
 
+  it('leaves out a weight that was never entered', () => {
+    const blank = { ...set, loadKg: null }
+    expect(formatLoggedSet({ ...blank, loadConvention: 'stack', setType: 'timed', durationSec: 35, reps: null }, 'lb')).toBe('35 s')
+    expect(formatLoggedSet(blank, 'lb')).toBe('8 reps')
+    expect(formatLoggedSet({ ...blank, loadConvention: 'assistance', reps: 1 }, 'lb')).toBe('1 rep')
+    expect(formatLoggedSet({ ...blank, loadConvention: 'bodyweight-plus' }, 'lb')).toBe('Body weight × 8')
+  })
+
   it('keeps an unknown hold distinct from a recorded zero', () => {
     expect(formatLoggedSet({ ...set, setType: 'timed', loadConvention: 'none' }, 'kg')).toBe(
       'Time unrecorded',

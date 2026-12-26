@@ -11,7 +11,7 @@ import { Banner, Card, TextInput } from '../../ui/primitives'
 import { ConfirmSheet } from '../../ui/Sheet'
 import { BackButton } from '../settings/SettingsPage'
 import { AnswerCard } from './AnswerCard'
-import { stopCoach, useCoachError, useCoachRun, useThreadMessages } from './coachService'
+import { failedCost, stopCoach, useCoachError, useCoachRun, useThreadMessages } from './coachService'
 import { useAskFlow } from './useAskFlow'
 
 export function CoachThread({ id }: { id: string }) {
@@ -45,7 +45,7 @@ export function CoachThread({ id }: { id: string }) {
 
   return (
     <div className="mx-auto max-w-2xl px-4 pb-40">
-      <header className="safe-top pt-4">
+      <header className="safe-top">
         <BackButton label="Coach" onClick={() => back({ name: 'coach' })} />
         <div className="flex items-start justify-between gap-2">
           <h1 className="text-[24px] font-bold leading-tight">{thread.title}</h1>
@@ -68,7 +68,7 @@ export function CoachThread({ id }: { id: string }) {
             <Card key={m.id} className="space-y-2" data-testid="coach-error">
               <p className="font-semibold">{m.error ?? 'No answer.'}</p>
               <p className="text-[14px] text-text-2">
-                Nothing was changed. You can still see what APEX finds on this device.
+                Nothing was changed.{failedCost(m.costUsd)} You can still see what APEX finds on this device.
               </p>
               {m.intent ? (
                 <Button

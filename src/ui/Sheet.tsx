@@ -1,6 +1,7 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { cx } from './cx'
 import { IconButton } from './Button'
+import { sheetClosed, sheetOpened } from './openSheets'
 
 /**
  * Bottom sheet built on the native <dialog> element (focus trapping, Escape, inert background and
@@ -22,21 +23,25 @@ export function Sheet({
   title?: ReactNode
   children: ReactNode
   footer?: ReactNode
-  size?: 'auto' | 'tall' | 'full'
+  /** 'steady' keeps one height while its content changes, so nothing moves under the finger. */
+  size?: 'auto' | 'tall' | 'steady' | 'full'
   dismissible?: boolean
   labelledBy?: string
   /** On wide screens, open as a right-hand side panel instead of a centered dialog. */
   side?: boolean
 }) {
   const ref = useRef<HTMLDialogElement>(null)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const d = ref.current
-    if (!d) return
-    if (open && !d.open) {
-      if (typeof d.showModal === 'function') d.showModal()
-      else d.setAttribute('open', '')
-    } else if (!open && d.open) {
-      d.close()
+    if (!d || !open) return
+    if (typeof d.showModal === 'function') d.showModal()
+    else d.setAttribute('open', '')
+    sheetOpened(d)
+    // Also when the sheet goes away while it is open: closing gives the focus back to what opened it.
+    return () => {
+      sheetClosed(d)
+      if (typeof d.close === 'function') d.close()
+      else d.removeAttribute('open')
     }
   }, [open])
 
@@ -75,6 +80,7 @@ export function Sheet({
           className={cx(
             'safe-bottom flex flex-col rounded-t-[28px] border border-line bg-surface shadow-2xl sm:rounded-[28px]',
             size === 'tall' && 'max-h-[88dvh] min-h-[60dvh]',
+            size === 'steady' && 'h-[88dvh] sm:h-[42rem] sm:max-h-[92dvh]',
             size === 'full' && 'h-[94dvh]',
             size === 'auto' && 'max-h-[92dvh]',
             side && 'lg:h-full lg:max-h-none lg:rounded-none lg:rounded-l-[28px]',

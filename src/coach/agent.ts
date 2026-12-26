@@ -18,11 +18,15 @@ import {
   type CoachStep,
   type FinalAnswer,
 } from './answer'
+import { choicesOf, type CaseFile } from './caseFile'
 import type { CoachEnv } from './env'
-import { EvidenceRegistry } from './evidence'
-import { resolveIntent, type IntentCall, type IntentDef } from './intents'
-import { COACH_INSTRUCTIONS, consentNote, structuredProtocol, WEAKNESS_REVIEW_INSTRUCTIONS } from './prompt'
-import { ProposalStore } from './proposals'
+import { EvidenceRegistry, type EvidenceRecord } from './evidence'
+import { INTENTS, resolveIntent, type IntentCall, type IntentDef } from './intents'
+import { localAnswer } from './local'
+import { COACH_INSTRUCTIONS, consentNote, SECOND_OPINION_INSTRUCTIONS, structuredProtocol, WEAKNESS_REVIEW_INSTRUCTIONS } from './prompt'
+import { offerLimiter, ProposalStore } from './proposals'
+import { checkOpinion, composeOpinion, SecondOpinionSchema, type CheckedOpinion, type SecondOpinion } from './secondOpinion'
+import { withoutHealthText } from './sharing'
 import { runTool, toolCategory, TOOLS, toolSpecs, type ToolName } from './tools'
 import { composeWeaknessReview, WeaknessReviewSelection, type WeaknessPacket } from './weakness'
 
@@ -34,9 +38,9 @@ export const LIMITS = {
   repairs: 1,
 } as const
 
-export const WEAKNESS_REVIEW_OUTPUT_TOKENS = 1_200
-
 export const TOOL_LABEL: Record<ToolName, string> = {
+  get_limiters: 'Ranking what holds you back',
+  get_weekly_review: 'Reading your weekly review',
   get_lift_history: 'Reading lift history',
   get_session_summary: 'Reading the workout',
   get_strength_trends: 'Checking strength trends',
@@ -47,7 +51,7 @@ export const TOOL_LABEL: Record<ToolName, string> = {
   get_recovery_profile: 'Checking recovery',
   get_equipment: 'Checking equipment',
   get_program: 'Reading your plan',
-  optimize_session: 'Planning the session',
+  optimize_session: 'Planning the workout',
   compare_blocks: 'Comparing training blocks',
   simulate_program_change: 'Previewing a plan change',
   get_exercise_supports: 'Finding supporting exercises',
@@ -59,9 +63,12 @@ export const TOOL_LABEL: Record<ToolName, string> = {
   get_weakness_investigation: 'Comparing weak links and goal impacts',
   get_workout_energy: 'Estimating workout energy',
   get_fueling_plan: 'Reading your fueling targets',
+  get_second_opinion_facts: 'Gathering the facts of your training',
   propose_program_change: 'Preparing a plan proposal',
+  propose_plan_edit: 'Preparing a plan change',
   propose_workout: 'Preparing a workout proposal',
   propose_set_log: 'Preparing a set to log',
+  propose_shorter_workout: 'Fitting the workout to your time',
   propose_intervention: 'Preparing a plateau change',
 }
 
@@ -91,11 +98,12 @@ export interface CoachRequest {
 export interface CoachResult extends FinalAnswer {
   source: 'ai' | 'local'
   model: string | null
-  /** Estimated cost of all calls; null if any call's cost was unknown. */
+  /** Estimated cost of all calls, also of replies that couldn't be used. Null without a call, or if one's cost is unknown. */
   costUsd: number | null
   calls: number
   toolCalls: number
 }
+type Unpriced = Omit<CoachResult, 'costUsd'>
 
 function contextFragments(
   def: IntentDef,
@@ -110,6 +118,7 @@ function contextFragments(
     title: 'Context',
     body: `Today: ${env.asOf}. Athlete's units: ${env.unit}. Coach action: ${def.label(params as never)}.${env.demo ? ' This is the isolated demo database with made-up example training; say so if relevant.' : ''}`,
   })
+  const told = (text: string) => (env.consent.recovery ? text : withoutHealthText(text))
   if (history.length)
     out.push({
       category: 'training',
@@ -118,7 +127,7 @@ function contextFragments(
         .slice(-3)
         .map(
           (t) =>
-            `Athlete asked: ${t.question}\nYour earlier answer (${new Date(t.at).toISOString().slice(0, 10)}): ${t.answer.headline} ${t.answer.summary}`,
+            `Athlete asked: ${told(t.question)}\nYour earlier answer (${new Date(t.at).toISOString().slice(0, 10)}): ${told(t.answer.headline)} ${told(t.answer.summary)}`,
         )
         .join('\n\n')
         .slice(0, 2500),
@@ -141,16 +150,35 @@ function contextFragments(
   return out.filter((f) => env.consent[f.category])
 }
 
-export async function runCoach(
-  req: CoachRequest,
-  deps: AiDeps = defaultDeps(),
-): Promise<CoachResult> {
+/** What goes along with any new question before the AI has asked for anything. */
+export const openingFragments = (env: CoachEnv): ContextFragment[] => contextFragments(INTENTS.ask, {}, env, [], new EvidenceRegistry())
+
+export async function runCoach(req: CoachRequest, deps: AiDeps = defaultDeps()): Promise<CoachResult> {
+  // Every call ends in the usage log, whether its reply was any good or not.
+  const costs: (number | null)[] = []
+  const spent = () => (costs.length && costs.every((c) => c !== null) ? costs.reduce<number>((a, b) => a + b!, 0) : null)
+  try {
+    const result = await answerWithAi(req, {
+      ...deps,
+      record: (e) => {
+        costs.push(e.costUsd)
+        return deps.record(e)
+      },
+    })
+    return { ...result, costUsd: spent() }
+  } catch (e) {
+    throw Object.assign(asAiError(e), { spentUsd: spent() })
+  }
+}
+
+async function answerWithAi(req: CoachRequest, deps: AiDeps): Promise<Unpriced> {
   const resolved = resolveIntent(req.call)
   if (!resolved) throw new AiError('bad-request', { detail: 'Unknown coach action.' })
   const { def, params } = resolved
   const question = (req.question?.trim() || def.question(params as never)).slice(0, 1000)
   if (!question) throw new AiError('bad-request', { detail: 'Type a question first.' })
   if (def.id === 'investigate-weakness') return runWeaknessCoach(req, deps, params, question)
+  if (def.id === 'weekly-review') return runSecondOpinion(req, deps, question)
   const config = await deps.loadConfig()
   const native = capabilitiesFor(config.provider).toolCalls
   // Only tools whose data the athlete shares are offered; egress checks run again regardless.
@@ -173,6 +201,8 @@ export async function runCoach(
   const sharedCategories = new Set<DataCategory>(context.map((f) => f.category))
   for (const turn of history)
     for (const category of turn.sharedCategories ?? []) sharedCategories.add(category)
+  // A condition the athlete named themselves may be named in the answer.
+  const said = [question, ...history.map((t) => t.question), ...(req.env.consent.notes ? req.env.memories.map((m) => m.text) : [])].join('\n')
   const messages: AiMessage[] = [
     {
       role: 'user',
@@ -188,7 +218,6 @@ export async function runCoach(
   let calls = 0
   let toolCount = 0
   let repairs = 0
-  let cost: number | null = 0
   let model = modelForTier(config, def.tier)
 
   for (let step = 0; step < LIMITS.modelCalls; step++) {
@@ -240,7 +269,6 @@ export async function runCoach(
       throw err
     }
     calls++
-    cost = cost === null || res.costUsd === null ? null : cost + res.costUsd
     model = res.model
 
     let wanted: { id: string; name: string; input: unknown }[] = []
@@ -257,11 +285,10 @@ export async function runCoach(
     if (answer) {
       req.onProgress?.({ kind: 'done' })
       return {
-        ...finalizeAnswer(answer, registry, proposals),
+        ...finalizeAnswer(answer, registry, proposals, { said }),
         source: 'ai',
         sharedCategories: [...sharedCategories],
         model,
-        costUsd: cost,
         calls,
         toolCalls: toolCount,
       }
@@ -309,9 +336,9 @@ export async function runCoach(
           label: TOOL_LABEL[c.name as ToolName],
         })
       const r = await runTool(c.name, c.input, allowed, req.env, { proposals })
-      if (r.ok && r.result) {
+      if (r.ok) {
         const category = toolCategory(c.name as ToolName)
-        sharedCategories.add(category)
+        for (const used of r.used) sharedCategories.add(used)
         registry.add(...r.result.evidence)
         results.push({
           type: 'tool-result',
@@ -329,7 +356,7 @@ export async function runCoach(
           callId: c.id,
           name: c.name,
           fragment: null,
-          error: r.error ?? 'Tool failed.',
+          error: r.error,
         })
     }
     messages.push({ role: 'user', content: results })
@@ -353,7 +380,6 @@ export async function runCoach(
     source: 'ai',
     sharedCategories: [...sharedCategories],
     model,
-    costUsd: cost,
     calls,
     toolCalls: toolCount,
   }
@@ -364,16 +390,14 @@ async function runWeaknessCoach(
   deps: AiDeps,
   scope: Record<string, unknown>,
   question: string,
-): Promise<CoachResult> {
+): Promise<Unpriced> {
   const { env, onProgress } = req
   const name = 'get_weakness_investigation'
   const registry = new EvidenceRegistry()
   const proposals = new ProposalStore()
   onProgress?.({ kind: 'tool', name, label: TOOL_LABEL[name] })
   const read = await runTool(name, scope, [name], env, { proposals })
-  if (!read.ok || !read.result) {
-    throw new AiError(env.consent.training ? 'malformed' : 'consent', { detail: read.error })
-  }
+  if (!read.ok) throw new AiError(env.consent.training ? 'malformed' : 'consent', { detail: read.error })
   const packet = read.result.data as WeaknessPacket
   registry.add(...read.result.evidence)
   if (!packet.goals.length || packet.selectionUnavailable) {
@@ -382,10 +406,9 @@ async function runWeaknessCoach(
       ...finalizeAnswer(composeWeaknessReview(packet, env, null), registry, proposals),
       source: 'local',
       model: null,
-      costUsd: null,
       calls: 0,
       toolCalls: 1,
-      sharedCategories: ['training'],
+      sharedCategories: read.used,
     }
   }
   const timeout = AbortSignal.timeout(LIMITS.timeMs)
@@ -398,7 +421,7 @@ async function runWeaknessCoach(
     question,
     fragments: [{ category: 'training', title: read.result.title, body: JSON.stringify(packet) }],
     schema: WeaknessReviewSelection,
-    maxOutputTokens: WEAKNESS_REVIEW_OUTPUT_TOKENS,
+    maxOutputTokens: INTENTS['investigate-weakness'].prepared?.outputTokens,
     plannedCalls: 1,
     signal,
   }, deps).catch((error: unknown) => {
@@ -410,10 +433,103 @@ async function runWeaknessCoach(
   return {
     ...finalizeAnswer(composeWeaknessReview(packet, env, res?.parsed ?? null), registry, proposals),
     source: res?.parsed ? 'ai' : 'local',
-    model: res?.model ?? null,
-    costUsd: res?.costUsd ?? null,
+    model: res?.model ?? modelForTier(await deps.loadConfig(), 'analyst'),
     calls: 1,
     toolCalls: 1,
-    sharedCategories: ['training'],
+    sharedCategories: read.used,
   }
+}
+
+/** The one tool a second opinion reads. */
+const FACTS = 'get_second_opinion_facts'
+
+export interface OpinionRun {
+  /** What passed the checks; null when no reply could be used. */
+  opinion: CheckedOpinion | null
+  /** Why replies could not be used, in order. */
+  problems: string[]
+  results: AiRunResult<SecondOpinion>[]
+  evidence: EvidenceRecord[]
+  shared: DataCategory[]
+}
+
+const NOT_ASKED = {
+  learning: 'Your AI wasn’t asked, because too little is logged to judge your lifts.',
+  safety: 'Your AI wasn’t asked, because pain comes first and the safety rules decide.',
+}
+
+/** With pain, or with too little logged, there is nothing for an AI to weigh up: nothing is sent. */
+export function whyNotAsked(env: CoachEnv): keyof typeof NOT_ASKED | null {
+  const real = env.review?.({ recovery: true, profile: true, nutrition: true })
+  if (!real?.started || real.decision.kind === 'learning') return 'learning'
+  return real.decision.kind === 'safety' ? 'safety' : null
+}
+
+/** Asks for a second opinion on the facts, once more if the first reply can't be used. */
+export async function askSecondOpinion(
+  { env, onProgress, signal: stop, question }: Pick<CoachRequest, 'env' | 'onProgress' | 'signal'> & { question: string },
+  deps: AiDeps,
+): Promise<OpinionRun> {
+  onProgress?.({ kind: 'tool', name: FACTS, label: TOOL_LABEL[FACTS] })
+  const read = await runTool(FACTS, {}, [FACTS], env, { proposals: new ProposalStore() })
+  if (!read.ok) throw new AiError(env.consent.training ? 'malformed' : 'consent', { detail: read.error })
+  const { title, evidence } = read.result
+  const facts = read.result.data as CaseFile
+  const choices = choicesOf(env)
+  const refs = new Set(evidence.map((e) => e.id))
+  const run: OpinionRun = { opinion: null, problems: [], results: [], evidence, shared: read.used }
+  const messages: AiMessage[] = [{
+    role: 'user',
+    content: [
+      ...(Object.keys(facts) as DataCategory[]).map((category) => ({ type: 'data' as const, fragment: { category, title, body: JSON.stringify(facts[category]) } })),
+      { type: 'text', text: question },
+    ],
+  }]
+  const timeout = AbortSignal.timeout(LIMITS.timeMs)
+  const signal = stop ? AbortSignal.any([stop, timeout]) : timeout
+  const calls = INTENTS['weekly-review'].prepared!.calls
+  for (let left = calls; left > 0; left--) {
+    onProgress?.({ kind: 'thinking', step: calls - left })
+    let problem: string
+    try {
+      const res = await runAi({ purpose: 'coach:weekly-review', tier: 'strategist', instructions: `${SECOND_OPINION_INSTRUCTIONS}\n\n${consentNote(env.consent)}`, messages, schema: SecondOpinionSchema, plannedCalls: left, signal }, deps)
+      run.results.push(res)
+      const checked = res.parsed ? checkOpinion(res.parsed, { facts, choices, known: (ref) => refs.has(ref) }) : 'It was empty.'
+      if (typeof checked !== 'string') return { ...run, opinion: checked }
+      problem = checked
+    } catch (e) {
+      const err = asAiError(e)
+      if (timeout.aborted && !stop?.aborted) throw new AiError('timeout')
+      if (err.kind !== 'malformed') throw err
+      problem = err.detail ?? 'It was not valid JSON.'
+    }
+    run.problems.push(problem)
+    messages.push({ role: 'user', content: [{ type: 'text', text: `Your last reply could not be used. ${problem} Reply again to the same facts, in the required form.` }] })
+  }
+  return run
+}
+
+async function runSecondOpinion(req: CoachRequest, deps: AiDeps, question: string): Promise<Unpriced> {
+  const { env, onProgress } = req
+  const done = (r: FinalAnswer, source: CoachResult['source'], results: OpinionRun['results'], calls: number): Unpriced => {
+    onProgress?.({ kind: 'done' })
+    return { ...r, source, model: results.at(-1)?.model ?? null, calls, toolCalls: 1 }
+  }
+  const ownAnswer = async (note: string): Promise<FinalAnswer> => {
+    const own = await localAnswer(req.call, env)
+    return { ...own, answer: { ...own.answer, summary: `${note} ${own.answer.summary}`.trim().slice(0, 900) } }
+  }
+  const without = whyNotAsked(env)
+  if (without) return done(await ownAnswer(NOT_ASKED[without]), 'local', [], 0)
+  const { opinion, results, problems, evidence, shared } = await askSecondOpinion({ ...req, question }, deps)
+  if (!opinion) {
+    const own = done(await ownAnswer('Your AI’s reply couldn’t be used, so this is APEX’s own review.'), 'local', results, problems.length)
+    return { ...own, model: own.model ?? modelForTier(await deps.loadConfig(), 'strategist') }
+  }
+  const registry = new EvidenceRegistry()
+  registry.add(...evidence)
+  const proposals = new ProposalStore()
+  if (opinion.choice && opinion.action) offerLimiter(env, proposals, { ...opinion.choice.item, action: opinion.action })
+  const answer = finalizeAnswer(composeOpinion(opinion, env.review!(env.consent), env.unit), registry, proposals)
+  return done({ ...answer, sharedCategories: shared }, 'ai', results, problems.length + 1)
 }

@@ -1,10 +1,12 @@
 import { useState } from 'react'
-import { useDb } from '../../app/db-context'
+import { useDb, useProfile } from '../../app/db-context'
 import { navigate } from '../../app/router'
-import { applyProposal, rejectProposal, type Proposal } from '../../coach/proposals'
+import { applyProposal, declineProposal, type PlanEditProposal, type Proposal } from '../../coach/proposals'
 import { updateMessageProposals } from '../../data/repositories/coach'
 import { ctxFor } from '../../data/repo'
 import { RepoError } from '../../data/errors'
+import { aimText } from '../../domain/planner/editReview'
+import { checkedAgain } from '../../domain/words'
 import { formatMass } from '../../domain/units/mass'
 import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/Icon'
@@ -18,6 +20,8 @@ const TITLE: Record<Proposal['kind'], string> = {
   workout: 'Proposed workout',
   'set-log': 'Set to log',
   intervention: 'Proposed plateau change',
+  'plan-edit': 'Proposed plan change',
+  'fit-workout': 'Fit the workout to your time',
 }
 
 const STATUS: Record<
@@ -106,12 +110,35 @@ function Body({ p }: { p: Proposal }) {
         <div className="space-y-1 text-[14px]">
           <p className="font-semibold">{p.title}</p>
           <p className="text-text-2">{p.detail}</p>
-          <p className="text-text-2">
-            Test: {p.test} · review in {p.reviewDays} days
-          </p>
+          <p className="text-text-2">{p.test}</p>
+          <p className="text-text-2">{checkedAgain(p.reviewDays)}</p>
+        </div>
+      )
+    case 'plan-edit':
+      return <PlanEditBody p={p} />
+    case 'fit-workout':
+      return (
+        <div className="space-y-1 rounded-2xl border border-line bg-surface-2/60 p-3 text-[14px]">
+          <p className="font-semibold">{p.minutesLeft} minutes left · about {p.workMinutes} min of work</p>
+          {p.changes.map((c) => <p key={c} className="text-text-2">{c}</p>)}
         </div>
       )
   }
+}
+
+function PlanEditBody({ p }: { p: PlanEditProposal }) {
+  const unit = useProfile()?.unitSystem ?? 'lb'
+  return (
+    <div className="flex items-start gap-3 rounded-2xl border border-line bg-surface-2/60 p-2.5 text-[14px]">
+      <ExerciseThumbnail id={p.edit.withExerciseId ?? p.edit.exerciseId} />
+      <div className="min-w-0 space-y-0.5">
+        <p className="text-[15px] font-semibold">{p.title}</p>
+        <p className="text-text-2">On {p.days.join(' and ')}</p>
+        {p.prediction ? <p className="num text-text-2">Aim: {aimText(p.prediction, (kg) => formatMass(kg, unit, { decimals: 0 }))}</p> : null}
+        <p className="text-text-2">{checkedAgain(p.reviewDays)}</p>
+      </div>
+    </div>
+  )
 }
 
 const CONFIRM: Record<Proposal['kind'], { title: string; body: string; label: string }> = {
@@ -134,6 +161,16 @@ const CONFIRM: Record<Proposal['kind'], { title: string; body: string; label: st
     title: 'Start this change?',
     body: 'One change at a time per lift; APEX reminds you at the review date.',
     label: 'Start change',
+  },
+  'plan-edit': {
+    title: 'Change your weekly plan?',
+    body: 'You can stop it any time under Plan changes. APEX checks whether it worked at the review.',
+    label: 'Change plan',
+  },
+  'fit-workout': {
+    title: 'Fit the rest of the workout?',
+    body: 'Rests stay as they are. Tap the time in your workout to bring everything back.',
+    label: 'Fit workout',
   },
 }
 
@@ -182,11 +219,15 @@ export function ProposalCard({
     }
   }
 
+  async function decline() {
+    await save(await declineProposal(ctxFor(db, 'user'), p), `Proposal declined: ${p.kind}`)
+  }
+
   const status = STATUS[p.status]
   const edit =
     p.kind === 'intervention'
       ? () => navigate({ name: 'plateau' })
-      : p.kind === 'set-log'
+      : p.kind === 'set-log' || p.kind === 'fit-workout'
         ? () => navigate({ name: 'session', id: p.sessionId })
         : () => navigate({ name: 'plan' })
   return (
@@ -229,7 +270,7 @@ export function ProposalCard({
             variant="ghost"
             className="min-h-11!"
             disabled={busy}
-            onClick={() => void save(rejectProposal(p, Date.now()), `Proposal declined: ${p.kind}`)}
+            onClick={() => void decline()}
           >
             Decline
           </Button>

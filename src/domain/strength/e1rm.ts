@@ -37,24 +37,6 @@ export function estimate1rm(
   return formula(w, reps, method)
 }
 
-/**
- * RIR-adjusted estimate: treats reps + RIR as reps-to-failure. Shown separately from the plain
- * estimate because RIR is a noisy self-report (≈1–2 rep error).
- */
-export function estimate1rmWithRir(
-  w: number,
-  reps: number,
-  rir: number | null,
-  method: E1rmMethod = 'epley',
-  maxReps = DEFAULT_MAX_REPS,
-): number | null {
-  if (rir === null || rir < 0) return null
-  const effective = reps + Math.round(rir * 2) / 2
-  if (effective > Math.min(maxReps + 2, ABSOLUTE_MAX_REPS)) return null
-  if (effective <= 1) return w
-  return formula(w, effective, method)
-}
-
 /** Inverse: load expected for `reps` with `rir` in reserve given an e1RM. */
 export function loadForReps(
   e1rm: number,

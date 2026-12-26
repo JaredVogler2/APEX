@@ -1,4 +1,4 @@
-import { getExercise } from '../../domain/catalog/catalog'
+import { offeredExercise } from '../../domain/catalog/catalog'
 import { evaluateSafety } from '../../domain/resilience/safety'
 import {
   investigationRestricted,
@@ -61,7 +61,7 @@ function trial(
   trialNumber: number,
   startedAt: number,
 ): Omit<FocusTrial, 'endedOn'> {
-  if (!getExercise(draft.exerciseId))
+  if (!offeredExercise(draft.exerciseId))
     throw new RepoError('reference', 'The focus exercise is unavailable in the catalog.')
   const investigation = draft.investigation
   const baseline = draft.baseline ?? []

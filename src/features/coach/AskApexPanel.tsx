@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useProfile } from '../../app/db-context'
 import { navigate } from '../../app/router'
 import { useDashboard } from '../../app/useDashboard'
+import { useActiveGoals } from '../../app/useGoals'
 import { useOnline } from '../../app/useOnline'
 import { connectionLabel, modelSummary } from '../../ai/readiness'
 import { intentDef, offerable, type IntentCall } from '../../coach/intents'
@@ -12,6 +13,7 @@ import { Sheet } from '../../ui/Sheet'
 import { useToast } from '../../ui/Toast'
 import { AnswerCard } from './AnswerCard'
 import {
+  failedCost,
   stopCoach,
   useCoachError,
   useCoachRun,
@@ -51,7 +53,7 @@ function AiLine({ onLeave }: { onLeave: () => void }) {
       {!status.ready ? (
         <button
           type="button"
-          className="min-h-8 font-semibold text-accent-ink underline-offset-2 hover:underline"
+          className="min-h-11 font-semibold text-accent-ink underline-offset-2 hover:underline"
           onClick={() => {
             onLeave()
             navigate({ name: 'settings-section', section: 'ai' })
@@ -74,7 +76,8 @@ function IntentList({
 }) {
   const dash = useDashboard()
   const profile = useProfile()
-  if (!dash || profile === undefined)
+  const goals = useActiveGoals()
+  if (!dash || profile === undefined || !goals)
     return (
       <div className="space-y-2" aria-busy="true">
         <Skeleton className="h-14" />
@@ -86,11 +89,12 @@ function IntentList({
     plateau: null,
     profile,
     planner: profile ? {} : null,
+    goals,
   })
   if (!calls.length)
     return (
       <p className="rounded-2xl bg-surface-2 p-3 text-[15px] text-text-2" data-testid="ask-empty">
-        Log a few sessions first — APEX only answers from your own records.
+        Log a few workouts first. APEX only answers from your own log.
       </p>
     )
   return (
@@ -175,7 +179,7 @@ function Conversation({
     >
       <p className="font-semibold">{last.error ?? 'No answer.'}</p>
       {error?.hint ? <Banner tone="info">{error.hint}</Banner> : null}
-      <p className="text-[14px] text-text-2">Nothing was changed.</p>
+      <p className="text-[14px] text-text-2">Nothing was changed.{failedCost(last.costUsd)}</p>
       {last.intent ? (
         <Button
           size="sm"
@@ -238,7 +242,7 @@ export default function AskApexPanel({
           <AiLine onLeave={close} />
           {autoStart?.id === 'investigate-weakness' && flow.aiReady && !flow.sharesTraining ? (
             <p className="text-sm text-text-2">
-              This review uses your device. Enable Training summaries in AI Settings to let your
+              This review uses your device. Switch on “Training log and plan” in AI Settings to let your
               AI coach review the logged evidence.
             </p>
           ) : null}

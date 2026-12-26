@@ -209,6 +209,13 @@ export interface ExerciseCheck {
 
 const LVL = { none: 0, low: 1, moderate: 2, high: 3 } as const
 
+/** The area with a check-in that keeps this exercise out; null when a restriction does. */
+export function soreArea(ex: CatalogExercise, c: SafetyConstraints): RegionId | null {
+  if (checkExercise(ex, c).cause === 'restriction') return null
+  const over = new Set(ex.tissues.filter((t) => c.tissueLimits.has(t.id) && LVL[t.level] > LVL[c.tissueLimits.get(t.id)!]).map((t) => t.id))
+  return c.regions.find((r) => RANK[r.level] >= RANK.caution && REGION_TISSUES[r.region].some((t) => over.has(t)))?.region ?? null
+}
+
 /** How the constraints apply to one exercise. Blocked beats hold beats ok. */
 export function checkExercise(ex: CatalogExercise, c: SafetyConstraints): ExerciseCheck {
   if (c.trainingBlocked) return { mode: 'blocked', cause: 'urgent', reasons: ['Training paused: urgent symptoms reported.'], maxLoadKg: null }

@@ -62,7 +62,7 @@ export function TempoGuide({ tempo, reps, compact }: { tempo: { ecc: number; pau
       {!compact ? (
         <div className="mt-2 flex items-center justify-between gap-2 text-[13px] text-text-2">
           <span className="num">{tut ? `Time under tension ≈ ${tut} s per set (estimated)` : `${cycle} s per rep`}</span>
-          <button type="button" onClick={() => { if (running) { setRunning(false); setT(0) } else { primeAudio(); setRunning(true) } }} className="min-h-10 rounded-xl bg-surface px-3 font-semibold text-text">
+          <button type="button" onClick={() => { if (running) { setRunning(false); setT(0) } else { primeAudio(); setRunning(true) } }} className="min-h-11 rounded-xl bg-surface px-3 font-semibold text-text">
             {running ? `Stop · rep ${rep} ${current ? LABEL[current] : ''}` : 'Pace me'}
           </button>
         </div>

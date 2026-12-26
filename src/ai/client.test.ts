@@ -197,8 +197,52 @@ describe('AI request pipeline', () => {
     const t = setup({}, mock)
     await t.vault.storeInMemory(TOKEN, GATEWAY)
     expect((await failure(runAi({ ...ask, signal: ac.signal }, t.deps))).kind).toBe('aborted')
-    expect(t.records[0]).toMatchObject({ status: 'aborted', estimated: true, errorKind: 'aborted' })
-    expect(t.records[0]!.costUsd).toBeGreaterThan(0)
+    // Nobody says how much was written, reasoning included: it counts as a full reply.
+    expect(t.records[0]).toMatchObject({ status: 'aborted', estimated: true, errorKind: 'aborted', outputTokens: 8000 })
+    expect(t.records[0]!.costUsd).toBeGreaterThan(0.08)
+    expect(sessionSpend().usd).toBe(t.records[0]!.costUsd)
+  })
+
+  it('a request that is stopped or runs out of time before its first word counts too', async () => {
+    for (const kind of ['aborted', 'timeout'] as const) {
+      const t = setup({}, createMockAdapter({ reply: () => new AiError(kind) }))
+      await t.vault.storeInMemory(TOKEN, GATEWAY)
+      expect((await failure(runAi(ask, t.deps))).kind).toBe(kind)
+      expect(t.records[0]).toMatchObject({ estimated: true, outputTokens: 8000 })
+      expect(t.records[0]!.costUsd).toBeGreaterThan(0.08)
+    }
+    // Stopped before anything was sent.
+    const early = setup()
+    await early.vault.storeInMemory(TOKEN, GATEWAY)
+    const ac = new AbortController()
+    ac.abort()
+    expect((await failure(runAi({ ...ask, signal: ac.signal }, early.deps))).kind).toBe('aborted')
+    expect(early.mock.calls).toHaveLength(0)
+    for (const r of early.records) expect(r.costUsd).toBe(0)
+  })
+
+  it('counts what a failed reply cost, also when nothing of it could be read', async () => {
+    const cutOff = (complete: boolean) => {
+      const e = new AiError('truncated')
+      e.billed = { usage: { inputTokens: 10_000, outputTokens: 8000, cacheReadTokens: 0, cacheWriteTokens: 0 }, model: 'claude-sonnet-5-5', complete }
+      return e
+    }
+    const t = setup({}, createMockAdapter({ reply: () => cutOff(true) }))
+    await t.vault.storeInMemory(TOKEN, GATEWAY)
+    expect((await failure(runAi(ask, t.deps))).kind).toBe('truncated')
+    // $2 per million read and $10 per million written.
+    expect(t.records[0]).toMatchObject({ status: 'error', errorKind: 'truncated', inputTokens: 10_000, outputTokens: 8000, estimated: false })
+    expect(t.records[0]!.costUsd).toBeCloseTo(0.1, 9)
+    expect(sessionSpend()).toEqual({ usd: t.records[0]!.costUsd, reservedUsd: 0 })
+    const broken = setup({}, createMockAdapter({ reply: () => cutOff(false) }))
+    await broken.vault.storeInMemory(TOKEN, GATEWAY)
+    await failure(runAi(ask, broken.deps))
+    expect(broken.records[0]).toMatchObject({ estimated: true, inputTokens: 10_000, outputTokens: 8000 })
+    // Nothing was sent, so nothing was spent.
+    const offline = setup({}, createMockAdapter({ reply: () => new AiError('offline') }))
+    await offline.vault.storeInMemory(TOKEN, GATEWAY)
+    await failure(runAi(ask, offline.deps))
+    expect(offline.records[0]).toMatchObject({ inputTokens: 0, outputTokens: 0, costUsd: 0 })
   })
 
   it('validated structured output only', async () => {

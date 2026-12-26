@@ -21,11 +21,13 @@ describe('dashboard over demo history', () => {
     expect(bench.points.length).toBeGreaterThanOrEqual(15)
     expect(bench.trend.status).toBe('ok')
     expect(bench.trend.slopePerWeek!).toBeGreaterThan(0)
-    expect(bench.latestE1rm).not.toBeNull()
+    expect(bench.now).toMatchObject({ from: 'log', recent: true })
     const total = d.goals.find((g) => g.kind === 'total')!
     // Only the bench has a confirmed single in demo data → no verified total; estimate is separate.
     expect(total.rollingTotalKg).toBeNull()
-    expect(total.estimatedTotalKg).not.toBeNull()
+    // The estimated total is the three numbers shown beside it, added up.
+    expect(total.estimatedTotalKg).toBeCloseTo(d.lifts.reduce((t, l) => t + l.now!.kg, 0), 9)
+    expect(total.lines.map((l) => l.estimatedKg)).toEqual(total.lines.map((l) => d.lifts.find((x) => x.lift === l.lift)!.now!.kg))
     const benchGoal = d.goals.find((g) => g.kind === 'lift')!
     expect(benchGoal.lines[0]!.best).not.toBeNull()
     expect(d.body.enoughData).toBe(true)

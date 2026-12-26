@@ -225,7 +225,7 @@ describe('training focus persistence', () => {
     })
     await expect(
       advanceTrainingFocus(ctx, focus.id, focus.rev, trainingDraft, insufficient),
-    ).rejects.toThrow(/two comparable sessions/i)
+    ).rejects.toThrow(/two comparable workouts/i)
     clock.advance(oneDay)
     const second = await hold(23, true)
     const supported = await report()

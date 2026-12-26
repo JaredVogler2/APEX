@@ -1,18 +1,20 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useDb, useProfile, useSetting } from '../../app/db-context'
+import { useAttempt } from '../../app/useAttempt'
 import { back, Link, navigate } from '../../app/router'
 import { useCatalog, useEquipment } from '../../app/useCatalog'
 import { useEnergyBodyMass } from '../../app/useEnergyBodyMass'
-import { deleteCustomExercise, listPrefs, setFavorite } from '../../data/repositories/exercises'
+import { deleteCustomExercise, listPrefs, restoreCustomExercise, setFavorite, setHidden } from '../../data/repositories/exercises'
 import { SETTINGS } from '../../data/settings'
 import { TISSUE_LABEL } from '../../domain/body/regions'
-import { getExercise } from '../../domain/catalog/catalog'
+import { getExercise, howTo } from '../../domain/catalog/catalog'
 import {
   equipmentAvailable,
   substitutes,
   supportedBy,
   supportersOf,
+  TYPICAL_GYM,
 } from '../../domain/catalog/graph'
 import {
   CATEGORY_LABEL,
@@ -33,7 +35,6 @@ import { Button, IconButton } from '../../ui/Button'
 import { Icon } from '../../ui/Icon'
 import { Badge, Banner, Card, EmptyState, SectionTitle } from '../../ui/primitives'
 import { ConfirmSheet } from '../../ui/Sheet'
-import { useToast } from '../../ui/Toast'
 import { BackButton } from '../settings/SettingsPage'
 import { ExerciseMuscleMap } from '../body/ExerciseMuscleMap'
 import { CustomExerciseEditor } from './CustomExerciseEditor'
@@ -48,7 +49,7 @@ export function ExerciseDetail({ id }: { id: string }) {
   const [figurePref] = useSetting(SETTINGS.bodyFigure)
   const prefs = useLiveQuery(() => listPrefs(db), [db])
   const bodyMass = useEnergyBodyMass()
-  const toast = useToast()
+  const attempt = useAttempt()
   const [editing, setEditing] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const e = useMemo(() => (ready ? getExercise(id) : undefined), [id, ready, exercises]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -57,27 +58,7 @@ export function ExerciseDetail({ id }: { id: string }) {
   const subs = useMemo(
     () =>
       e
-        ? substitutes(e, exercises, {
-            inventory:
-              (equipment?.length ?? 0) > 0
-                ? inventory
-                : {
-                    kinds: new Set([
-                      'barbell',
-                      'plates',
-                      'rack',
-                      'bench',
-                      'dumbbells',
-                      'cable',
-                      'machine-selectorized',
-                      'machine-plate-loaded',
-                      'bodyweight-station',
-                      'band',
-                      'ez-bar',
-                      'trap-bar',
-                    ]),
-                  },
-          })
+        ? substitutes(e, exercises, { inventory: equipment?.length ? inventory : TYPICAL_GYM })
         : [],
     [e, exercises, inventory, equipment],
   )
@@ -101,7 +82,8 @@ export function ExerciseDetail({ id }: { id: string }) {
       </div>
     )
   }
-  const fav = prefs?.find((p) => p.id === e.id)?.favorite ?? false
+  const pref = prefs?.find((p) => p.id === e.id)
+  const fav = pref?.favorite ?? false
   const figure =
     figurePref === 'auto' ? (profile?.dotsCategory === 'female' ? 'female' : 'male') : figurePref
   const hasEquipment = (equipment?.length ?? 0) > 0
@@ -110,7 +92,7 @@ export function ExerciseDetail({ id }: { id: string }) {
 
   return (
     <div className="mx-auto max-w-xl px-4 pb-12">
-      <header className="safe-top pt-4">
+      <header className="safe-top">
         <BackButton label="Exercises" onClick={() => back({ name: 'exercises' })} />
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
@@ -135,16 +117,25 @@ export function ExerciseDetail({ id }: { id: string }) {
               ) : null}
               {e.tracking === 'time' ? <Badge>Timed</Badge> : null}
               {e.source === 'custom' ? <Badge>Custom</Badge> : null}
+              {e.deprecated ? <Badge tone="warn">Deleted</Badge> : null}
             </div>
           </div>
           <IconButton
             icon="star"
             label={fav ? 'Remove from favorites' : 'Add to favorites'}
             variant={fav ? 'primary' : 'secondary'}
-            onClick={() => void setFavorite(ctx(), e.id, !fav)}
+            onClick={() => void attempt(() => setFavorite(ctx(), e.id, !fav))}
           />
         </div>
       </header>
+
+      {pref?.hidden ? (
+        <div className="mt-3">
+          <Banner tone="info" title="APEX never plans this" action={<Button size="sm" className="min-h-11" onClick={() => void attempt(() => setHidden(ctx(), e.id, false))}>Allow it again</Button>}>
+            You asked to leave it out. You can still add it to a workout yourself.
+          </Banner>
+        </div>
+      ) : null}
 
       {hasEquipment && !available ? (
         <div className="mt-3">
@@ -159,6 +150,11 @@ export function ExerciseDetail({ id }: { id: string }) {
       <SectionTitle>How to</SectionTitle>
       <Card className="p-3">
         <ExerciseTechnique exercise={e} />
+        {howTo(e) || e.deprecated ? null : (
+          <Button size="sm" variant="secondary" icon="pencil" className="mt-3 min-h-11" onClick={() => setEditing(true)}>
+            Add notes
+          </Button>
+        )}
       </Card>
 
       <SectionTitle>Muscles worked</SectionTitle>
@@ -358,7 +354,14 @@ export function ExerciseDetail({ id }: { id: string }) {
         <p className="text-[12px] text-text-3">Reviewed {e.provenance.reviewed}</p>
       </Card>
 
-      {e.source === 'custom' ? (
+      {e.source === 'custom' && e.deprecated ? (
+        <div className="mt-6 space-y-2">
+          <p className="text-[14px] text-text-2">You deleted this exercise. The sets you logged with it stay in your history.</p>
+          <Button variant="secondary" block icon="rotateCcw" onClick={() => void attempt(() => restoreCustomExercise(ctx(), e.id), `${e.name} is back in the library.`)}>
+            Put it back in the library
+          </Button>
+        </div>
+      ) : e.source === 'custom' ? (
         <div className="mt-6 flex gap-2">
           <Button variant="secondary" block icon="pencil" onClick={() => setEditing(true)}>
             Edit
@@ -374,6 +377,16 @@ export function ExerciseDetail({ id }: { id: string }) {
           </Button>
         </div>
       )}
+      {!pref?.hidden && !e.deprecated && e.category !== 'competition' ? (
+        <Button
+          variant="ghost"
+          block
+          icon="x"
+          onClick={() => void attempt(() => setHidden(ctx(), e.id, true).then(() => () => setHidden(ctx(), e.id, false)), `${e.name} won’t be planned again.`)}
+        >
+          Never plan this exercise
+        </Button>
+      ) : null}
       <CustomExerciseEditor
         open={editing}
         onClose={() => setEditing(false)}
@@ -388,9 +401,8 @@ export function ExerciseDetail({ id }: { id: string }) {
         tone="danger"
         onCancel={() => setConfirmDelete(false)}
         onConfirm={async () => {
-          await deleteCustomExercise(ctx(), e.id)
+          if (!(await attempt(() => deleteCustomExercise(ctx(), e.id).then(() => () => restoreCustomExercise(ctx(), e.id)), 'Exercise deleted.'))) return
           setConfirmDelete(false)
-          toast({ message: 'Exercise deleted.' })
           navigate({ name: 'exercises' }, { replace: true })
         }}
       />

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { MuscleId } from '../catalog/types'
 import { addDays, isoWeekKey } from '../time/time'
-import { muscleBalance } from './muscleBalance'
+import { lastWeeks, muscleBalance, recentWeeks } from './muscleBalance'
 
 const AS_OF = '2026-11-28'
 const wk = (weeksAgo: number) => isoWeekKey(addDays(AS_OF, -7 * weeksAgo))
@@ -44,6 +44,13 @@ describe('muscle balance', () => {
     expect(gap.regions.chest.weeklySets).toBe(6)
   })
 
+  it('names the weeks it counts, from the first with a workout on', () => {
+    expect(recentWeeks([W(6, BALANCED), W(1, BALANCED)], AS_OF)).toEqual([wk(1)])
+    expect(recentWeeks([W(3, BALANCED), W(1, BALANCED)], AS_OF)).toEqual([wk(3), wk(2), wk(1)])
+    expect(recentWeeks([W(3, { 'side-delt': 0 }), W(0, BALANCED)], AS_OF)).toEqual([])
+    expect([1, 2, 3, 4].map(lastWeeks)).toEqual(['last week', 'last two weeks', 'last three weeks', 'last four weeks'])
+  })
+
   it('balance checks only make regions worse: pulling vs pressing, rear vs front delts, hamstrings vs quads', () => {
     const weeks = [1, 2].map((k) => W(k, { ...BALANCED, lats: 4, 'mid-traps-rhomboids': 3, 'rear-delt': 2, hamstrings: 4 }))
     const b = muscleBalance({ weeks, asOf: AS_OF })
@@ -74,9 +81,9 @@ describe('muscle balance', () => {
       weeks: [],
       asOf: AS_OF,
       lifts: [
-        { lift: 'bench', latestE1rm: 110, bestE1rm84d: 116, targetKg: 142.9, targetBasis: 'goal' },
-        { lift: 'squat', latestE1rm: 150, bestE1rm84d: null, targetKg: 145, targetBasis: 'supporting' },
-        { lift: 'deadlift', latestE1rm: 170, bestE1rm84d: 172, targetKg: 185, targetBasis: 'supporting' },
+        { lift: 'bench', currentKg: 116, targetKg: 142.9, targetBasis: 'goal' },
+        { lift: 'squat', currentKg: 150, targetKg: 145, targetBasis: 'supporting' },
+        { lift: 'deadlift', currentKg: 172, targetKg: 185, targetBasis: 'supporting' },
       ],
     })
     expect(b.lifts.map((l) => [l.lift, l.tone])).toEqual([

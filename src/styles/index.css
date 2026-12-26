@@ -211,11 +211,13 @@
     font-variant-numeric: tabular-nums;
     font-feature-settings: 'tnum' 1;
   }
+  /* Above the home indicator where there is one, on top of the space a bar asks for. */
   .safe-bottom {
-    padding-bottom: env(safe-area-inset-bottom);
+    padding-bottom: calc(var(--pad-bottom, 0px) + env(safe-area-inset-bottom));
   }
+  /* Below a notch where there is one, and clear of the edge everywhere else. */
   .safe-top {
-    padding-top: env(safe-area-inset-top);
+    padding-top: max(var(--pad-top, 1rem), calc(env(safe-area-inset-top) + 0.25rem));
   }
   .card {
     background: linear-gradient(180deg, var(--card-hi), transparent 55%), var(--surface);
@@ -238,6 +240,19 @@
   }
   .hairline {
     border-color: var(--line);
+  }
+  /* Small to look at, at least 44 px to touch: the area around it belongs to it. */
+  .reach {
+    position: relative;
+  }
+  .reach::before {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+    transform: translate(-50%, -50%);
   }
   .no-scrollbar::-webkit-scrollbar {
     display: none;

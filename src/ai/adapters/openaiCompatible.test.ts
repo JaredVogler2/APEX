@@ -114,6 +114,10 @@ describe('OpenAI-compatible adapter (gateway / local model)', () => {
     expect(f.calls[0]!.body).toMatchObject({ response_format: { type: 'json_schema' } })
     const bad = fakeFetch(() => streamResponse([delta('{"ok":"yes"}', 'stop'), 'data: [DONE]\n\n']))
     expect((await failure(local(bad.fn).send({ ...basic, schema }))).kind).toBe('malformed')
+    // An unreadable or cut-off reply still says what was billed.
+    const counted = (finish: string) => fakeFetch(() => streamResponse([delta('{"ok":', finish), chunk({ model: 'served', choices: [], usage: { prompt_tokens: 20, completion_tokens: 900 } }), 'data: [DONE]\n\n']))
+    for (const finish of ['stop', 'length', 'content_filter'])
+      expect((await failure(local(counted(finish).fn).send({ ...basic, schema }))).billed).toEqual({ usage: { inputTokens: 20, outputTokens: 900, cacheReadTokens: 0, cacheWriteTokens: 0 }, model: 'served', complete: true })
   })
 
   it('malformed chunks and early ends are errors, never partial "successes"', async () => {

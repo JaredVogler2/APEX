@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react'
 import { useDb } from '../../app/db-context'
 import { RepoError } from '../../data/errors'
-import { addBodyComp } from '../../data/repositories/body'
+import { addBodyComp, deleteBodyComp } from '../../data/repositories/body'
 import { updateProfile } from '../../data/repositories/profile'
 import type { BodyComp } from '../../data/records'
 import { composition, ffmiContext, navyBodyFatPct, CM_PER_IN } from '../../domain/body/composition'
 import { formatMass, fromKg, toKg, type MassUnit } from '../../domain/units/mass'
+import { numberChars, parseNumber as num } from '../../domain/units/number'
 import { Button } from '../../ui/Button'
 import { cx } from '../../ui/cx'
 import { Card, Field, Segmented, Select, TextInput } from '../../ui/primitives'
@@ -22,12 +23,6 @@ export const METHOD_LABEL: Record<BodyComp['method'], string> = {
   'bod-pod': 'Bod Pod / hydrostatic',
   visual: 'Visual estimate',
   other: 'Other',
-}
-
-const num = (s: string): number | null => {
-  if (s.trim() === '') return null
-  const n = Number(s)
-  return Number.isFinite(n) ? n : null
 }
 
 /** FFMI calculator: imperial (ft/in, lb) or metric per the profile; optional Navy tape estimate. */
@@ -81,9 +76,14 @@ export function FfmiCalculator({
     if (!result.ok) return
     setBusy(true)
     try {
-      if (heightCm === null || Math.abs(heightCm - result.value.heightCm) > 0.5) await updateProfile(ctx(), { heightCm: Math.round(result.value.heightCm * 10) / 10 })
-      await addBodyComp(ctx(), { bodyFatPct: result.value.bodyFatPct, method, weight: { value: num(weight)!, unit }, muscle: null })
-      toast({ message: 'Saved to your body-composition tracker.', tone: 'good' })
+      const newHeight = heightCm === null || Math.abs(heightCm - result.value.heightCm) > 0.5
+      if (newHeight) await updateProfile(ctx(), { heightCm: Math.round(result.value.heightCm * 10) / 10 })
+      const entry = await addBodyComp(ctx(), { bodyFatPct: result.value.bodyFatPct, method, weight: { value: num(weight)!, unit }, muscle: null })
+      const undo = async () => {
+        await deleteBodyComp(ctx(), entry.id)
+        if (newHeight) await updateProfile(ctx(), { heightCm })
+      }
+      toast({ message: 'Saved to your body-composition tracker.', tone: 'good', action: { label: 'Undo', run: undo } })
     } catch (e) {
       toast({ message: e instanceof RepoError ? e.userMessage : 'Could not save.', tone: 'bad' })
     } finally {
@@ -100,10 +100,10 @@ export function FfmiCalculator({
       <HeightField valueCm={height} system={system} onChange={setHeight} />
       <div className="grid grid-cols-2 gap-3">
         <Field label={`Weight (${unit})`} htmlFor="ffmi-w">
-          <TextInput id="ffmi-w" inputMode="decimal" value={weight} onChange={(e) => setWeight(e.target.value.replace(/[^\d.]/g, '').slice(0, 6))} placeholder={unit === 'lb' ? '200' : '90'} />
+          <TextInput id="ffmi-w" inputMode="decimal" value={weight} onChange={(e) => setWeight(numberChars(e.target.value, 6))} placeholder={unit === 'lb' ? '200' : '90'} />
         </Field>
         <Field label="Body fat (%)" htmlFor="ffmi-bf">
-          <TextInput id="ffmi-bf" inputMode="decimal" value={bf} onChange={(e) => setBf(e.target.value.replace(/[^\d.]/g, '').slice(0, 4))} placeholder="15" />
+          <TextInput id="ffmi-bf" inputMode="decimal" value={bf} onChange={(e) => setBf(numberChars(e.target.value, 4))} placeholder="15" />
         </Field>
       </div>
 
@@ -119,14 +119,14 @@ export function FfmiCalculator({
             ) : null}
             <div className="grid grid-cols-3 gap-2">
               <Field label={`Neck (${lenUnit})`} htmlFor="navy-neck">
-                <TextInput id="navy-neck" inputMode="decimal" value={neck} onChange={(e) => setNeck(e.target.value.replace(/[^\d.]/g, '').slice(0, 5))} />
+                <TextInput id="navy-neck" inputMode="decimal" value={neck} onChange={(e) => setNeck(numberChars(e.target.value, 5))} />
               </Field>
               <Field label={`Waist (${lenUnit})`} htmlFor="navy-waist">
-                <TextInput id="navy-waist" inputMode="decimal" value={waist} onChange={(e) => setWaist(e.target.value.replace(/[^\d.]/g, '').slice(0, 5))} />
+                <TextInput id="navy-waist" inputMode="decimal" value={waist} onChange={(e) => setWaist(numberChars(e.target.value, 5))} />
               </Field>
               {formula === 'female' ? (
                 <Field label={`Hips (${lenUnit})`} htmlFor="navy-hip">
-                  <TextInput id="navy-hip" inputMode="decimal" value={hip} onChange={(e) => setHip(e.target.value.replace(/[^\d.]/g, '').slice(0, 5))} />
+                  <TextInput id="navy-hip" inputMode="decimal" value={hip} onChange={(e) => setHip(numberChars(e.target.value, 5))} />
                 </Field>
               ) : null}
             </div>

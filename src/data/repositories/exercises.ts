@@ -6,8 +6,11 @@ import { tx, validate, writeAudit, type RepoCtx } from '../repo'
 import { CustomExerciseSchema, ExercisePrefSchema } from '../schema'
 import { getExercise } from '../../domain/catalog/catalog'
 
-export async function listCustomExercises(db: ApexDB): Promise<CustomExercise[]> {
-  return (await db.exercises.toArray()).filter((e) => e.deletedAt === null)
+export async function listCustomExercises(
+  db: ApexDB,
+  opts: { includeDeleted?: boolean } = {},
+): Promise<CustomExercise[]> {
+  return (await db.exercises.toArray()).filter((e) => opts.includeDeleted || e.deletedAt === null)
 }
 
 export type CustomExerciseInput = Omit<
@@ -76,32 +79,53 @@ export async function deleteCustomExercise(ctx: RepoCtx, id: string): Promise<vo
   })
 }
 
+export async function restoreCustomExercise(ctx: RepoCtx, id: string): Promise<void> {
+  await tx(ctx, [ctx.db.exercises], async () => {
+    const e = await ctx.db.exercises.get(id)
+    if (!e) throw new RepoError('not-found', 'Custom exercise not found.')
+    if (e.deletedAt === null) return
+    const { deprecated: _deprecated, ...rest } = e
+    void _deprecated
+    await ctx.db.exercises.put({ ...rest, deletedAt: null, updatedAt: ctx.clock.now(), rev: e.rev + 1 })
+    await writeAudit(ctx, {
+      entity: 'exercise',
+      entityId: id,
+      action: 'restore',
+      summary: `Restored custom exercise ${e.name}`,
+    })
+  })
+}
+
 export async function listPrefs(db: ApexDB): Promise<ExercisePref[]> {
   return db.exercisePrefs.toArray()
 }
 
-export async function setFavorite(
-  ctx: RepoCtx,
-  exerciseId: string,
-  favorite: boolean,
-): Promise<void> {
+async function setPref(ctx: RepoCtx, exerciseId: string, change: Partial<Pick<ExercisePref, 'favorite' | 'hidden'>>): Promise<void> {
   await tx(ctx, [ctx.db.exercisePrefs], async () => {
     const cur = await ctx.db.exercisePrefs.get(exerciseId)
     const rec = validate(
       ExercisePrefSchema,
       {
         id: exerciseId,
-        favorite,
+        favorite: cur?.favorite ?? false,
         hidden: cur?.hidden ?? false,
         lastUsedAt: cur?.lastUsedAt ?? null,
         updatedAt: ctx.clock.now(),
         ...(cur?.note ? { note: cur.note } : {}),
+        ...change,
       },
       'preference',
     )
     await ctx.db.exercisePrefs.put(rec)
   })
 }
+
+export const setFavorite = (ctx: RepoCtx, exerciseId: string, favorite: boolean): Promise<void> =>
+  setPref(ctx, exerciseId, { favorite })
+
+/** A hidden exercise is never planned or suggested. It stays in the library and in the log. */
+export const setHidden = (ctx: RepoCtx, exerciseId: string, hidden: boolean): Promise<void> =>
+  setPref(ctx, exerciseId, { hidden })
 
 export async function touchExercise(ctx: RepoCtx, exerciseId: string): Promise<void> {
   const cur = await ctx.db.exercisePrefs.get(exerciseId)

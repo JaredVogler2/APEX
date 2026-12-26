@@ -26,7 +26,11 @@ export function tabForRoute(route: Route): Tab | null {
     case 'tag':
       return 'train'
     case 'progress':
+    case 'goals':
+    case 'goal':
+    case 'weak-links':
     case 'muscle-map':
+    case 'strength-balance':
     case 'lift':
     case 'body':
     case 'plateau':
@@ -34,6 +38,7 @@ export function tabForRoute(route: Route): Tab | null {
       return 'progress'
     case 'coach':
     case 'coach-thread':
+    case 'weekly-review':
       return 'coach'
     case 'settings':
     case 'settings-section':

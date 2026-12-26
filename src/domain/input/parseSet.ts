@@ -107,11 +107,17 @@ function runValue(run: readonly string[]): number | null {
   return null
 }
 
-/** Lowercase, split "×"/"x" between numbers, turn number words into digits. */
+/**
+ * Lowercase, split "×"/"x" between numbers, turn number words into digits. A comma separates ("245,
+ * two left") except inside "1,000" and where it is a decimal comma: before a unit, "x", "for" or the
+ * last number ("82,5 kg x 5", "82,5 5").
+ */
 function tokenize(text: string): string[] {
   const t = text
     .toLowerCase()
     .replace(/[×*]/g, ' x ')
+    .replace(/(?<![\d,.])([1-9]\d{0,2}),(\d{3})(?![\d,])/g, '$1$2')
+    .replace(/(?<![\d,.])(\d+),(\d{1,2})(?=\s*(?:kgs?|kilos?|kilograms?|lbs?|pounds?|x|for|times|at|@)(?![a-z])|\s+\d+\s*$)/g, '$1.$2')
     .replace(/(\d)\s*x\s*(\d)/g, '$1 x $2')
     .replace(/(\d)(kg|kgs|lb|lbs|s|sec|secs|min)\b/g, '$1 $2')
     .replace(/@/g, ' at ')

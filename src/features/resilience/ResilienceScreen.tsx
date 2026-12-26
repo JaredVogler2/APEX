@@ -1,13 +1,14 @@
 import { useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useDb } from '../../app/db-context'
+import { useAttempt } from '../../app/useAttempt'
 import { back, navigate } from '../../app/router'
 import { useCatalog, useEquipment } from '../../app/useCatalog'
 import { useResilience } from '../../app/useResilience'
-import { RepoError } from '../../data/errors'
+import { useTodayPlan } from '../../app/useToday'
 import { addSlot, getActiveSession, startSession } from '../../data/repositories/sessions'
-import { deleteSymptomPermanently } from '../../data/repositories/symptoms'
-import { REGION_LABEL, type RegionId } from '../../domain/body/regions'
+import { deleteSymptomPermanently, putBackSymptom } from '../../data/repositories/symptoms'
+import { REGION_LABEL, TISSUE_LABEL, type RegionId } from '../../domain/body/regions'
 import { getExercise } from '../../domain/catalog/catalog'
 import { suggestConditioning } from '../../domain/resilience/conditioning'
 import { areaStatusLabel, summarizeAreas } from '../../domain/resilience/groups'
@@ -17,18 +18,18 @@ import { Button, IconButton } from '../../ui/Button'
 import { Icon } from '../../ui/Icon'
 import { Badge, Banner, Card, EmptyState, SectionTitle, Skeleton } from '../../ui/primitives'
 import { Sheet } from '../../ui/Sheet'
-import { useToast } from '../../ui/Toast'
 import { BackButton } from '../settings/SettingsPage'
 import { screenIntents } from '../../coach/intents'
 import { AskApex } from '../coach/AskApex'
 import { HoldTimer } from '../session/HoldTimer'
 import { CheckinSheet } from './CheckinSheet'
 import { TempoGuide } from './TempoGuide'
+import { TendonWeek } from './TendonWeek'
 import { BodyMapPanel } from '../body/BodyMapPanel'
 
 export function ResilienceScreen() {
   const { db, ctx } = useDb()
-  const toast = useToast()
+  const attempt = useAttempt()
   const res = useResilience()
   const { exercises } = useCatalog()
   const { inventory, equipment } = useEquipment()
@@ -37,32 +38,26 @@ export function ResilienceScreen() {
   const [tool, setTool] = useState<null | 'iso' | 'tempo'>(null)
   const [iso, setIso] = useState<{ sec: number | null; measured: boolean }>({ sec: null, measured: false })
   const areas = useMemo(() => (res ? summarizeAreas(res.exposure, res.constraints) : []), [res])
+  const { state: planner } = useTodayPlan()
+  // The weekly plan has its own tendon work; these are for tendons it leaves out.
+  const tendon = planner?.input.tendon
   const suggestions = useMemo(
-    () => (res ? suggestConditioning({ pool: exercises, exposure: res.exposure, constraints: res.constraints, inventory: (equipment?.length ?? 0) > 0 ? inventory : null, mainLifts: ['bench', 'squat', 'deadlift'], maxItems: 2 }) : []),
-    [res, exercises, inventory, equipment],
+    () => (res ? suggestConditioning({ pool: exercises, exposure: res.exposure, constraints: res.constraints, inventory: (equipment?.length ?? 0) > 0 ? inventory : null, mainLifts: ['bench', 'squat', 'deadlift'], maxItems: 2, covered: new Set(tendon?.items.flatMap((i) => i.tissues)) }) : []),
+    [res, exercises, inventory, equipment, tendon],
   )
 
-  if (!res) return <div className="mx-auto max-w-3xl space-y-3 px-4 pt-10"><Skeleton className="h-40" /><Skeleton className="h-40" /></div>
+  if (!res || !planner) return <div className="mx-auto max-w-3xl space-y-3 px-4 pt-10"><Skeleton className="h-40" /><Skeleton className="h-40" /></div>
 
-  async function addConditioning() {
+  const addConditioning = () => attempt(async () => {
     const drafts = suggestions.map((s) => ({ exerciseId: s.exercise.id, equipmentId: null, role: 'resilience' as const, prescription: defaultPrescription(s.exercise, { sets: 2, role: 'resilience' }), supersetGroup: null, rationale: s.reason }))
-    try {
-      if (active) {
-        for (const d of drafts) await addSlot(ctx(), active.id, d)
-        toast({ message: 'Added to your workout.', tone: 'good' })
-        navigate({ name: 'session', id: active.id })
-      } else {
-        const s = await startSession(ctx(), { kind: 'freeform', title: 'Tendon conditioning', timeBudgetMin: 15, slots: drafts })
-        navigate({ name: 'session', id: s.id })
-      }
-    } catch (e) {
-      toast({ message: e instanceof RepoError ? e.userMessage : 'Could not start.', tone: 'bad' })
-    }
-  }
+    if (active) for (const d of drafts) await addSlot(ctx(), active.id, d)
+    const id = active?.id ?? (await startSession(ctx(), { kind: 'freeform', title: 'Tendon conditioning', timeBudgetMin: 15, slots: drafts })).id
+    navigate({ name: 'session', id })
+  }, active ? 'Added to your workout.' : undefined, { tone: 'good', failed: 'Could not start.' })
 
   return (
     <div className="mx-auto max-w-5xl px-4 pb-12">
-      <header className="safe-top pt-4">
+      <header className="safe-top">
         <BackButton label="Back" onClick={() => back({ name: 'train' })} />
         <div className="flex items-start justify-between gap-3">
           <div>
@@ -97,7 +92,9 @@ export function ResilienceScreen() {
         </div>
       ) : null}
 
-      <div className="mt-4">
+      <TendonWeek planner={planner} />
+
+      <div className="mt-6">
         <BodyMapPanel
           defaultMode="focus"
           areas={areas}
@@ -121,6 +118,7 @@ export function ResilienceScreen() {
                     Last 7 days {a.unitsLast7.toFixed(1)} exposure units{a.baselineUnits !== null ? ` · usual ${a.baselineUnits.toFixed(1)}` : ''}{a.targetedLast7 > 0 ? ` · targeted ${a.targetedLast7.toFixed(1)}` : ''}
                     {a.lastExerciseId ? ` · last: ${getExercise(a.lastExerciseId)?.name ?? '—'}${a.daysSince !== null ? ` (${a.daysSince === 0 ? 'today' : `${a.daysSince}d ago`})` : ''}` : ''}
                   </p>
+                  {a.idle.length ? <p className="mt-0.5 text-[12px] text-text-3">No work for 2+ weeks: {a.idle.map((t) => TISSUE_LABEL[t].toLowerCase()).join(', ')}</p> : null}
                 </li>
               )
             })}
@@ -130,14 +128,14 @@ export function ResilienceScreen() {
         />
       </div>
 
-      <SectionTitle>Suggested conditioning</SectionTitle>
+      <SectionTitle>Extra conditioning</SectionTitle>
       <Card>
         {suggestions.length ? (
           <div className="space-y-3">
             {suggestions.map((s) => (
               <div key={s.exercise.id} className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <button type="button" className="text-left font-semibold underline-offset-2 hover:underline" onClick={() => navigate({ name: 'exercise', id: s.exercise.id })}>{s.exercise.name}</button>
+                  <button type="button" className="reach text-left font-semibold underline-offset-2 hover:underline" onClick={() => navigate({ name: 'exercise', id: s.exercise.id })}>{s.exercise.name}</button>
                   <p className="text-[13px] text-text-2">2 sets · {s.reason}</p>
                 </div>
                 <Badge className="shrink-0 whitespace-nowrap">≈ {formatMinutes(s.estSec)}</Badge>
@@ -165,7 +163,7 @@ export function ResilienceScreen() {
         </button>
       </div>
 
-      <SectionTitle action={<button type="button" className="text-[13px] font-semibold text-accent-ink" onClick={() => navigate({ name: 'settings-section', section: 'restrictions' })}>Restrictions</button>}>Recent check-ins</SectionTitle>
+      <SectionTitle action={<button type="button" className="reach text-[13px] font-semibold text-accent-ink" onClick={() => navigate({ name: 'settings-section', section: 'restrictions' })}>Restrictions</button>}>Recent check-ins</SectionTitle>
       {res.symptoms.length === 0 ? (
         <Card><EmptyState icon="heartPulse" title="No check-ins yet">Check in before or after training, or the next morning, when something feels off. It's optional.</EmptyState></Card>
       ) : (
@@ -176,7 +174,17 @@ export function ResilienceScreen() {
                 <span className="block text-[15px] font-semibold">{REGION_LABEL[s.region]} · {s.pain}/10{s.quality ? ` · ${s.quality}` : ''}</span>
                 <span className="block text-[13px] text-text-2">{formatLocalDate(s.localDate, { withYear: true })} · {s.phase.replace('-', ' ')}{Object.values(s.redFlags).some(Boolean) ? ' · warning signs noted' : ''}</span>
               </span>
-              <IconButton icon="trash" size="sm" label="Delete check-in permanently" onClick={async () => { await deleteSymptomPermanently(ctx(), s.id); toast({ message: 'Check-in deleted permanently.' }) }} />
+              {/* Nothing of it is kept but what Undo needs while its message shows. */}
+              <IconButton
+                icon="trash"
+                label={`Delete check-in permanently: ${REGION_LABEL[s.region]}, ${formatLocalDate(s.localDate)}`}
+                onClick={() =>
+                  void attempt(async () => {
+                    const gone = await deleteSymptomPermanently(ctx(), s.id)
+                    return () => putBackSymptom(ctx(), gone)
+                  }, 'Check-in deleted permanently.')
+                }
+              />
             </li>
           ))}
         </ul>

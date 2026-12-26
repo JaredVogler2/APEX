@@ -104,6 +104,13 @@ export function formatDuration(totalSec: number): string {
   return `${m}:${String(r).padStart(2, '0')}`
 }
 
+/** "1 minute 5 seconds": for a screen reader, where "1:05" may be read as a time of day. */
+export function spokenDuration(totalSec: number): string {
+  const s = Math.max(0, Math.round(totalSec))
+  const part = (n: number, unit: string) => (n ? [`${n} ${unit}${n === 1 ? '' : 's'}`] : [])
+  return [...part(Math.floor(s / 60), 'minute'), ...part(s % 60, 'second')].join(' ') || '0 seconds'
+}
+
 export function formatMinutes(totalSec: number): string {
   const m = Math.round(totalSec / 60)
   if (m < 60) return `${m} min`
@@ -111,11 +118,16 @@ export function formatMinutes(totalSec: number): string {
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-export function formatLocalDate(date: LocalDate, opts: { withYear?: boolean } = {}): string {
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+export function formatLocalDate(date: LocalDate, opts: { withYear?: boolean; withWeekday?: boolean } = {}): string {
   if (!isLocalDate(date)) return date
   const [y, m, d] = date.split('-').map(Number) as [number, number, number]
-  return opts.withYear ? `${MONTHS[m - 1]} ${d}, ${y}` : `${MONTHS[m - 1]} ${d}`
+  const text = opts.withYear ? `${MONTHS[m - 1]} ${d}, ${y}` : `${MONTHS[m - 1]} ${d}`
+  return opts.withWeekday ? `${WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]}, ${text}` : text
 }
+
+/** Month and year, for dates that aren't exact to the day: "Aug 2027". */
+export const formatMonth = (date: LocalDate): string => `${MONTHS[Number(date.slice(5, 7)) - 1]} ${date.slice(0, 4)}`
 
 export interface Clock {
   now(): EpochMs

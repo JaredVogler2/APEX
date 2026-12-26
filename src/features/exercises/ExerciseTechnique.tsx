@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link } from '../../app/router'
 import captions from '../../assets/exercises/captions.json'
 import phases from '../../assets/exercises/phases.json'
+import { howTo, rangeNote } from '../../domain/catalog/catalog'
 import { EQUIPMENT_LABEL, MODE_LABEL } from '../../domain/catalog/labels'
 import type { CatalogExercise } from '../../domain/catalog/types'
 import { cx } from '../../ui/cx'
@@ -53,6 +54,8 @@ export function ExerciseTechnique({ exercise }: { exercise: CatalogExercise }) {
       ? `${exercise.name} with a line connecting the shoulders, hips, and ankles`
       : `Movement illustration for ${exercise.name}`
   const resilience = exercise.resilience
+  const how = howTo(exercise)
+  const range = rangeNote(exercise)
   return (
     <div className="space-y-3 text-[15px]">
       {src ? (
@@ -102,16 +105,16 @@ export function ExerciseTechnique({ exercise }: { exercise: CatalogExercise }) {
           ) : null}
         </figure>
       ) : null}
-      <p>{exercise.action}</p>
+      {how ? <p>{how}</p> : <p className="text-text-2">You haven’t noted how you do this one.</p>}
       {exercise.equipment.length ? (
         <p className="text-sm text-text-2">
           <span className="font-semibold text-text">Equipment</span>{' '}
           {exercise.equipment.map((kind) => EQUIPMENT_LABEL[kind]).join(', ')}
         </p>
       ) : null}
-      {exercise.rom ? (
+      {range ? (
         <p className="text-sm text-text-2">
-          <span className="font-semibold text-text">Range</span> {exercise.rom}
+          <span className="font-semibold text-text">Range</span> {range}
         </p>
       ) : null}
       {exercise.cues.length ? (

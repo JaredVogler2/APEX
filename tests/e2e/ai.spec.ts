@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { expect, test, type BrowserContext, type Page, type Route } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
-import { expectNoHorizontalOverflow, onboardSkipping } from './helpers'
+import { expectAccessible, expectNoHorizontalOverflow, onboardSkipping } from './helpers'
 
 // Built at runtime: no key-shaped literal exists in the repository (secret scan).
 const KEY = ['sk', 'ant', 'api03', `${'E2E'.repeat(14)}Zz9`].join('-')
@@ -367,7 +367,7 @@ test.describe('AI transport', () => {
     expect(all.filter((r) => /example\.test|openai\.com|localhost:11434/.test(r.url))).toEqual([])
   })
 
-  test('data sharing: everything off by default; the preview shows exactly the allowed categories', async ({
+  test('data sharing: everything off by default; the preview reads the coach’s own tools, only as far as allowed', async ({
     page,
   }) => {
     await loadDemo(page)
@@ -376,8 +376,8 @@ test.describe('AI transport', () => {
     await page.getByRole('button', { name: 'Preview what would be shared' }).click()
     await expect(page.getByTestId('share-preview-empty')).toBeVisible()
     await page.getByRole('button', { name: 'Done' }).click()
-    await page.getByRole('switch', { name: 'Training summaries' }).click()
-    await expect(page.getByRole('switch', { name: 'Training summaries' })).toHaveAttribute(
+    await page.getByRole('switch', { name: 'Training log and plan' }).click()
+    await expect(page.getByRole('switch', { name: 'Training log and plan' })).toHaveAttribute(
       'aria-checked',
       'true',
     )
@@ -385,10 +385,25 @@ test.describe('AI transport', () => {
     await page.getByRole('button', { name: 'Preview what would be shared' }).click()
     const preview = page.getByTestId('share-preview')
     await expect(preview).toContainText('<apex_data category="training"')
-    await expect(preview).toContainText('[Demo data — made-up example athlete]')
-    await expect(preview).toContainText('Estimated maxes are estimates')
-    await expect(preview).not.toContainText('category="recovery"')
-    await expect(preview).not.toContainText('category="notes"')
+    await expect(preview).toContainText('made-up example training')
+    const sheet = page.getByRole('dialog', { name: 'What would be shared' })
+    const part = (title: string) => sheet.getByTestId('share-part').filter({ hasText: title })
+    await part('Your goals').getByText('Your goals').click()
+    await expect(part('Your goals')).toContainText('<apex_data category="training" title="Goal status">')
+    await expect(part('Your goals')).toContainText('1,000 lb total')
+    await expect(part('Pain, stiffness and limits')).toHaveCount(0)
+    await expect(sheet).not.toContainText('category="recovery"')
+    await expect(sheet).not.toContainText('category="notes"')
+    await expectAccessible(page)
+    await expectNoHorizontalOverflow(page, 'sharing preview')
+
+    // Switched on, recovery data is part of it.
+    await page.getByRole('button', { name: 'Done' }).click()
+    await page.getByRole('switch', { name: 'Recovery & symptoms' }).click()
+    await expect(page.getByRole('switch', { name: 'Recovery & symptoms' })).toHaveAttribute('aria-checked', 'true')
+    await page.getByRole('button', { name: 'Preview what would be shared' }).click()
+    await part('Pain, stiffness and limits').getByText('Pain, stiffness and limits').click()
+    await expect(part('Pain, stiffness and limits')).toContainText('<apex_data category="recovery" title="Recovery">')
   })
 
   test('AI settings have no axe violations', async ({ page }) => {

@@ -1,8 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
 import { useDb, useProfile } from '../../app/db-context'
+import { startPlan } from '../../app/planActions'
+import { Link } from '../../app/router'
+import { useAttempt } from '../../app/useAttempt'
 import { updateProfile } from '../../data/repositories/profile'
+import { getActiveProgram } from '../../data/repositories/programs'
 import type { Profile } from '../../data/records'
 import { RepoError } from '../../data/errors'
+import { SESSION_MINUTES, templateById } from '../../domain/planner/templates'
+import { Icon } from '../../ui/Icon'
 import { Card, Chip, Field, SectionTitle, Segmented, TextArea, Toggle } from '../../ui/primitives'
 import { useToast } from '../../ui/Toast'
 import { SettingsPage } from './SettingsPage'
@@ -10,8 +17,10 @@ import { HeightField } from '../body/HeightField'
 
 export function SettingsProfile() {
   const profile = useProfile()
-  const { ctx } = useDb()
+  const { db, ctx } = useDb()
   const toast = useToast()
+  const attempt = useAttempt()
+  const program = useLiveQuery(async () => (await getActiveProgram(db)) ?? null, [db])
   const [note, setNote] = useState<string | null>(null)
   // Height saves after a short pause in typing, so partial entries (6′ before 6′1″) aren't stored.
   const heightTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -32,6 +41,15 @@ export function SettingsProfile() {
     }
   }
   const st = profile.liftStandards
+  const plan = program ? templateById(program.templateId) : undefined
+  const minutes = program?.minutesPerSession ?? profile.sessionMinutes
+  // A weekly plan has its own minutes, so with one the change goes there: a tap must never be without effect.
+  const setMinutes = (m: number) => {
+    if (m === minutes) return
+    void (program
+      ? attempt(() => startPlan(ctx(), { templateId: program.templateId, minutesPerSession: m, changeNote: 'Changed by the athlete' }), `Workouts are ${m} minutes from now on.`, { tone: 'good' })
+      : save({ sessionMinutes: m }))
+  }
   return (
     <SettingsPage
       title="Profile & standards"
@@ -90,7 +108,7 @@ export function SettingsProfile() {
           </div>
         </fieldset>
         <fieldset>
-          <legend className="mb-2 text-[14px] font-semibold">Days per week</legend>
+          <legend className="mb-2 text-[14px] font-semibold">Days you can train per week</legend>
           <div className="flex flex-wrap gap-2">
             {[2, 3, 4, 5, 6].map((d) => (
               <Chip
@@ -105,22 +123,26 @@ export function SettingsProfile() {
               </Chip>
             ))}
           </div>
+          <p className="mt-1.5 text-[13px] text-text-2">
+            Used to suggest a weekly plan.{plan ? ` Yours has ${plan.days.length} days a week.` : ''}
+          </p>
+          {plan ? (
+            <Link to={{ name: 'plan' }} className="flex min-h-11 items-center gap-1 text-[14px] font-semibold text-accent-ink">
+              Change your weekly plan <Icon name="chevronRight" size={16} />
+            </Link>
+          ) : null}
         </fieldset>
-        <fieldset>
-          <legend className="mb-2 text-[14px] font-semibold">Default session length</legend>
+        <fieldset disabled={program === undefined}>
+          <legend className="mb-2 text-[14px] font-semibold">Usual workout length</legend>
           <div className="flex flex-wrap gap-2">
-            {[20, 30, 40, 50, 60, 75, 90].map((m) => (
-              <Chip
-                key={m}
-                selected={profile.sessionMinutes === m}
-                onClick={() => void save({ sessionMinutes: m })}
-              >
+            {[...new Set([...SESSION_MINUTES, 90, Math.round(minutes)])].sort((a, b) => a - b).map((m) => (
+              <Chip key={m} selected={Math.round(minutes) === m} onClick={() => setMinutes(m)}>
                 {m} min
               </Chip>
             ))}
           </div>
           <p className="mt-1.5 text-[13px] text-text-2">
-            The whole session: warm-up, setup, rest, transitions and tendon work.
+            Everything counts: warm-up, setup, rest, transitions and tendon work. For a single workout, pick another time on Home.
           </p>
         </fieldset>
       </Card>
@@ -167,7 +189,7 @@ export function SettingsProfile() {
             value={st.gear}
             onChange={(v) => void save({ liftStandards: { ...st, gear: v } })}
             options={[
-              { value: 'raw', label: 'Raw (belt/sleeves)' },
+              { value: 'raw', label: 'Raw' },
               { value: 'wraps', label: 'Knee wraps' },
               { value: 'equipped', label: 'Equipped' },
             ]}
@@ -196,8 +218,8 @@ export function SettingsProfile() {
           ]}
         />
         <p className="mt-2 text-[13px] text-text-2">
-          Chooses the published DOTS coefficients (totals across body weights) and the FFMI
-          reference points. Only used if you set it.
+          Chooses the published DOTS coefficients (totals across body weights), the FFMI reference
+          points and whose meet results your lifts are compared with. Only used if you set it.
         </p>
       </Card>
       <SectionTitle>Limitations (optional)</SectionTitle>

@@ -1,6 +1,7 @@
 import type { ApexDB } from './db'
 import type { DashboardInput } from '../domain/analytics/dashboard'
 import { getSetting } from './repositories/settings'
+import { isStrengthGoal } from './schema'
 import { SETTINGS } from './settings'
 import { COMPETITION_STANDARDS, PROFILE_ID } from './repositories/profile'
 import { localDateOf } from '../domain/time/time'
@@ -42,7 +43,8 @@ export async function loadDashboardInput(
           deletedAt: b.deletedAt,
           updatedAt: b.updatedAt,
         })),
-        goals,
+        // Weekly goals are judged on the finished dashboard (see domain/goals/board.ts).
+        goals: goals.filter(isStrengthGoal),
         baselines,
         standards: profile?.liftStandards ?? COMPETITION_STANDARDS,
         dotsCategory: profile?.dotsCategory ?? null,

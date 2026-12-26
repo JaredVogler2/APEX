@@ -10,6 +10,7 @@ export function SettingsDisplay() {
   const [oneHand, setOneHand] = useSetting(SETTINGS.oneHand)
   const [sound, setSound] = useSetting(SETTINGS.timerSound)
   const [haptics, setHaptics] = useSetting(SETTINGS.timerHaptics)
+  const [lead, setLead] = useSetting(SETTINGS.holdLead)
   const [wake, setWake] = useSetting(SETTINGS.wakeLock)
   const vibrationSupported = typeof navigator !== 'undefined' && 'vibrate' in navigator
   const wakeSupported = wakeLockSupported()
@@ -35,16 +36,16 @@ export function SettingsDisplay() {
         />
         <Toggle
           label="One-hand layout"
-          description="Keeps workout controls in the lower half of the screen."
+          description="Keeps weight and reps low on tall screens, next to your thumb."
           checked={oneHand}
           onChange={(v) => void setOneHand(v)}
         />
       </Card>
-      <SectionTitle>Rest timer</SectionTitle>
+      <SectionTitle>Timers</SectionTitle>
       <Card className="space-y-2">
         <Toggle
           label="Sound when rest ends"
-          description="Plays only while APEX is open and the device allows audio."
+          description="Also counts you into a hold. Plays only while APEX is open and the device allows audio."
           checked={sound}
           onChange={(v) => void setSound(v)}
         />
@@ -58,6 +59,12 @@ export function SettingsDisplay() {
           checked={haptics && vibrationSupported}
           disabled={!vibrationSupported}
           onChange={(v) => void setHaptics(v)}
+        />
+        <Toggle
+          label="Count down before a hold"
+          description="Five seconds to get into position before the clock starts. “Start now” skips it."
+          checked={lead}
+          onChange={(v) => void setLead(v)}
         />
         <Toggle
           label="Keep the screen on during workouts"

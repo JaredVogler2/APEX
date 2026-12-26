@@ -11,13 +11,14 @@ import {
   stopExperiment,
 } from '../../data/repositories/experiments'
 import type { Experiment } from '../../data/records'
+import { activeEdits } from '../../data/repositories/planEdits'
 import {
   COMPARISON_ASSUMPTIONS,
   compareScenarios,
   type ScenarioResult,
 } from '../../domain/lab/compare'
 import type { LiftKey } from '../../domain/lab/experiment'
-import { TEMPLATES } from '../../domain/planner/templates'
+import { SESSION_MINUTES, TEMPLATES } from '../../domain/planner/templates'
 import { formatLocalDate } from '../../domain/time/time'
 import { Button } from '../../ui/Button'
 import { Icon } from '../../ui/Icon'
@@ -54,7 +55,7 @@ export function LabScreen() {
   const [on, setOn] = useFlag('lab')
   return (
     <div className="mx-auto max-w-3xl px-4 pb-12">
-      <header className="safe-top pt-4">
+      <header className="safe-top">
         <BackButton label="Progress" onClick={() => back({ name: 'progress' })} />
         <div className="flex items-start justify-between gap-3">
           <h1 className="min-w-0 text-[28px] font-bold leading-tight">Strength lab</h1>
@@ -405,16 +406,20 @@ function CompareSection() {
   const altId = alt || TEMPLATES.find((t) => t.id !== currentId)?.id || currentId
   const minutes = Number(altMin || currentMin)
   if (!state) return null
-  const [a, b] = compareScenarios(state.input, [
-    { label: 'Current', templateId: currentId, minutes: currentMin },
-    { label: 'Alternative', templateId: altId, minutes },
-  ])
+  const [a, b] = compareScenarios(
+    state.input,
+    [
+      { label: 'Current', templateId: currentId, minutes: currentMin },
+      { label: 'Alternative', templateId: altId, minutes },
+    ],
+    activeEdits(state.planEdits),
+  )
   if (!a || !b) return null
   const rows: [string, (r: ScenarioResult) => string][] = [
     ['Plan', (r) => `${r.template.name}`],
-    ['Sessions per week', (r) => String(r.weekly.sessions)],
+    ['Workouts per week', (r) => String(r.weekly.sessions)],
     ['Minutes per week', (r) => `${r.weekly.totalMin} min`],
-    ['Sessions over budget', (r) => String(r.weekly.overBudget)],
+    ['Workouts over budget', (r) => String(r.weekly.overBudget)],
     ['Bench work sets', (r) => String(r.weekly.hardSets.bench)],
     ['Squat work sets', (r) => String(r.weekly.hardSets.squat)],
     ['Deadlift work sets', (r) => String(r.weekly.hardSets.deadlift)],
@@ -437,9 +442,9 @@ function CompareSection() {
             </Select>
           </label>
           <label className="block space-y-1">
-            <span className="text-[14px] font-semibold">Minutes per session</span>
+            <span className="text-[14px] font-semibold">Minutes per workout</span>
             <Select value={String(minutes)} onChange={(e) => setAltMin(e.target.value)}>
-              {[30, 40, 50, 60, 75, 90].map((m) => (
+              {[...new Set([...SESSION_MINUTES, 90, currentMin])].sort((a, b) => a - b).map((m) => (
                 <option key={m} value={m}>
                   {m} min
                 </option>
@@ -477,7 +482,7 @@ function CompareSection() {
         </div>
         {b.weekly.overBudget > 0 ? (
           <Banner tone="warn">
-            {b.weekly.overBudget} alternative session{b.weekly.overBudget === 1 ? '' : 's'} would
+            {b.weekly.overBudget} alternative workout{b.weekly.overBudget === 1 ? '' : 's'} would
             not fit in {minutes} minutes even after trimming — rests are never cut to fit.
           </Banner>
         ) : null}

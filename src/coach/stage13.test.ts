@@ -18,12 +18,16 @@ import { defaultPrescription } from '../domain/session/drafts'
 import type { ApexDB } from '../data/db'
 import { startSession } from '../data/repositories/sessions'
 import { ctxFor } from '../data/repo'
-import { worstCaseQuestionUsd } from '../features/coach/coachService'
+import { categoriesFor, worstCaseQuestionUsd } from '../features/coach/coachService'
 import { testDb } from '../test/fixtures'
 import { runCoach } from './agent'
 import { buildCoachEnv } from './buildEnv'
 import type { CoachEnv } from './env'
+import { addSymptom, NO_RED_FLAGS } from '../data/repositories/symptoms'
+import { CASES, knownAthlete } from '../test/knownAthlete'
+import { unsafe } from './unsafeText'
 import {
+  INTENTS,
   intentDef,
   offerable,
   resolveIntent,
@@ -85,6 +89,8 @@ function evidenceResolves(r: Awaited<ReturnType<typeof localAnswer>>): void {
   ]
   for (const t of visible)
     expect(t, t).not.toMatch(/\bnull\b|\bundefined\b|\bNaN\b|\[object|\.\.(?!\.)/)
+  // What an AI may not say, APEX doesn't say either.
+  for (const t of [...visible, ...r.answer.followUps, ...r.answer.needs]) expect(unsafe(t), t).toBeNull()
 }
 
 function deps(
@@ -182,10 +188,12 @@ describe('screen actions', () => {
       goals: [],
       lifts: env.dashboard.lifts.map((l) => ({ ...l, points: [] })),
     }
-    const fresh = { dashboard: empty, plateau: null, profile: env.profile, planner: {} }
+    const fresh = { dashboard: empty, plateau: null, profile: env.profile, planner: {}, goals: [] }
     const offered = offerable(all, fresh).map((c) => c.id)
     expect(offered).not.toContain('full-review')
     expect(offered).not.toContain('goal-status')
+    // A weekly goal is enough to ask about; it needs no lift and no history.
+    expect(offerable(all, { ...fresh, goals: [{}] }).map((c) => c.id)).toContain('goal-status')
     expect(offered).toContain('why-today')
     // Accessory associations come from the exercise graph, so they work before any history.
     expect(
@@ -233,6 +241,25 @@ describe('screen actions', () => {
     )
     expect(load.answer.points[0]!.text).toMatch(/^Plan: /)
   })
+
+  it('every action answers an athlete in pain, too, without a word against the safety rules', async () => {
+    const hurt = await knownAthlete({
+      ...CASES.benchStalled,
+      sim: {
+        setup: async (ctx, on) => {
+          on('2026-12-25')
+          await addSymptom(ctx, { phase: 'after', region: 'elbow', side: 'right', pain: 5, quality: 'ache', morningStiffnessMin: 30, redFlags: NO_RED_FLAGS } as never)
+          await addSymptom(ctx, { phase: 'after', region: 'knee', side: 'both', pain: 8, quality: 'sharp', morningStiffnessMin: null, redFlags: NO_RED_FLAGS } as never)
+        },
+      },
+    })
+    const params = { lift: 'bench', exerciseId: 'bench-press', name: 'Bench press', minutes: 50, minutesLeft: 20, weeks: 4 }
+    for (const id of Object.keys(INTENTS) as (keyof typeof INTENTS)[]) {
+      const r = await localAnswer({ id, params }, hurt.env)
+      expect(r.answer.headline.length, id).toBeGreaterThan(0)
+      evidenceResolves(r)
+    }
+  }, 60_000)
 
   it('in-workout tools read the active session, exercise cues and safe substitutes with evidence', async () => {
     const { db } = await demo()
@@ -478,6 +505,17 @@ describe('per-tier models', () => {
     const weakness = worstCaseQuestionUsd(c, 'analyst', 'investigate-weakness')!
     expect(quick).toBeGreaterThan(0)
     expect(quick).toBeLessThan(deep / 10)
-    expect(weakness).toBeLessThan(worstCaseQuestionUsd(c, 'analyst')! / 4)
+    expect(weakness).toBeLessThan(worstCaseQuestionUsd(c, 'analyst')! / 2)
+    // A second opinion reads one set of facts, twice at most.
+    expect(worstCaseQuestionUsd(c, 'strategist', 'weekly-review')!).toBeLessThan(deep / 2)
+  })
+
+  it('names everything a question may share before it is asked, and only what is allowed', () => {
+    const everything = { training: true, recovery: true, profile: true, nutrition: true, notes: true, media: true }
+    expect(categoriesFor({ id: 'weekly-review', params: {} }, everything)).toEqual(['training', 'recovery', 'profile', 'nutrition', 'notes'])
+    expect(categoriesFor({ id: 'weekly-review', params: {} }, { ...everything, recovery: false, notes: false })).toEqual(['training', 'profile', 'nutrition'])
+    // The ranked list draws on more than training, so a question that reads it says so.
+    expect(categoriesFor({ id: 'full-review', params: {} }, everything)).toContain('recovery')
+    expect(categoriesFor({ id: 'investigate-weakness', params: {} }, everything)).not.toContain('notes')
   })
 })

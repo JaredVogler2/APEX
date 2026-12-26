@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { onboardedDb, testCtx, testDb } from '../test/fixtures'
 import { addBodyMass } from './repositories/body'
+import { listGoals, saveGoal, setGoalStatus } from './repositories/profile'
+import { startProgram } from './repositories/programs'
 import {
   applyImport,
   assertNoForbiddenKeys,
@@ -41,6 +43,21 @@ describe('export / import', () => {
       expect(b[t]).toEqual(a[t])
     }
     expect((b['auditEvents'] as unknown[]).length).toBe((a['auditEvents'] as unknown[]).length + 1)
+  })
+
+  it('keeps goals of every kind, reached ones included', async () => {
+    const { db, ctx } = await onboardedDb()
+    const common = { status: 'active' as const, deletedAt: null, targetDate: null }
+    await saveGoal(ctx, { ...common, kind: 'muscle', region: 'biceps', setsPerWeek: 10, priority: 2, title: 'Biceps: 10 sets a week' })
+    await saveGoal(ctx, { ...common, kind: 'tendon', lift: 'squat', daysPerWeek: 2, priority: 2, title: 'Squat tendons: 2 days a week' })
+    await saveGoal(ctx, { ...common, kind: 'consistency', daysPerWeek: 3, priority: 3, title: 'Train 3 days a week' })
+    await setGoalStatus(ctx, (await listGoals(db))[1]!.id, 'achieved')
+    const target = testDb()
+    const parsed = parseImportText(JSON.stringify(await buildExport(db, 'test')))
+    await applyImport(testCtx(target), await previewImport(target, parsed.kind === 'export' ? parsed.data : null), 'merge')
+    const goals = await listGoals(target)
+    expect(goals).toEqual(await listGoals(db))
+    expect(goals.map((g) => [g.kind, g.status])).toEqual([['total', 'active'], ['lift', 'achieved'], ['muscle', 'active'], ['tendon', 'active'], ['consistency', 'active']])
   })
 
   it('re-importing the same file is idempotent', async () => {
@@ -126,7 +143,7 @@ describe('export / import', () => {
     const preview = await previewImport(db, partial)
     expect(preview.complete).toBe(false)
     await expect(applyImport(ctx, preview, 'replace')).rejects.toThrow(/only some tables/)
-    await expect(applyImport(ctx, preview, 'merge')).resolves.toEqual({ written: 0 })
+    await expect(applyImport(ctx, preview, 'merge')).resolves.toMatchObject({ written: 0 })
   })
 
   it('rejects a file whose header reports missing records', async () => {
@@ -151,6 +168,21 @@ describe('export / import', () => {
     const before = await snapshot(db)
     await expect(applyImport(ctx, preview, 'merge')).rejects.toThrow(/two workouts/)
     expect(await snapshot(db)).toEqual(before)
+  })
+
+  it('says which weekly plan goes on when both sides had one', async () => {
+    const { db, ctx } = await onboardedDb()
+    await startProgram(ctx, { templateId: 'apex-4', minutesPerSession: 50 })
+    const phone = testDb()
+    await startProgram(testCtx(phone), { templateId: 'apex-3', minutesPerSession: 60 })
+    const result = await applyImport(ctx, await previewImport(db, await buildExport(phone, 'test')), 'merge')
+    const active = (await db.programs.toArray()).filter((p) => p.status === 'active')
+    expect(active).toHaveLength(1)
+    expect(result.plan).toBe(active[0]!.name)
+
+    // One plan in all: nothing to say.
+    const empty = testDb()
+    expect((await applyImport(testCtx(empty), await previewImport(empty, await buildExport(phone, 'test')), 'merge')).plan).toBeNull()
   })
 
   it('replace strategy clears existing data first', async () => {

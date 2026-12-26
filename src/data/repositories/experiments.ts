@@ -6,10 +6,10 @@
 import { addDays, dayNumber, localDateOf, type LocalDate } from '../../domain/time/time'
 import type { ApexDB } from '../db'
 import { RepoError } from '../errors'
-import type { Experiment } from '../records'
+import type { Experiment, Intervention } from '../records'
 import { baseMeta, tx, updateRecord, validate, writeAudit, type RepoCtx } from '../repo'
 import { ExperimentSchema, InterventionSchema } from '../schema'
-import { abandonIntervention, acceptIntervention, type InterventionDraft } from './interventions'
+import { acceptIntervention, isTrial, reviewIntervention, stopIntervention, type InterventionDraft } from './interventions'
 
 const today = (ctx: RepoCtx): LocalDate => localDateOf(ctx.clock.now(), ctx.clock.timeZone())
 
@@ -137,13 +137,25 @@ export function updateReported(
   })
 }
 
+async function runningPlanChange(ctx: RepoCtx, interventionId: string | null) {
+  const iv = interventionId ? await ctx.db.interventions.get(interventionId) : undefined
+  return iv?.status === 'active' ? InterventionSchema.parse(iv) : null
+}
+
 async function undoPlanChange(ctx: RepoCtx, interventionId: string | null): Promise<boolean> {
-  if (!interventionId) return false
-  const iv = await ctx.db.interventions.get(interventionId)
-  if (!iv || iv.status !== 'active') return false
-  InterventionSchema.parse(iv)
-  await abandonIntervention(ctx, interventionId)
-  return true
+  const iv = await runningPlanChange(ctx, interventionId)
+  if (iv) await stopIntervention(ctx, iv.id)
+  return !!iv
+}
+
+const OUTCOME: Partial<Record<NonNullable<Experiment['result']>['verdict'], NonNullable<Intervention['outcome']>>> = { improved: 'improved', worse: 'worse', 'no-clear-change': 'no-change' }
+
+/** The experiment was this change's review, so nothing asks about it a second time. Ended before there was anything to see, it counts as stopped, not as tried. */
+async function settlePlanChange(ctx: RepoCtx, interventionId: string | null, keep: boolean, verdict: NonNullable<Experiment['result']>['verdict']): Promise<boolean> {
+  const iv = await runningPlanChange(ctx, interventionId)
+  if (iv && isTrial(iv) && (keep || verdict !== 'insufficient')) await reviewIntervention(ctx, iv.id, { outcome: OUTCOME[verdict] ?? 'inconclusive', action: keep ? 'keep' : 'stop' })
+  else if (iv && !keep) await stopIntervention(ctx, iv.id)
+  return !!iv && !keep
 }
 
 /**
@@ -161,7 +173,7 @@ export async function decideExperiment(
     if (!cur || cur.deletedAt !== null) throw new RepoError('not-found', 'Experiment not found.')
     if (cur.status !== 'active' && cur.status !== 'paused')
       throw new RepoError('state', 'This experiment already has a decision.')
-    const rolledBack = decision !== 'keep' && (await undoPlanChange(ctx, cur.interventionId))
+    const rolledBack = await settlePlanChange(ctx, cur.interventionId, decision === 'keep', result.verdict)
     const decisive =
       result.verdict === 'improved' ||
       result.verdict === 'no-clear-change' ||

@@ -11,6 +11,8 @@ import type { CoachEnv } from './env'
 /** The parts of the environment that decide whether an intent can be offered. */
 export type IntentAvailability = Pick<CoachEnv, 'dashboard' | 'plateau' | 'profile'> & {
   planner: unknown
+  /** Active goals of every kind. */
+  goals: readonly unknown[]
 }
 import { TOOL_NAMES, type ToolName } from './toolNames'
 
@@ -44,6 +46,7 @@ export type IntentId =
   | 'explain-exposure'
   | 'review-focus'
   | 'investigate-weakness'
+  | 'weekly-review'
   | 'review-fueling'
   | 'ask'
 
@@ -59,9 +62,12 @@ export interface IntentDef<P extends Record<string, unknown> = Record<string, un
   needs: readonly DataCategory[]
   /** Whether local data can support this intent right now. */
   available(env: IntentAvailability, p: P): boolean
+  /** Reads one prepared set of facts in at most this many calls, instead of choosing its tools as it goes. */
+  prepared?: { calls: number; outputTokens?: number }
 }
 
-const READ_TOOLS = TOOL_NAMES.filter((n) => !n.startsWith('propose_'))
+// The facts for a second opinion hide APEX's own answer, which a normal question should start from.
+const READ_TOOLS = TOOL_NAMES.filter((n) => !n.startsWith('propose_') && n !== 'get_second_opinion_facts')
 
 function intent<P extends Record<string, unknown>>(d: IntentDef<P>): IntentDef<P> {
   return d
@@ -76,7 +82,7 @@ export const INTENTS = {
     label: () => 'Review everything',
     question: () =>
       'Review my strength trends, plateaus, workload balance, goals, accepted training focus and related evidence. Include recovery and fueling context when shared. What is going well, what is most likely limiting progress, and what should I do next?',
-    tools: [...READ_TOOLS, 'propose_program_change', 'propose_workout', 'propose_intervention'],
+    tools: [...READ_TOOLS, 'propose_program_change', 'propose_plan_edit', 'propose_workout', 'propose_intervention'],
     needs: ['training'],
     available: (env) => env.dashboard.totalSessions >= 3,
   }),
@@ -151,8 +157,8 @@ export const INTENTS = {
     params: z.object({ minutes: z.number().int().min(5).max(180) }),
     label: (p) => `Only ${p.minutes} min left — what to cut?`,
     question: (p) =>
-      `I only have about ${p.minutes} minutes left in this workout. What should I keep and what should I skip? Keep safety work and warm-ups.`,
-    tools: ['get_active_session', 'get_program', 'get_recovery_profile', 'get_tendon_exposure'],
+      `I only have about ${p.minutes} minutes left in this workout. Fit the rest to that with propose_shorter_workout, and tell me what stays and what goes. Short.`,
+    tools: ['propose_shorter_workout', 'get_active_session', 'get_program', 'get_recovery_profile', 'get_tendon_exposure'],
     needs: ['training'],
     available: () => true,
   }),
@@ -180,9 +186,8 @@ export const INTENTS = {
     tier: 'analyst',
     params: z.object({}),
     label: () => 'When might I reach my goals?',
-    question: () =>
-      'If my current trends continued, when might I reach my goals? Give honest ranges and what would change them.',
-    tools: ['get_strength_trends', 'get_goal_status', 'get_program'],
+    question: () => 'When am I likely to reach my strength goals, what does that forecast rest on, and what would bring them closer?',
+    tools: ['get_goal_status', 'get_strength_trends', 'get_limiters', 'get_program'],
     needs: ['training'],
     available: (env) => env.dashboard.goals.length > 0,
   }),
@@ -194,7 +199,7 @@ export const INTENTS = {
     label: () => 'Is my tendon work enough?',
     question: () =>
       'Is my targeted tendon and conditioning work enough and well placed for my lifts this week?',
-    tools: ['get_tendon_exposure', 'get_program', 'get_recovery_profile', 'get_exercise_supports'],
+    tools: ['get_tendon_exposure', 'get_program', 'get_recovery_profile', 'get_exercise_supports', 'propose_plan_edit'],
     needs: ['training'],
     available: (env) => env.dashboard.totalSessions > 0,
   }),
@@ -303,6 +308,7 @@ export const INTENTS = {
       'get_lift_history',
       'detect_plateaus',
       'get_program',
+      'propose_plan_edit',
     ],
     needs: ['training'],
     available: () => true,
@@ -326,9 +332,9 @@ export const INTENTS = {
     params: z.object({}),
     label: () => 'Where am I on my goals?',
     question: () => 'Where do I stand on my goals, and what matters most for reaching them?',
-    tools: ['get_goal_status', 'get_strength_trends', 'get_program', 'detect_plateaus'],
+    tools: ['get_goal_status', 'get_limiters', 'get_strength_trends', 'get_program', 'detect_plateaus', 'propose_plan_edit', 'propose_intervention', 'propose_program_change'],
     needs: ['training'],
-    available: (env) => env.dashboard.goals.length > 0,
+    available: (env) => env.goals.length > 0,
   }),
   'review-session': intent({
     id: 'review-session',
@@ -384,6 +390,20 @@ export const INTENTS = {
     tools: ['get_weakness_investigation'],
     needs: ['training'],
     available: (env) => env.dashboard.goals.some((goal) => goal.kind !== 'bodyweight' && !goal.achieved),
+    // The reply is short, but a model that thinks first counts that as output too.
+    prepared: { calls: 1, outputTokens: 4_000 },
+  }),
+  'weekly-review': intent({
+    id: 'weekly-review',
+    version: 1,
+    tier: 'strategist',
+    params: z.object({}),
+    label: () => 'A second opinion on my training',
+    question: () => 'These are the facts of my training. What should I act on first, if anything?',
+    tools: ['get_second_opinion_facts'],
+    needs: ['training'],
+    available: (env) => env.dashboard.totalSessions >= 3,
+    prepared: { calls: 2 },
   }),
   'review-fueling': intent({
     id: 'review-fueling',
@@ -407,6 +427,7 @@ export const INTENTS = {
     tools: [
       ...READ_TOOLS,
       'propose_program_change',
+      'propose_plan_edit',
       'propose_workout',
       'propose_set_log',
       'propose_intervention',
@@ -435,8 +456,8 @@ export function resolveIntent(
   return p.success ? { def, params: p.data } : null
 }
 
-/** Starter actions for the Coach tab, based on what local data can actually support. */
-export function starterIntents(env: IntentAvailability): IntentCall[] {
+/** Starter actions for the Coach tab, based on what local data can actually support. `minutes`: the time for the next workout. */
+export function starterIntents(env: IntentAvailability, minutes: number): IntentCall[] {
   const out: IntentCall[] = [
     { id: 'full-review', params: {} },
     { id: 'investigate-weakness', params: {} },
@@ -446,8 +467,8 @@ export function starterIntents(env: IntentAvailability): IntentCall[] {
       (r) => r.analysis.status === 'plateau' || r.analysis.status === 'regression',
     ) ?? []
   for (const r of stalled.slice(0, 2)) out.push({ id: 'why-plateau', params: { lift: r.lift } })
-  out.push({ id: 'allocate-minutes', params: { minutes: env.profile?.sessionMinutes ?? 50 } })
-  if (env.dashboard.goals.length) out.push({ id: 'goal-status', params: {} })
+  out.push({ id: 'allocate-minutes', params: { minutes } })
+  if (env.goals.length) out.push({ id: 'goal-status', params: {} })
   if (env.dashboard.totalSessions > 0) out.push({ id: 'review-session', params: {} })
   out.push({ id: 'support-lift', params: { lift: 'bench' } })
   if (env.dashboard.totalSessions >= 4) out.push({ id: 'compare-blocks', params: { weeks: 4 } })
@@ -459,7 +480,7 @@ export function starterIntents(env: IntentAvailability): IntentCall[] {
 }
 
 export type CoachScreen =
-  'home' | 'train' | 'plan' | 'session' | 'progress' | 'lift' | 'resilience' | 'review' | 'lab'
+  'home' | 'train' | 'plan' | 'session' | 'progress' | 'goals' | 'lift' | 'resilience' | 'review' | 'lab'
 
 export interface ScreenContext {
   hasFocus?: boolean
@@ -521,6 +542,13 @@ export function screenIntents(screen: CoachScreen, c: ScreenContext = {}): Inten
           { id: 'compare-blocks', params: { weeks: 4 } },
           { id: 'support-lift', params: { lift: c.stalled?.[0] ?? 'bench' } },
           { id: 'forecast', params: {} },
+        ]
+      case 'goals':
+        return [
+          { id: 'goal-status', params: {} },
+          { id: 'forecast', params: {} },
+          ...(c.stalled?.length ? [{ id: 'why-plateau' as const, params: { lift: c.stalled[0]! } }] : []),
+          { id: 'full-review', params: {} },
         ]
       case 'lift':
         return c.lift

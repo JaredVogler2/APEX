@@ -5,6 +5,11 @@ import { DATA_TABLES } from './db'
 import { loadDashboardInput } from './analyticsInput'
 import { computeDashboard } from '../domain/analytics/dashboard'
 import { goalPriorities } from '../domain/strength/goalPriorities'
+import { NO_CONSENT } from '../ai/consent'
+import { buildCoachEnv } from '../coach/buildEnv'
+import { templateById } from '../domain/planner/templates'
+import { SHARE_ALL } from '../test/knownAthlete'
+import { getActiveProgram } from './repositories/programs'
 
 describe('demo data', () => {
   it('fills only the demo database, with every record marked demo', async () => {
@@ -30,6 +35,27 @@ describe('demo data', () => {
       confidence: 'supported',
       lifts: expect.arrayContaining(['bench', 'squat', 'deadlift']),
       goals: expect.arrayContaining(['1,000 lb total', '315 lb bench']),
+    })
+  }, 60_000)
+
+  // Whatever day it is loaded on.
+  it.each([[Date.UTC(2026, 10, 28, 12)], [Date.UTC(2026, 11, 25, 15)], [Date.UTC(2027, 2, 3, 20)]])('follows a plan, and has a lift that stopped improving (%s)', async (now) => {
+    const db = testDb('demo')
+    await seedDemo(db, now)
+    const program = (await getActiveProgram(db))!
+    expect(program).toMatchObject({ templateId: 'apex-3', minutesPerSession: 50 })
+    const days = templateById(program.templateId)!.days
+    for (const s of await db.sessions.toArray()) {
+      expect(s).toMatchObject({ kind: 'generated', programId: program.id })
+      expect(days.find((d) => d.key === s.dayKey)?.label).toBe(s.title)
+    }
+    const env = await buildCoachEnv(db, { now, tz: 'UTC', consent: { ...NO_CONSENT, training: true, recovery: true, profile: true }, demo: true })
+    expect(env.limiters!(SHARE_ALL).items[0]).toMatchObject({
+      key: 'stall:deadlift',
+      title: 'Your deadlift has stopped improving',
+      confidence: 'likely',
+      cause: { title: 'Too little work for this lift' },
+      action: { type: 'trial', kind: 'add-backoff' },
     })
   }, 60_000)
 

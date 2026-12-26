@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useDb, useProfile } from '../../app/db-context'
 import { back } from '../../app/router'
-import { RepoError } from '../../data/errors'
+import { useAttempt } from '../../app/useAttempt'
 import {
   addBodyMass,
   deleteBodyMass,
@@ -14,7 +14,7 @@ import { bodyTrend } from '../../domain/body/trend'
 import { dayNumber, formatLocalDate, fromDayNumber } from '../../domain/time/time'
 import { formatMass, fromKg, type MassUnit } from '../../domain/units/mass'
 import { Button, IconButton } from '../../ui/Button'
-import { LineChart } from '../../ui/charts'
+import { LineChart } from '../../ui/LineChart'
 import { Card, Chip, EmptyState, SectionTitle, Segmented } from '../../ui/primitives'
 import { Stepper } from '../../ui/Stepper'
 import { useToast } from '../../ui/Toast'
@@ -53,7 +53,7 @@ export function BodyScreen() {
 
   return (
     <div className="mx-auto max-w-3xl px-4 pb-12">
-      <header className="safe-top pt-4">
+      <header className="safe-top">
         <BackButton label="Progress" onClick={() => back({ name: 'progress' })} />
         <h1 className="text-[28px] font-bold leading-tight">Body</h1>
         <p className="text-[14px] text-text-2">Weight, body composition, and fueling goals. Everything stays on this device.</p>
@@ -87,6 +87,7 @@ function WeightPanel() {
   const { db, ctx } = useDb()
   const profile = useProfile()
   const toast = useToast()
+  const attempt = useAttempt()
   const unit: MassUnit = profile?.unitSystem ?? 'lb'
   const entries = useLiveQuery(() => listBodyMass(db), [db])
   const last = entries?.[entries.length - 1]
@@ -106,13 +107,11 @@ function WeightPanel() {
   async function save() {
     if (shown === null || shown <= 0)
       return toast({ message: 'Enter your body weight.', tone: 'warn' })
-    try {
-      await addBodyMass(ctx(), { entered: { value: shown, unit }, context })
+    await attempt(async () => {
+      const entry = await addBodyMass(ctx(), { entered: { value: shown, unit }, context })
       setValue(null)
-      toast({ message: 'Body weight saved.', tone: 'good' })
-    } catch (e) {
-      toast({ message: e instanceof RepoError ? e.userMessage : 'Could not save.', tone: 'bad' })
-    }
+      return () => deleteBodyMass(ctx(), entry.id)
+    }, 'Body weight saved.', { tone: 'good' })
   }
 
   return (
@@ -230,13 +229,7 @@ function WeightPanel() {
                     icon="trash"
                     size="sm"
                     label={`Delete weigh-in from ${formatLocalDate(e.localDate)}`}
-                    onClick={async () => {
-                      await deleteBodyMass(ctx(), e.id)
-                      toast({
-                        message: 'Weigh-in deleted.',
-                        action: { label: 'Undo', run: () => restoreBodyMass(ctx(), e.id) },
-                      })
-                    }}
+                    onClick={() => void attempt(() => deleteBodyMass(ctx(), e.id).then(() => () => restoreBodyMass(ctx(), e.id)), 'Weigh-in deleted.')}
                   />
                 </li>
               ))}

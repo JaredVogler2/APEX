@@ -4,6 +4,238 @@ Resume instructions for a fresh session: read `CLAUDE.md`, this file, then the n
 prompt in `prompts/`. Run `npx -y npm@11.6.2 ci` (npm 10 cannot install this lockfile — see
 ADR 0010), then `npm run verify` and `npm run e2e`.
 
+## Usability and coaching overhaul (started 2026-12-25)
+
+Nine recommendations from a full product review, built in stages. Each stage is tested and committed
+before the next. Status here is updated as stages land.
+
+### 1. The planner progresses, and everyone starts with a plan ✅
+- Fixed: following the plan used to lower the weights every week; beginner plans never added weight;
+  onboarding never started a weekly plan; Foundations (3 days) dropped a day because two days shared
+  a name; planks were planned as "8–12 reps at a chosen weight". See ADR 0017.
+- New: plans for 2, 5 and 6 days and a 4-day beginner plan; progression for accessories, holds and
+  each side of one-sided exercises; lighter restarts after a break; sets logged by the coach now
+  count toward the next target.
+- Tests: 8-week simulations of every template with three logging styles, a 15,000-combination check
+  that no weight drops without a reason, and an onboarding-to-session-five run on a real database.
+
+### 2. One editable plan, and one kind of change ✅
+- Every exercise on the plan has **Change**: swap it, re-size it or take it out, for today or for
+  every week, with Undo. **Add an exercise** picks well-spaced days. **Never plan this exercise**
+  rules one out for good. See ADR 0018.
+- **Plan changes** (`/train/plan/changes`) lists everything that differs from the base plan, why,
+  who suggested it and when it is reviewed, including plateau changes, focuses and experiments.
+  Reviews compare the aim with the log and offer keep, four more weeks, or stop.
+- Day, minutes, readiness and one-off changes for today are shared by Train and the plan and survive
+  a reload.
+- The coach can propose the same kind of change (`propose_plan_edit`). APEX works out the days, the
+  aim and the review date, checks equipment and safety, and refuses to take out a main lift.
+- Fixed: with no equipment listed, safety replacements were limited to bodyweight exercises.
+- Schema v9 (`planEdits`), with a frozen v8 fixture test.
+- Tests run on 2026-12-25: 696 unit tests, lint, types, secret scan, build; Playwright phone 110 passed + 1
+  skipped by design and desktop 111 passed, with one regression (a checkbox that lagged behind the
+  database) fixed and re-run green on both.
+
+### 3. The plan corrects imbalances ✅
+- Spare minutes and third accessory sets now go to muscles the week leaves short. The extra exercise is
+  chosen once from a normal week, so it stays the same and its weight can go up. "Even out my week"
+  turns it off. See ADR 0019.
+- A muscle's sheet on the muscle map says what the plan gives it and offers one change, with what it
+  adds and what it takes the place of, or says that there is no room.
+- **Left and right** on the muscle map compares both sides of one-sided exercises and offers one extra
+  set for a side that is clearly behind.
+- Minutes left over after trimming go back to due tendon work and accepted changes first.
+- Fixed: checkboxes on the plan lagged behind a tap; "Add an exercise" hid exercises that were already
+  in today's workout and said "No matches".
+- Tests run on 2026-12-25: 740 unit tests, lint, types, secret scan, build; Playwright `balance`, `plan`,
+  `plan-changes`, `goal-priorities`, `heatmap` and `lab` on phone and `balance`, `plan` and
+  `plan-changes` on desktop.
+
+### 4. Weak spots that were always there ✅
+- **Strength balance** (`/progress/balance`) compares squat, bench and deadlift with each other and
+  supporting lifts with the lift they help, next to the range that is typical for lifters and where that
+  range comes from. A clear gap, seen in two workouts, offers one change to the plan. See ADR 0020.
+- **Test sets**: one set of five for a lift that isn't in the log, offered on the plan at most once a
+  week when it fits, marked in the workout, with the result on the review.
+- Left and right moved here from the muscle map. A plan without one-sided exercises can swap one in.
+- Fixed: the coach planned with the usual minutes and day instead of today's choices, so "Ask APEX"
+  could describe a different workout from the one on screen.
+- Tests run on 2026-12-25: 770 unit tests, lint, types, secret scan, build; Playwright on phone
+  `strength-balance`, `balance`, `plan`, `plan-changes`, `goal-priorities`, `heatmap`, `ask-apex` and
+  `progress` (36 passed, 1 skipped by design), on desktop `strength-balance`, `balance`, `plan`,
+  `session`, `foundation` and `fueling`. One offline test timed out once while two suites ran at the
+  same time; it waited 7 s for a 7 MB offline copy. That wait is now 25 s everywhere, and the test passed
+  6 of 6 on its own.
+
+### 5. One answer to "what's holding me back?" ✅
+- **Progress** opens with one finding: its numbers, the likely cause and one change that fits the
+  athlete's week, with Try it, Not now and Undo. The order is fixed and shown: pain, missed workouts,
+  workouts too short, lifts that stalled together, one stalled lift, a lift or muscle behind the
+  others, then smaller gaps. The coach's full review and "For you" use the same answer. See ADR 0021.
+- Detailed screens stay one tap away in a row at the top of Progress. **Weak links** has its own screen.
+- Fixed: accepting "a lighter week", "less volume for a week", "one more back-off" or "spread the sets"
+  changed nothing in the workouts for some or all plans; "smaller jumps" could add more weight than
+  usual; back-offs shown as 3 reps in reserve were really 5–6; flat lifts still read "Progressing";
+  a falling lift was explained with too little work.
+- Fixed: changing only the minutes restarted the training block; readiness answers were never saved; a
+  painful knee or hamstring didn't rule out some deadlift variations; a main lift replaced for pain kept
+  its heavy sets on an isolation exercise.
+- Fixed (privacy): the coach's training tools could send text about pain or readiness to the AI provider
+  without consent for recovery data. One filter now covers every tool.
+- Fixed (offline): about 3 in 100 first visits left the open page outside the offline copy, so the next
+  screen failed without signal until a reload. A dropped connection no longer restarts the whole download.
+- Tests run on 2026-12-25: 870 unit tests, lint, types, secret scan, build; the full Playwright suite on
+  phone and desktop (238 passed, 1 skipped by design, 3 tests with old expectations or a moved link),
+  then the affected specs again on both; all offline tests 30 times each on both layouts (300 passed).
+
+### 6. Time, tendon work and your real pace ✅
+- **Weekly tendon work:** each lift in the plan gets one targeted tendon exercise a week, the same one on
+  the same day so it can progress. A workout that leaves it out hands it to the next one. It ranks above
+  extra exercises when time is short. The Resilience screen shows what is done, what is next, and lets the
+  athlete do it on its own, swap it or turn it off. Once a week is a product default, labelled as one.
+- **Time during a workout:** tap the clock, say how many minutes are left, see what would go, and apply it
+  with one tap. More time brings back exactly what was left out. When a workout runs late, APEX offers to
+  trim; keeping everything is as easy. The coach can propose the same change. Rests are never shortened.
+- **Real pace:** estimates follow how long the last workouts really took, with a switch to turn that off.
+- **Rest by effort:** the longest rest goes with hard triples, not with every set. Easier main-lift sets and
+  beginners rest up to 3 minutes. Sources are in SCIENCE.md.
+- When only one lift fits, the one that has waited longest goes first. See ADR 0022.
+- Fixed: changing the time mid-workout trimmed nothing until the next set; second lifts had no planned
+  warm-up sets; a first workout without known weights had no warm-ups; with very short workouts the squat
+  could go untrained for weeks; extra exercises traded places from week to week; suggestions could promise
+  sets that didn't fit, or give up although another day had room; the set counts in the workout's exercise
+  strip were too faint.
+- The example data now has realistic changeovers: its workouts average 44 minutes, not 56.
+- Tests run on 2026-12-25: 927 unit tests, lint, types, secret scan, build; the full Playwright suite on
+  phone and desktop (249 passed, 1 skipped by design, 3 failing on both layouts: one suggestion that gave
+  up too early, one unclear sentence, one expectation that ignored real pace), then the affected specs
+  again on both layouts, all passing.
+
+### 7. Today first, and one button in the workout ✅
+- **Home is today's workout:** the exercises with sets and weights, the minutes, and a Start that starts.
+  One tap for less time, a run-down day or pain. Swap an exercise from its row. While a workout runs,
+  Home leads back to it; afterwards it says "Done for today" and what comes next.
+- **New athletes** see what their first weeks bring instead of empty numbers.
+- **The workout has one button in one place:** log, start or stop a hold, resume or finish. It says what
+  it will save, or what is missing. The rest timer and Undo sit right above and beside it, in view on
+  every phone size tested.
+- **Every set in one row:** correct or remove any of them, leave one out, go straight to one, add one.
+  A finished exercise opens again. A changed weight stays for the sets that follow.
+- **Holds** count down five seconds first, then show a clock that can be read from the floor.
+- **"Something hurts"** in the workout menu; plan messages name the sore area. See ADR 0023.
+- Fixed: Home's Start only opened Train; "Log set" was off screen while resting on common phone sizes;
+  only the last set could be corrected; undoing a set lost what was typed; the "One-hand layout"
+  setting did nothing; every tendon area read "Lower than usual" on the morning of a training day.
+- Tests run on 2026-12-25: lint, typecheck, secret scan, 941 unit tests, and the whole browser suite on
+  phone and desktop layouts (289 passed, 1 skipped by design). The workout was looked at on four phone
+  sizes and desktop, in light and dark; Home and the plan on phone and desktop.
+
+### 8. Goals up front, with odds and one number per lift ✅
+- **Five kinds of goals:** a total, one lift, a muscle, tendons, or training days. They show on Home and
+  Progress and have a page of their own, with one page per goal. "General strength" at setup now creates
+  a weekly goal.
+- **Before saving**, the sheet shows the odds of a date and three dates to choose from, or what changes in
+  the week: which exercise comes in, on which day, and which muscle loses sets for it.
+- **The plan serves goals first.** Main lifts and the weekly tendon work of every lift are never given up
+  for one. When a goal doesn't fit, the app says how much does and how many minutes would hold the rest.
+- **Dates come with odds.** One forecast weighs your own trend against what lifters of your level usually
+  gain. A date that passed or is out of reach moves in one tap.
+- **One estimated max per lift** on every screen, in the plan and for the coach. It counts the reps you
+  had left.
+- **The coach** answers from the same goal rows as the screens. See ADR 0024 and ADR 0025.
+- Fixed: estimated maxes read 3 to 7% too low; up to three bench numbers at once; lifts that improve
+  slowly were called a plateau far too often; line-chart labels of about 6 px on phones.
+- Tests run on 2026-12-25: lint, typecheck, secret scan, 1,049 unit tests, and the whole browser suite on
+  phone and desktop layouts: 300 passed, 1 skipped by design, 1 failed. The failure was the test's own
+  timing: the contrast check read a button halfway through its colour fade (reproduced by slowing the
+  fade; no fault once it has settled). The check now waits for fades and passed 12 of 12 repeats. Goals,
+  Home, Progress and the lift page were looked at on phone and desktop, in light and dark. The estimate,
+  the forecast and the stall check were measured on simulated lifters; the numbers are in SCIENCE.md.
+
+### 9. One decision a week, a second opinion, and a score for both ✅
+- **A weekly review** (`/review`, on the Coach tab): what was done and new bests, whether the last four
+  weeks went as APEX had forecast, and exactly one decision for the week ahead. It works without AI. See
+  ADR 0026.
+- **What came of a change counts.** At its review date the log gives a verdict and the athlete keeps it, gives it
+  more weeks or stops it, with Undo. A kept change stays in the plan. What didn't help isn't suggested again
+  for twelve weeks.
+- **Has a lift stalled?** is answered with odds that hold up on simulated lifters, or with "not clear yet".
+  Three lifts that each look a bit flat count together. A falling lift gets less work first, unless it was
+  trained less than before. See ADR 0027.
+- **A second opinion** from the athlete's own AI, on the same facts and without knowing APEX's answer. It picks
+  from changes that APEX has tried on the athlete's week, and every sentence is checked.
+- **The sharing preview** in Settings runs the same code as a real question, so it shows word for word what the
+  coach would read.
+- **Scores** (`npm run eval:coach`): on 320 simulated athletes with one known problem, APEX names it first 66% of
+  the time; when it says "clear", it is right 96% of the time. An AI that picks from the same list could reach
+  67% on the athletes it is asked about, against 63% for APEX's own answer. The numbers and their limits
+  are in SCIENCE.md.
+- **Not run:** `npm run eval:ai` with a real AI. It costs money, so it needs the owner's approval, a key and a
+  limit. It is built and tested with scripted replies, and says beforehand what it would cost.
+- Fixed: every fourth week was meant to be lighter and wasn't, because extra exercises filled the freed
+  minutes; a change that worked was taken out of the plan once it was marked "Improved"; the same change was
+  listed twice while an experiment ran; a stalled lift was described as "being worked on" during a lighter
+  week although nothing ran.
+- Fixed (cost): a reply that was cut off, declined or unreadable was logged at almost no cost although the
+  provider bills it, so the athlete's own spending limit could be passed unnoticed.
+- Fixed (privacy): an earlier answer that drew on recovery data could go along with a follow-up question after
+  that sharing was turned off; the sharing preview showed something other than what was sent.
+- Tests run on 2026-12-25: lint, type check, production build and secret scan clean; 1,176 unit tests passed;
+  the full browser suite on phone and desktop sizes passed (309, 1 skipped by design).
+
+### 10. Going over all of it again ✅
+- **A stalled lift gets what it needs.** "Too little work" was often followed by "use smaller jumps", because one
+  more set had no room: on the default plan at 50 minutes for both squat and deadlift. Now the set can go on one
+  day only, a lift with ten or more hard sets a week can give one up, and when only longer workouts would do,
+  APEX says how long. Leftover minutes in short workouts go back to the lifts and the tendon work first. See
+  ADR 0028.
+- **The example data follows a real plan** (APEX 1,000, 3 days, 50 minutes) and has a deadlift that stopped
+  improving, so a visitor sees the ranked answer, a change that fits, plan days, pace and goal dates at work.
+- Fixed: a correction typed right as a sheet opened ("Set details", check-in, body composition, custom exercise,
+  workout menu) could be lost or added to the old number, because the sheet filled its fields a moment after it
+  opened. This had also made four CI runs fail.
+- **Three independent reviews** then went through the planner, the workout screens, and the coach with its analysis.
+  Every finding was checked against the code before it was fixed, and got a test. What mattered most:
+  - **Safety:** work for a sore area could still reach the plan through a test set, a tendon exercise in an old
+    workout card or "more time"; the check on AI text missed most ways to say "train through pain" or "max out",
+    and ordinary coach answers weren't checked at all; a weight limit didn't reach every kind of set.
+  - **Weights:** a heavier single could become the next workout's weight for sets of five; after twelve weeks
+    away the plan gave the full old weight; the weaker side could get the stronger side's weight; work done
+    every three weeks got lighter each time, down to nothing. See ADR 0030.
+  - **Logging:** a workout that opened on an exercise of one's own couldn't be logged; "82,5", "1,000" and
+    half pounds were misread; an empty field was saved as a missed set; a failed save often said nothing; a
+    double tap on Undo removed two sets; messages were hidden behind open sheets; many buttons were smaller
+    than 44 px to touch.
+  - **Privacy and cost:** a private technique note could go along with training data; a double tap could ask an
+    AI twice; stopped and failed questions didn't show their cost. See ADR 0029.
+  - **Analysis:** verdicts changed on rest days with nothing new in the log (12% of simulated logs within six
+    days, now none); "Not now" led to "all is well"; two suggestions for longer workouts could stand side by
+    side; shorter plans were offered that would have cost a lift most of its sets. See ADR 0031.
+- **"Last" in the workout** now names the set that today's weight comes from. Before, it showed the newest set, which
+  contradicted the plan's own reason for 41% of the main-lift weights in simulated training.
+- **One set asks for one change.** Taking back a set also takes back the lighter weights that were accepted because
+  of it; before, logging it again asked for another cut on top.
+- **Every on-device answer was read** for ten simulated athletes, and most were rewritten in plain words. They
+  now say the same as the plateau check, count full weeks only, leave out warm-ups, and never say "keep going"
+  next to a sore area. A test reads all of them from now on. See ADR 0032.
+- **Lifts that stopped together get one change first** on the plateau check too. Each lift's own options are one
+  tap below it. In simulated training with three stopped lifts, APEX names what they share first for about one
+  athlete in five, and one of the lifts for another half.
+- **The Coach tab's list** took its own view of lifts and of the week and could contradict the plateau check. Both
+  now come from the same place.
+- **"Default session length" in Settings did nothing** while a weekly plan was active. It is "Usual workout
+  length" now, shows the plan's minutes, and changes them everywhere, with Undo.
+- **Forms point at what is missing**, at the field and in view. Weigh-ins and body measurements can be undone right
+  after saving. An exercise of one's own without notes offers "Add notes" instead of repeating its name.
+- **On narrow phones** no word is cut in two any more, and a long button gets a row of its own. Checked at 320, 360
+  and 390 px on 31 screens and the main sheets.
+- One word for one thing: "workout", never "session", unless it's about an AI connection.
+
+**Tests run on this version (2026-12-25):** lint, typecheck, production build and secret scan clean; 1,486 unit
+tests passed; full browser suite on phone and desktop layouts: 331 passed, 0 failed, 1 skipped by design (8.9
+min). The on-device coaching was scored on 960 simulated athletes (`npm run eval:coach`, results in SCIENCE.md).
+Not run: a physical iPhone, a live AI provider, `npm run eval:ai`.
+
 ## Public fitness site and product review (2026-12-06)
 
 The [JaredVogler.com launch route](https://jaredvogler.com/apex-fitness) opens the production APEX project. [The product review](PRODUCT_REVIEW.md) tracks findings, changes, graphics, and storage behavior across the main journeys.
@@ -225,7 +457,6 @@ gateway-preferred AI transport, SVG charts, pure deterministic domain, npm 11 lo
   vector anatomy refined with Codex. See `docs/ASSETS.md` for asset slots and addition criteria.
 
 ## Feature flags
-- `AVAILABLE_TRAIN_FEATURES.planner` = true (stage 07), `.resilience` = true (stage 05).
 - `flags.lab` (per device, Settings → Labs, default off): Strength lab (stage 10).
 - `flags.voice` (default off): typed / spoken set entry in the workout screen (stage 11).
 - `flags.bodyImport` (default off): body-weight import from a file (stage 11).
@@ -240,8 +471,10 @@ gateway-preferred AI transport, SVG charts, pure deterministic domain, npm 11 lo
   tendon evidence is sparse and labelled as such.
 - Symptom thresholds are conservative product rules, not a clinical protocol; APEX never diagnoses
   or prescribes rehab / return-to-sport timelines.
-- Coach quality for the new Haiku/Sonnet routing needs an authorized evaluation. Per-tier choices
-  apply to Anthropic connections.
+- How good a real AI is as a coach has not been measured. `npm run eval:ai` is ready for it and needs an
+  authorized key. Per-tier model choices apply to Anthropic connections.
+- With normal good and bad days, many real stalls can't be seen in their first weeks. APEX says "not clear
+  yet" then. The scores in SCIENCE.md come from simulated athletes with one problem each.
 - AI: verified against intercepted responses and the installed SDK, not against the live Anthropic
   API (no authorized credential). Gateways and local models need the deployer to add their origin
   to `deploy/csp.json` and redeploy. Session spend resets on reload (the monthly ledger persists).
@@ -250,9 +483,11 @@ gateway-preferred AI transport, SVG charts, pure deterministic domain, npm 11 lo
 
 ## Next tasks
 - Physical iPhone (Safari + installed PWA) pass of onboarding, a full workout, offline, backup/restore.
-- With the creator's authorization: one live provider check per offered AI mode, and a small eval
-  over the coach intents (schema validity, verified-citation rate, proposal validity, latency, cost);
-  then evaluate the cheaper per-tier model defaults.
+- With the creator's authorization: one live provider check per offered AI mode, and `npm run eval:ai` for the
+  second opinion (about $0.63 for 20 athletes with the default model, at most $3.47). Then decide whether a
+  cheaper model does as well. The other coach questions have no score yet.
+- Supersets for accessories that don't compete, when time is short: the records have a field for them, the time
+  model, the planner and the workout screen don't use it yet.
 - Optional features: QR/NFC equipment tags; on-device video technique analysis (locally hosted pose
   models, validation first).
 - Housekeeping: one-time repository-wide Prettier normalization (not enforced in CI today); startup

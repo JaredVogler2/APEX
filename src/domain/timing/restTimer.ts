@@ -29,8 +29,12 @@ export function elapsedRestSec(t: RestTimerState, now: number): number {
   return Math.max(0, (now - t.startedAt) / 1000)
 }
 
-/** Adds or removes time; never sets the deadline before `now` and never beyond the max. */
+/**
+ * Adds or removes time; never sets the deadline before `now` and never beyond the max. Once the rest is
+ * over, more time counts from now, not from when it ended.
+ */
 export function adjustRest(t: RestTimerState, deltaSec: number, now: number): RestTimerState {
+  if (t.deadlineAt <= now) return deltaSec > 0 ? startRest(now, deltaSec, t.afterSetId) : t
   const deadline = Math.max(
     now,
     Math.min(t.startedAt + MAX_REST_SEC * 1000, t.deadlineAt + deltaSec * 1000),

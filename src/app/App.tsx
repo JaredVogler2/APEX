@@ -5,6 +5,7 @@ import { BottomNav, tabForRoute } from './BottomNav'
 import { Sidebar } from './Sidebar'
 import { Link, navigate, useRoute, type Route } from './router'
 import { useLiveQuery } from 'dexie-react-hooks'
+import { useCatalog } from './useCatalog'
 import { useNow } from './useNow'
 import { getActiveSession } from '../data/repositories/sessions'
 import type { SessionRecord } from '../data/records'
@@ -35,9 +36,8 @@ const SettingsDisplay = lazy(() =>
 const SettingsProfile = lazy(() =>
   import('../features/settings/SettingsProfile').then((m) => ({ default: m.SettingsProfile })),
 )
-const SettingsGoals = lazy(() =>
-  import('../features/settings/SettingsGoals').then((m) => ({ default: m.SettingsGoals })),
-)
+const GoalsScreen = lazy(() => import('../features/goals/GoalsScreen').then((m) => ({ default: m.GoalsScreen })))
+const GoalScreen = lazy(() => import('../features/goals/GoalScreen').then((m) => ({ default: m.GoalScreen })))
 const SettingsAbout = lazy(() =>
   import('../features/settings/SettingsAbout').then((m) => ({ default: m.SettingsAbout })),
 )
@@ -65,8 +65,14 @@ const SessionRunner = lazy(() =>
 const MuscleMap = lazy(() =>
   import('../features/progress/MuscleMapScreen').then((m) => ({ default: m.MuscleMapScreen })),
 )
+const StrengthBalance = lazy(() =>
+  import('../features/progress/StrengthBalanceScreen').then((m) => ({ default: m.StrengthBalanceScreen })),
+)
 const Progress = lazy(() =>
   import('../features/progress/Progress').then((m) => ({ default: m.Progress })),
+)
+const WeakLinks = lazy(() =>
+  import('../features/progress/WeakLinksScreen').then((m) => ({ default: m.WeakLinksScreen })),
 )
 const LiftDetail = lazy(() =>
   import('../features/progress/LiftDetail').then((m) => ({ default: m.LiftDetail })),
@@ -75,6 +81,9 @@ const PlateauScreen = lazy(() =>
   import('../features/progress/PlateauScreen').then((m) => ({ default: m.PlateauScreen })),
 )
 const PlanScreen = lazy(() => import('../features/train/PlanScreen').then((m) => ({ default: m.PlanScreen })))
+const PlanChangesScreen = lazy(() =>
+  import('../features/train/PlanChangesScreen').then((m) => ({ default: m.PlanChangesScreen })),
+)
 const BodyScreen = lazy(() =>
   import('../features/progress/BodyScreen').then((m) => ({ default: m.BodyScreen })),
 )
@@ -93,6 +102,7 @@ const SettingsAi = lazy(() =>
 const CoachScreen = lazy(() =>
   import('../features/coach/CoachScreen').then((m) => ({ default: m.CoachScreen })),
 )
+const WeeklyReviewScreen = lazy(() => import('../features/review/WeeklyReviewScreen').then((m) => ({ default: m.WeeklyReviewScreen })))
 const SessionReview = lazy(() =>
   import('../features/session/SessionReview').then((m) => ({ default: m.SessionReview })),
 )
@@ -120,10 +130,16 @@ function Screen({ route }: { route: Route }): ReactNode {
       return <SessionRunner id={route.id} />
     case 'session-review':
       return <SessionReview id={route.id} />
+    case 'weekly-review':
+      return <WeeklyReviewScreen />
     case 'progress':
       return <Progress />
+    case 'weak-links':
+      return <WeakLinks />
     case 'muscle-map':
       return <MuscleMap />
+    case 'strength-balance':
+      return <StrengthBalance />
     case 'coach':
       return <CoachScreen />
     case 'coach-thread':
@@ -139,7 +155,13 @@ function Screen({ route }: { route: Route }): ReactNode {
     case 'lab':
       return <LabScreen />
     case 'plan':
-      return <PlanScreen key={route.budgetMin ?? 'default'} initialBudgetMin={route.budgetMin} />
+      return <PlanScreen />
+    case 'plan-changes':
+      return <PlanChangesScreen />
+    case 'goals':
+      return <GoalsScreen />
+    case 'goal':
+      return <GoalScreen key={route.id} id={route.id} />
     case 'exercises':
       return <ExercisesScreen />
     case 'exercise':
@@ -155,7 +177,7 @@ function Screen({ route }: { route: Route }): ReactNode {
         case 'profile':
           return <SettingsProfile />
         case 'goals':
-          return <SettingsGoals />
+          return <GoalsScreen />
         case 'about':
           return <SettingsAbout />
         case 'privacy':
@@ -248,6 +270,8 @@ function Shell() {
   const route = useRoute()
   const profile = useProfile()
   const { db, mode, connectionProblem, switchMode } = useDb()
+  // Before any screen looks an exercise up by its ID.
+  const { ready } = useCatalog()
   const online = useOnline()
   const active = useLiveQuery(async () => (await getActiveSession(db)) ?? null, [db])
   const [theme] = useSetting(SETTINGS.theme)
@@ -292,7 +316,7 @@ function Shell() {
           role="status"
         >
           <Icon name="layers" size={15} /> Demo data — not your records
-          <button type="button" className="ml-2 underline" onClick={() => switchMode('real')}>
+          <button type="button" className="reach ml-2 underline" onClick={() => switchMode('real')}>
             Exit
           </button>
         </div>
@@ -325,7 +349,7 @@ function Shell() {
       <main id="main" tabIndex={-1} className={showNav ? 'lg:pl-64' : ''}>
         <ErrorBoundary key={route.name}>
           <Suspense fallback={<Loading />}>
-            {profile === undefined ? <Loading /> : <Screen route={route} />}
+            {profile === undefined || !ready ? <Loading /> : <Screen route={route} />}
           </Suspense>
         </ErrorBoundary>
       </main>
@@ -334,7 +358,7 @@ function Shell() {
           APEX — by <CreatorLink />
         </footer>
       ) : null}
-      {showNav && active ? <ActiveWorkoutBar session={active} /> : null}
+      {showNav && active && route.name !== 'home' ? <ActiveWorkoutBar session={active} /> : null}
       {showNav ? <BottomNav active={tab} /> : null}
       {showNav ? <Sidebar active={tab} routeName={route.name} /> : null}
     </div>

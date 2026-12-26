@@ -12,7 +12,7 @@ import {
 } from './graph'
 import { searchExercises } from './search'
 import { isSourceKey } from './sources'
-import { getExercise } from './catalog'
+import { getExercise, inSentence } from './catalog'
 import {
   comparableKey,
   effectiveLoad,
@@ -49,6 +49,26 @@ describe('catalog integrity', () => {
     expect(SEED_EXERCISES.length).toBeGreaterThanOrEqual(70)
     expect(new Set(ids).size).toBe(ids.length)
     for (const id of ids) expect(id).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/)
+  })
+
+  it('names a tendon for every main muscle that has one, so pain there rules the exercise out', () => {
+    const tendons: Partial<Record<string, TissueId[]>> = {
+      quads: ['patellar-tendon', 'quadriceps-tendon'],
+      hamstrings: ['proximal-hamstring'],
+      gastrocnemius: ['achilles-tendon'],
+      soleus: ['achilles-tendon'],
+      adductors: ['adductor-tendons'],
+      'pec-sternal': ['pec-tendon'],
+      triceps: ['distal-triceps'],
+      biceps: ['distal-biceps', 'proximal-biceps'],
+      'forearm-flexors': ['wrist-finger-flexors', 'elbow-flexor-origin'],
+      erectors: ['lumbar-spine'],
+    }
+    for (const e of SEED_EXERCISES)
+      for (const m of e.primary) {
+        const any = tendons[m]
+        if (any) expect(e.tissues.some((t) => any.includes(t.id)), `${e.id}: ${m}`).toBe(true)
+      }
   })
 
   it('references only existing exercises and documented sources', () => {
@@ -294,5 +314,18 @@ describe('search', () => {
         ['horizontal-pull', 'vertical-pull', 'scapular'].includes(e.pattern),
       ),
     ).toBe(true)
+  })
+})
+
+describe('names inside a sentence', () => {
+  it('start small, except names of people and places, and never bring a comma into a list', () => {
+    expect(inSentence('Back squat')).toBe('back squat')
+    expect(inSentence('Romanian deadlift')).toBe('Romanian deadlift')
+    expect(inSentence('Overhead triceps extension, slow')).toBe('slow overhead triceps extension')
+    expect(inSentence('Leg press, heavy-slow (3-0-3)')).toBe('heavy-slow leg press (3-0-3)')
+    expect(inSentence('Wrist curl, slow lowering')).toBe('wrist curl with slow lowering')
+    expect(SEED_EXERCISES.map((e) => inSentence(e.name)).filter((n) => n.includes(','))).toEqual([])
+    // An athlete's own name stays as it was typed.
+    expect(inSentence('Row, blue machine')).toBe('row, blue machine')
   })
 })

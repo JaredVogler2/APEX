@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useDb } from '../../app/db-context'
-import { RepoError } from '../../data/errors'
+import { useAttempt } from '../../app/useAttempt'
 import { deleteBodyComp, listBodyComps, listBodyMass, restoreBodyComp } from '../../data/repositories/body'
 import { updateProfile } from '../../data/repositories/profile'
 import type { Profile } from '../../data/records'
@@ -9,9 +9,8 @@ import { compositionSeries, ffmiContext, formatHeight, type CompositionPoint } f
 import { dayNumber, formatLocalDate, fromDayNumber } from '../../domain/time/time'
 import { formatMass, fromKg, type MassUnit } from '../../domain/units/mass'
 import { Button, IconButton } from '../../ui/Button'
-import { LineChart, type ChartSeries } from '../../ui/charts'
+import { LineChart, type ChartSeries } from '../../ui/LineChart'
 import { Banner, Card, EmptyState, SectionTitle, Segmented } from '../../ui/primitives'
-import { useToast } from '../../ui/Toast'
 import { CompositionSheet } from './CompositionSheet'
 import { FfmiGauge } from './FfmiGauge'
 import { HeightField } from './HeightField'
@@ -26,7 +25,7 @@ const pts = (series: CompositionPoint[], pick: (p: CompositionPoint) => number |
 /** Body-composition tracker: FFMI, body fat, lean/fat/muscle mass over time. */
 export function CompositionPanel({ profile, unit, onOpenCalculator }: { profile: Profile; unit: MassUnit; onOpenCalculator: () => void }) {
   const { db, ctx } = useDb()
-  const toast = useToast()
+  const attempt = useAttempt()
   const comps = useLiveQuery(() => listBodyComps(db), [db])
   const weighIns = useLiveQuery(() => listBodyMass(db), [db])
   const [logging, setLogging] = useState(false)
@@ -74,14 +73,7 @@ export function CompositionPanel({ profile, unit, onOpenCalculator }: { profile:
         <Banner tone="info" title="Add your height to see FFMI">
           <div className="mt-2 space-y-2">
             <HeightField valueCm={height} system={system} onChange={setHeight} label="Your height" />
-            <Button size="sm" variant="secondary" disabled={height === null} onClick={async () => {
-              try {
-                await updateProfile(ctx(), { heightCm: Math.round(height! * 10) / 10 })
-                toast({ message: 'Height saved.', tone: 'good' })
-              } catch (e) {
-                toast({ message: e instanceof RepoError ? e.userMessage : 'Could not save.', tone: 'bad' })
-              }
-            }}>Save height</Button>
+            <Button size="sm" variant="secondary" disabled={height === null} onClick={() => void attempt(() => updateProfile(ctx(), { heightCm: Math.round(height! * 10) / 10 }), 'Height saved.', { tone: 'good' })}>Save height</Button>
           </div>
         </Banner>
       ) : null}
@@ -227,10 +219,7 @@ export function CompositionPanel({ profile, unit, onOpenCalculator }: { profile:
                     {p.normalizedFfmi !== null ? ` · FFMI ${p.normalizedFfmi.toFixed(1)}` : ''}
                   </span>
                 </span>
-                <IconButton icon="trash" size="sm" label={`Delete body-composition entry from ${formatLocalDate(p.localDate)}`} onClick={async () => {
-                  await deleteBodyComp(ctx(), p.id)
-                  toast({ message: 'Entry deleted.', action: { label: 'Undo', run: () => restoreBodyComp(ctx(), p.id) } })
-                }} />
+                <IconButton icon="trash" size="sm" label={`Delete body-composition entry from ${formatLocalDate(p.localDate)}`} onClick={() => void attempt(() => deleteBodyComp(ctx(), p.id).then(() => () => restoreBodyComp(ctx(), p.id)), 'Entry deleted.')} />
               </li>
             ))}
           </ul>

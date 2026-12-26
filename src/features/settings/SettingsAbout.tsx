@@ -29,8 +29,8 @@ export function SettingsAbout() {
       <Card className="space-y-2 text-[15px] text-text-2">
         <p>
           All calculations — estimated maxes, plans, timers, safety checks — run on this device with
-          deterministic, tested code. The optional AI coach can only read summaries you allow and
-          suggest changes you approve.
+          deterministic, tested code. The optional AI coach reads only what you choose to share, and
+          changes nothing without your yes.
         </p>
         <p>
           APEX is a training tool, not medical care. It does not diagnose injuries, predict injury

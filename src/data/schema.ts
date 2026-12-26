@@ -8,6 +8,8 @@ import { BODY_REGIONS } from '../domain/body/muscleBalance'
 import { REGION_IDS, TISSUE_IDS } from '../domain/body/regions'
 import { MOVEMENT_PATTERNS, MUSCLE_IDS } from '../domain/catalog/types'
 import { ID_RE } from '../domain/ids/ids'
+import { EDIT_KINDS, EDIT_PURPOSES, EDIT_SOURCES } from '../domain/planner/edits'
+import { PLAN_METRICS, PLAN_VERDICTS } from '../domain/planner/editReview'
 import { isLocalDate } from '../domain/time/time'
 
 export const IdSchema = z.string().regex(ID_RE, 'invalid id')
@@ -86,11 +88,19 @@ export const ProfileSchema = z.object({
 })
 export type Profile = z.infer<typeof ProfileSchema>
 
-export const GoalSchema = z.object({
+const goalMeta = {
   ...meta,
   ...soft,
-  kind: z.enum(['total', 'lift', 'bodyweight']),
   title: ShortText,
+  status: z.enum(['active', 'achieved', 'archived']),
+  priority: z.number().int().min(0).max(100),
+  /** The day to reach it by, if the athlete set one. */
+  targetDate: LocalDateSchema.nullable(),
+}
+/** A weight to lift. Reached only by a real, confirmed single. */
+export const StrengthGoalSchema = z.object({
+  ...goalMeta,
+  kind: z.enum(['total', 'lift', 'bodyweight']),
   lifts: z.array(LiftGroupSchema).max(3),
   targetKg: MassKgSchema.max(2000),
   entered: EnteredMassSchema,
@@ -102,11 +112,17 @@ export const GoalSchema = z.object({
   minVerification: z.enum(['none', 'self-confirmed', 'witnessed', 'video']),
   includeBaselines: z.boolean(),
   independent: z.boolean(),
-  status: z.enum(['active', 'achieved', 'archived']),
-  priority: z.number().int().min(0).max(100),
-  targetDate: LocalDateSchema.nullable(),
 })
+export type StrengthGoalRecord = z.infer<typeof StrengthGoalSchema>
+
+/** Weekly habits. They raise a target in the plan and are judged week by week. */
+export const MuscleGoalSchema = z.object({ ...goalMeta, kind: z.literal('muscle'), region: z.enum(BODY_REGIONS), setsPerWeek: z.number().int().min(2).max(30) })
+export const TendonGoalSchema = z.object({ ...goalMeta, kind: z.literal('tendon'), lift: LiftGroupSchema, daysPerWeek: z.number().int().min(1).max(3) })
+export const ConsistencyGoalSchema = z.object({ ...goalMeta, kind: z.literal('consistency'), daysPerWeek: z.number().int().min(1).max(7) })
+
+export const GoalSchema = z.discriminatedUnion('kind', [StrengthGoalSchema, MuscleGoalSchema, TendonGoalSchema, ConsistencyGoalSchema])
 export type Goal = z.infer<typeof GoalSchema>
+export const isStrengthGoal = (g: Goal): g is StrengthGoalRecord => g.kind === 'total' || g.kind === 'lift' || g.kind === 'bodyweight'
 
 export const BaselineSchema = z.object({
   ...meta,
@@ -247,10 +263,14 @@ export const SessionSchema = z.object({
   kind: z.enum(['freeform', 'repeat', 'template', 'generated']),
   title: ShortText,
   programId: IdSchema.nullable(),
+  /** Day of the weekly plan (for example "A"), so the plan can continue from it. */
+  dayKey: z.string().max(40).nullable().optional(),
   planEstimateSec: z.number().int().min(0).max(36000).nullable(),
   startedAt: EpochSchema,
   endedAt: EpochSchema.nullable(),
   timeBudgetMin: z.number().int().min(5).max(240),
+  /** How long this athlete's workouts take compared with the time model, when it was planned that way. */
+  pace: z.number().min(0.5).max(2.5).optional(),
   pauses: z.array(z.object({ start: EpochSchema, end: EpochSchema.nullable() })).max(200),
   restTimer: RestTimerSchema.nullable(),
   activeSlotId: IdSchema.nullable(),
@@ -260,6 +280,16 @@ export const SessionSchema = z.object({
   readinessId: IdSchema.nullable(),
 })
 export type Session = z.infer<typeof SessionSchema>
+
+/** What the planner knows about an exercise, so a running workout is trimmed in the same order. */
+const fitFields = {
+  /** 1 = main lift … 4 = tendon work. */
+  priority: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).optional(),
+  /** Tendon work the week still needs. */
+  due: z.boolean().optional(),
+  /** Picked by the athlete for this workout. */
+  chosen: z.boolean().optional(),
+}
 
 export const SlotSchema = z.object({
   ...meta,
@@ -278,8 +308,17 @@ export const SlotSchema = z.object({
   supersetGroup: z.string().max(8).nullable(),
   addedMidSession: z.boolean(),
   rationale: ShortText.optional(),
+  /** The day of the workout its planned weight comes from. */
+  lastOn: LocalDateSchema.optional(),
   focusId: IdSchema.optional(),
   focusTrial: z.number().int().positive().optional(),
+  /** The plan change this exercise came from, when there is one. */
+  planEditId: IdSchema.optional(),
+  /** One test set, to compare this lift with the others. */
+  test: z.boolean().optional(),
+  ...fitFields,
+  /** Every planned set, while some or all of them are left out for time. More time brings them back. */
+  fullPrescription: z.array(PlannedSetSchema).max(40).optional(),
 })
 export type Slot = z.infer<typeof SlotSchema>
 
@@ -570,8 +609,12 @@ export const SlotDraftSchema = z.object({
   prescription: z.array(PlannedSetSchema).max(40),
   supersetGroup: z.string().max(8).nullable(),
   rationale: ShortText.optional(),
+  lastOn: LocalDateSchema.optional(),
   focusId: IdSchema.optional(),
   focusTrial: z.number().int().positive().optional(),
+  planEditId: IdSchema.optional(),
+  test: z.boolean().optional(),
+  ...fitFields,
 })
 export type SlotDraft = z.infer<typeof SlotDraftSchema>
 
@@ -600,6 +643,8 @@ export const InterventionSchema = z.object({
   hypothesis: z.string().max(40).nullable(),
   evidenceIds: z.array(z.string().max(80)).max(200),
   exerciseId: z.string().max(80).nullable(),
+  /** The only plan day it is for; every day with the lift when left out. */
+  dayKey: z.string().min(1).max(8).optional(),
   status: z.enum(['active', 'completed', 'abandoned', 'rejected']),
   startedOn: LocalDateSchema,
   reviewOn: LocalDateSchema.nullable(),
@@ -616,7 +661,7 @@ export const ProgramSchema = z.object({
   ...soft,
   templateId: z.string().max(40),
   name: ShortText,
-  daysPerWeek: z.number().int().min(2).max(4),
+  daysPerWeek: z.number().int().min(2).max(6),
   minutesPerSession: z.number().int().min(15).max(180),
   startedOn: LocalDateSchema,
   status: z.enum(['active', 'superseded', 'archived']),
@@ -626,6 +671,62 @@ export const ProgramSchema = z.object({
   changeNote: ShortText.nullable(),
 })
 export type Program = z.infer<typeof ProgramSchema>
+
+/**
+ * A change to the weekly plan (v9): add, swap, take out or re-size one exercise. `source` says how
+ * the record was written; `origin` says who suggested the change. Nothing is applied until the
+ * athlete accepts it, and a declined suggestion is stored only so that it isn't repeated.
+ */
+export const PlanEditSchema = z
+  .object({
+    ...meta,
+    ...soft,
+    kind: z.enum(EDIT_KINDS),
+    exerciseId: IdSchema,
+    withExerciseId: IdSchema.nullable(),
+    /** Null = every day the change fits. Belongs to `templateId`. */
+    dayKey: z.string().min(1).max(8).nullable(),
+    templateId: z.string().max(40).nullable(),
+    sets: z.number().int().min(1).max(8).nullable(),
+    timesPerWeek: z.number().int().min(1).max(6).nullable(),
+    side: z.enum(['left', 'right']).nullable(),
+    purpose: z.enum(EDIT_PURPOSES),
+    origin: z.enum(EDIT_SOURCES),
+    title: ShortText.min(1),
+    reason: z.string().max(600),
+    /** Identifies the finding behind a suggestion ("balance:side-delts"), so it isn't made twice. */
+    suggestionKey: z.string().max(160).nullable(),
+    evidence: z.array(z.object({ label: ShortText, value: ShortText })).max(12),
+    /** What should be different at the review, in numbers. */
+    prediction: z
+      .object({
+        metric: z.enum(PLAN_METRICS),
+        target: z.string().min(1).max(80),
+        label: ShortText,
+        baseline: z.number().finite().nullable(),
+        expected: z.number().finite(),
+      })
+      .nullable(),
+    status: z.enum(['active', 'ended', 'rejected']),
+    startedOn: LocalDateSchema,
+    reviewOn: LocalDateSchema.nullable(),
+    endedOn: LocalDateSchema.nullable(),
+    endReason: z.enum(['stopped', 'replaced']).nullable(),
+    reviews: z
+      .array(
+        z.object({
+          on: LocalDateSchema,
+          verdict: z.enum(PLAN_VERDICTS),
+          measured: z.number().finite().nullable(),
+          sessionsDone: z.number().int().min(0).max(500),
+          action: z.enum(['keep', 'extend', 'stop']),
+        }),
+      )
+      .max(24),
+  })
+  .refine((e) => e.kind !== 'swap' || (e.withExerciseId !== null && e.withExerciseId !== e.exerciseId), 'a swap needs a different exercise')
+  .refine((e) => e.kind !== 'sets' || e.sets !== null || e.side !== null, 'a change of sets needs a number or a side')
+export type PlanEditRecord = z.infer<typeof PlanEditSchema>
 
 const CoachEvidenceSchema = z.object({
   id: z.string().max(160),

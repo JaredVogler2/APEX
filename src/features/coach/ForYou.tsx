@@ -5,7 +5,9 @@ import { navigate } from '../../app/router'
 import { useDashboard } from '../../app/useDashboard'
 import { useNow } from '../../app/useNow'
 import { usePlateau } from '../../app/usePlateau'
+import type { PlannerState } from '../../app/usePlanner'
 import { useResilience } from '../../app/useResilience'
+import { useWeeklyReview } from '../../app/weeklyReview'
 import { screenIntents, type IntentCall } from '../../coach/intents'
 import {
   dismiss,
@@ -19,6 +21,7 @@ import { useFlag } from '../../app/useFlag'
 import { SETTINGS } from '../../data/settings'
 import { templateById } from '../../domain/planner/templates'
 import { weekReview } from '../../domain/planner/weekly'
+import { weekRange } from '../../domain/review/words'
 import { Button, IconButton } from '../../ui/Button'
 import { cx } from '../../ui/cx'
 import { Icon, type IconName } from '../../ui/Icon'
@@ -28,7 +31,9 @@ import { AskApex } from './AskApex'
 const KIND_ICON: Record<SuggestionKind, IconName> = {
   safety: 'shieldExclamationPoint',
   checkin: 'heartPulse',
+  week: 'clipboardCheck',
   plateau: 'gauge',
+  limiter: 'trendingUp',
   tendon: 'activity',
   review: 'clipboardCheck',
   block: 'calendarDays',
@@ -40,7 +45,9 @@ const ROUTE_LABEL = {
   resilience: 'Open Resilience',
   plan: 'Open plan',
   progress: 'Open Progress',
+  goals: 'Open goals',
   lab: 'Open Strength lab',
+  'weekly-review': 'Open your review',
 } as const
 
 /** Sessions the athlete already reviewed with the coach (from recent conversations). */
@@ -65,10 +72,11 @@ function useReviewedSessions(): Set<string> | undefined {
  * "For you" on Home: proactive suggestions computed on this device from current records (on
  * launch and whenever records change). Free and never sent anywhere; acting on one is a tap.
  */
-export function ForYou({ minutes }: { minutes: number }) {
+export function ForYou({ planner, minutes }: { planner: PlannerState | null; minutes: number }) {
   const { db } = useDb()
   const dash = useDashboard()
   const plateau = usePlateau()
+  const weekly = useWeeklyReview(planner)
   const resilience = useResilience()
   const now = useNow(60_000)
   const reviewed = useReviewedSessions()
@@ -96,12 +104,14 @@ export function ForYou({ minutes }: { minutes: number }) {
     [db],
   )
 
-  const ready = dash && resilience && reviewed && review !== undefined && last !== undefined
+  const ready = dash && resilience && reviewed && review !== undefined && last !== undefined && weekly
   const items: Suggestion[] = ready
     ? localSuggestions({
         now,
         dashboard: dash,
         plateau,
+        answer: weekly.review.answer,
+        weekly: weekly.unread ? { start: weekly.review.week.start, range: weekRange(weekly.review.week), title: weekly.review.title } : null,
         resilience,
         review,
         lastSession: last
@@ -193,7 +203,7 @@ export function ForYou({ minutes }: { minutes: number }) {
                     iconRight="chevronRight"
                     onClick={() => navigate({ name: s.route! })}
                   >
-                    {ROUTE_LABEL[s.route]}
+                    {s.route === 'progress' ? 'See what to do' : ROUTE_LABEL[s.route]}
                   </Button>
                 ) : null}
                 {s.kind !== 'safety' ? (

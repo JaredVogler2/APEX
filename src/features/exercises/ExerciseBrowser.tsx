@@ -84,7 +84,7 @@ export function ExerciseBrowser({
           inputMode="search"
           enterKeyHint="search"
           aria-label="Search exercises"
-          placeholder="Search exercises, muscles, equipment"
+          placeholder="Name, muscle or equipment"
           value={query}
           autoFocus={autoFocus}
           onChange={(e) => setQuery(e.target.value)}
@@ -193,7 +193,7 @@ function FilterChip({
       aria-pressed={on}
       onClick={onClick}
       className={cx(
-        'inline-flex min-h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 text-[14px] font-semibold transition-colors',
+        'inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 text-[14px] font-semibold transition-colors',
         on ? 'border-text bg-text text-bg' : 'border-line bg-surface text-text-2 hover:text-text',
       )}
     >

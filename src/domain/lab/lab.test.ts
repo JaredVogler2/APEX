@@ -323,6 +323,16 @@ describe('plan comparison (deterministic, no gain forecasts)', () => {
     expect(COMPARISON_ASSUMPTIONS.join(' ')).toMatch(/does not predict strength gains/)
   })
 
+  it('the athlete’s own changes come along to every plan compared', () => {
+    const scenarios = [
+      { label: 'Current', templateId: 'apex-3', minutes: 75 },
+      { label: 'Alternative', templateId: 'apex-4', minutes: 75 },
+    ]
+    const without = compareScenarios(base, scenarios)
+    const withMore = compareScenarios(base, scenarios, [{ id: 'e1', kind: 'sets', exerciseId: 'deadlift', sets: 5 }])
+    withMore.forEach((r, i) => expect(r.weekly.hardSets.deadlift).toBeGreaterThan(without[i]!.weekly.hardSets.deadlift))
+  })
+
   it('a too-short budget shows trimmed work rather than cut rests', () => {
     const [short] = compareScenarios(base, [{ label: 'Short', templateId: 'apex-3', minutes: 20 }])
     expect(short!.weekly.trimmed).toBeGreaterThan(0)

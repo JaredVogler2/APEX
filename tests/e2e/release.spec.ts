@@ -92,6 +92,7 @@ test.describe('release gates', () => {
       '/settings',
       '/settings/profile',
       '/settings/goals',
+      '/goals',
       '/settings/equipment',
       '/settings/restrictions',
       '/settings/display',

@@ -31,10 +31,10 @@ import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod'
 import { boundaryFetch } from '../boundary'
 import { ANTHROPIC_CAPABILITIES } from '../capabilities'
 import { renderFragments } from '../consent'
-import { AiError, asAiError } from '../errors'
+import { AiError, asAiError, type Billed } from '../errors'
 import { renderToolResult } from '../messages'
 import { parseStructured } from '../structured'
-import type { AdapterRequest, AdapterResult, AiMessage, ProviderAdapter, ToolCall } from '../types'
+import type { AdapterRequest, AdapterResult, AiMessage, AiUsage, ProviderAdapter, ToolCall } from '../types'
 
 type MessageParam = AnthropicTypes.Beta.Messages.BetaMessageParam
 type ContentBlockParam = AnthropicTypes.Beta.Messages.BetaContentBlockParam
@@ -79,6 +79,13 @@ export function toAnthropicMessages(messages: readonly AiMessage[]): MessagePara
     return { role: m.role, content: [...results, ...blocks] }
   })
 }
+
+const usageOf = (u: AnthropicTypes.Beta.Messages.BetaUsage): AiUsage => ({
+  inputTokens: u.input_tokens,
+  outputTokens: u.output_tokens,
+  cacheReadTokens: u.cache_read_input_tokens ?? 0,
+  cacheWriteTokens: u.cache_creation_input_tokens ?? 0,
+})
 
 export interface AnthropicAdapterOptions {
   mode: 'gateway' | 'direct'
@@ -182,6 +189,7 @@ export function createAnthropicAdapter(o: AnthropicAdapterOptions): ProviderAdap
         // Schema only (no SDK auto-parse): the reply is parsed and validated by parseStructured.
         ...(format ? { format: { type: 'json_schema' as const, schema: format.schema } } : {}),
       }
+      let billed: Billed | null = null
       try {
         const stream = client.beta.messages.stream(
           {
@@ -207,27 +215,30 @@ export function createAnthropicAdapter(o: AnthropicAdapterOptions): ProviderAdap
           },
           { signal: req.signal },
         )
+        stream.on('streamEvent', (_event, soFar) => {
+          billed = { usage: usageOf(soFar.usage), model: soFar.model, complete: false }
+        })
         if (req.onText) stream.on('text', (delta) => req.onText?.(delta))
         const msg = await stream.finalMessage()
-        const text = msg.content.map((b) => (b.type === 'text' ? b.text : '')).join('')
+        billed = { usage: usageOf(msg.usage), model: msg.model, complete: true }
+        const texts = msg.content.flatMap((b) => (b.type === 'text' ? [b.text] : []))
         const toolCalls: ToolCall[] = msg.content.flatMap((b) =>
           b.type === 'tool_use' ? [{ id: b.id, name: b.name, input: b.input }] : [],
         )
         if (msg.stop_reason === 'refusal')
           throw new AiError('refusal', { detail: msg.stop_details?.explanation ?? null })
+        // The reply never took the required form, so nothing in it counts. (The SDK's types lack this ending.)
+        if ((msg.stop_reason as string) === 'schema_enforcement_failed')
+          throw new AiError('malformed', { detail: 'The reply never took the required form.' })
         // A cut-off turn never runs its tools or yields a structured answer.
         if ((format || toolCalls.length) && msg.stop_reason === 'max_tokens')
           throw new AiError('truncated')
         const wantsTools = toolCalls.length > 0 && msg.stop_reason === 'tool_use'
         return {
-          text,
-          parsed: req.schema && !wantsTools ? parseStructured(text, req.schema) : null,
-          usage: {
-            inputTokens: msg.usage.input_tokens,
-            outputTokens: msg.usage.output_tokens,
-            cacheReadTokens: msg.usage.cache_read_input_tokens ?? 0,
-            cacheWriteTokens: msg.usage.cache_creation_input_tokens ?? 0,
-          },
+          text: texts.join(''),
+          // An earlier block can hold unfinished JSON; the last one is the answer.
+          parsed: req.schema && !wantsTools ? parseStructured(texts.at(-1) ?? '', req.schema) : null,
+          usage: usageOf(msg.usage),
           model: msg.model,
           stopReason: msg.stop_reason,
           fallbackUsed: msg.content.some((b) => b.type === 'fallback'),
@@ -236,7 +247,7 @@ export function createAnthropicAdapter(o: AnthropicAdapterOptions): ProviderAdap
           raw: msg.content,
         }
       } catch (e) {
-        throw toAiError(e, secret, o.mode)
+        throw Object.assign(toAiError(e, secret, o.mode), { billed })
       }
     },
 

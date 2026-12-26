@@ -1,17 +1,17 @@
 import { expect, test } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
-import { expectNoHorizontalOverflow, onboardSkipping, onboardWithLifts } from './helpers'
+import { expectNoHorizontalOverflow, goalRow, offlineReady, onboardSkipping, onboardWithLifts } from './helpers'
 
 test.describe('foundation', () => {
   test('first launch → onboarding (all skipped) → home survives reload', async ({ page }) => {
     await page.goto('/')
     await expect(page.getByRole('heading', { name: /Get stronger/ })).toBeVisible()
     await onboardSkipping(page)
-    await expect(page.getByText('Goal 1,000 lb')).toBeVisible()
-    await expect(page.getByText('315 lb goal')).toBeVisible()
+    await expect(goalRow(page, '1,000 lb total')).toBeVisible()
+    await expect(goalRow(page, '315 lb bench')).toBeVisible()
     await page.reload()
     await expect(page.getByRole('heading', { name: "Today's training", level: 1 })).toBeVisible()
-    await expect(page.getByText('315 lb goal')).toBeVisible()
+    await expect(goalRow(page, '315 lb bench')).toBeVisible()
   })
 
   test('onboarding with a known lift stores it as a self-reported baseline', async ({ page }) => {
@@ -42,7 +42,7 @@ test.describe('foundation', () => {
     })
     // Reload once so the page is controlled by the installed worker.
     await page.reload()
-    await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
+    await offlineReady(page)
     await context.setOffline(true)
     await page.reload()
     await expect(page.getByRole('heading', { name: /Get stronger/ })).toBeVisible()
@@ -73,7 +73,7 @@ test.describe('foundation', () => {
     await expect(page.getByTestId('import-preview')).toBeVisible()
     await page.getByRole('button', { name: 'Import', exact: true }).click()
     await expect(page.getByRole('heading', { name: "Today's training", level: 1 })).toBeVisible()
-    await expect(page.getByText('315 lb goal')).toBeVisible()
+    await expect(goalRow(page, '315 lb bench')).toBeVisible()
   })
 
   test('moves an encrypted backup into a fresh browser and retries a mistyped passphrase', async ({
@@ -104,7 +104,7 @@ test.describe('foundation', () => {
       await fresh.getByRole('button', { name: 'Import', exact: true }).click()
       await expect(fresh.getByRole('heading', { name: "Today's training" })).toBeVisible()
       await fresh.reload()
-      await expect(fresh.getByText('315 lb goal')).toBeVisible()
+      await expect(goalRow(fresh, '315 lb bench')).toBeVisible()
     } finally {
       await destination.close()
     }
@@ -120,6 +120,21 @@ test.describe('foundation', () => {
     await download
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
     await expect(page.getByRole('button', { name: /Data & backup.*Last full export today/ })).toBeVisible()
+  })
+
+  test('a page that loaded past the offline copy is taken back in and works without signal', async ({ page, context }) => {
+    await onboardSkipping(page)
+    await page.reload()
+    await offlineReady(page)
+    // A forced reload skips the offline copy, like a page that loads just as the copy becomes ready.
+    const devtools = await context.newCDPSession(page)
+    await devtools.send('Page.reload', { ignoreCache: true })
+    await expect(page.getByRole('heading', { name: "Today's training", level: 1 })).toBeVisible()
+    await offlineReady(page)
+    await context.setOffline(true)
+    await page.getByRole('link', { name: 'Progress', exact: true }).filter({ visible: true }).click()
+    await expect(page.getByRole('heading', { name: 'Progress', level: 1 })).toBeVisible()
+    await context.setOffline(false)
   })
 
   test('settings reports when the browser blocks offline storage', async ({ page }) => {
@@ -181,6 +196,7 @@ test.describe('foundation', () => {
     '/settings/data',
     '/settings/profile',
     '/settings/goals',
+    '/goals',
     '/settings/display',
     '/settings/equipment',
     '/exercises',

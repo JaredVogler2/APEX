@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useDb } from '../../app/db-context'
+import { useAttempt } from '../../app/useAttempt'
 import { navigate } from '../../app/router'
 import { RepoError } from '../../data/errors'
 import {
@@ -7,10 +8,9 @@ import {
   endSession,
   reorderSlots,
   restoreSession,
-  setTimeBudget,
+  setActiveSlot,
   skipSlot,
   type EndReason,
-  type SkipReason,
 } from '../../data/repositories/sessions'
 import type { SessionRecord, SetLog, Slot } from '../../data/records'
 import { getExercise } from '../../domain/catalog/catalog'
@@ -19,8 +19,11 @@ import { Button, IconButton } from '../../ui/Button'
 import { Chip, Field, ListRow, TextArea } from '../../ui/primitives'
 import { Sheet } from '../../ui/Sheet'
 import { useToast } from '../../ui/Toast'
+import { useOnOpen } from '../../ui/useOnOpen'
+import { SKIP_REASON, SKIP_REASONS } from './skipReasons'
+import { TimeLeftView, type WorkoutTime } from './TimeLeft'
 
-type MenuView = 'main' | 'end' | 'cancel' | 'budget' | 'reorder' | 'skip'
+type MenuView = 'main' | 'end' | 'cancel' | 'time' | 'reorder' | 'skip'
 
 const END_REASONS: { value: EndReason; label: string }[] = [
   { value: 'completed', label: 'Done' },
@@ -29,15 +32,6 @@ const END_REASONS: { value: EndReason; label: string }[] = [
   { value: 'pain', label: 'Pain' },
   { value: 'equipment', label: 'Equipment' },
   { value: 'other', label: 'Other' },
-]
-
-const SKIP_REASONS: { value: SkipReason; label: string }[] = [
-  { value: 'time', label: 'Short on time' },
-  { value: 'equipment-busy', label: 'Equipment busy' },
-  { value: 'equipment-missing', label: 'No equipment' },
-  { value: 'fatigue', label: 'Fatigue' },
-  { value: 'pain', label: 'Pain' },
-  { value: 'preference', label: 'Not today' },
 ]
 
 export function SessionMenu({
@@ -50,11 +44,14 @@ export function SessionMenu({
   canCancel,
   onPause,
   onResume,
+  onPain,
+  time,
   startView = 'main',
 }: {
   open: boolean
-  startView?: 'main' | 'end' | 'cancel'
+  startView?: 'main' | 'end' | 'cancel' | 'time' | 'skip'
   onClose: () => void
+  time: WorkoutTime
   session: SessionRecord
   slots: Slot[]
   sets: SetLog[]
@@ -62,13 +59,13 @@ export function SessionMenu({
   canCancel: boolean
   onPause: () => void
   onResume: () => void
+  onPain: () => void
 }) {
   const { ctx } = useDb()
   const toast = useToast()
+  const attempt = useAttempt()
   const [view, setView] = useState<MenuView>(startView)
-  useEffect(() => {
-    if (open) setView(startView)
-  }, [open, startView])
+  useOnOpen(open, () => setView(startView))
   const [reason, setReason] = useState<EndReason>('completed')
   const [notes, setNotes] = useState('')
   const [nextNote, setNextNote] = useState('')
@@ -80,6 +77,13 @@ export function SessionMenu({
   const paused = isPaused(session.pauses)
   const unfinished = slots.filter((s) => s.status === 'pending' || s.status === 'active').length
   const hasSets = sets.length > 0
+
+  /** Changes places with the exercise `by` further down. */
+  function move(i: number, by: 1 | -1) {
+    const ids = slots.map((x) => x.id)
+    ;[ids[i + by], ids[i]] = [ids[i]!, ids[i + by]!]
+    void attempt(() => reorderSlots(ctx(), session.id, ids))
+  }
 
   async function discardWorkout() {
     setBusy(true)
@@ -115,8 +119,8 @@ export function SessionMenu({
           ? 'Finish workout'
           : view === 'cancel'
             ? 'Cancel workout?'
-            : view === 'budget'
-              ? 'Time budget'
+            : view === 'time'
+              ? 'How much longer do you have?'
               : view === 'reorder'
                 ? 'Reorder exercises'
                 : view === 'skip'
@@ -139,9 +143,18 @@ export function SessionMenu({
           />
           <ListRow
             icon="timer"
-            title="Change time budget"
-            subtitle={`${session.timeBudgetMin} minutes`}
-            onClick={() => setView('budget')}
+            title="More or less time"
+            subtitle={`Planned for ${session.timeBudgetMin} minutes`}
+            onClick={() => setView('time')}
+          />
+          <ListRow
+            icon="heartPulse"
+            title="Something hurts"
+            subtitle="Check in, and APEX protects that area"
+            onClick={() => {
+              close()
+              onPain()
+            }}
           />
           <ListRow
             icon="arrowUpDown"
@@ -211,27 +224,8 @@ export function SessionMenu({
         </div>
       ) : null}
 
-      {view === 'budget' ? (
-        <div className="space-y-3 pb-2">
-          <div className="flex flex-wrap gap-2">
-            {[20, 30, 40, 50, 60, 75, 90].map((m) => (
-              <Chip
-                key={m}
-                selected={session.timeBudgetMin === m}
-                onClick={async () => {
-                  await setTimeBudget(ctx(), session.id, m)
-                  close()
-                }}
-              >
-                {m} min
-              </Chip>
-            ))}
-          </div>
-          <p className="text-[13px] text-text-2">
-            APEX shows how far over or under you're tracking. It never shortens rest between hard
-            sets to fit the clock — trim or skip lower-priority work instead.
-          </p>
-        </div>
+      {view === 'time' ? (
+        <TimeLeftView session={session} slots={slots} sets={sets} time={time} onDone={close} />
       ) : null}
 
       {view === 'reorder' ? (
@@ -248,24 +242,14 @@ export function SessionMenu({
               <IconButton
                 icon="chevronUp"
                 label={`Move ${getExercise(s.exerciseId)?.name} up`}
-                size="sm"
                 disabled={i === 0}
-                onClick={() => {
-                  const ids = slots.map((x) => x.id)
-                  ;[ids[i - 1], ids[i]] = [ids[i]!, ids[i - 1]!]
-                  void reorderSlots(ctx(), session.id, ids)
-                }}
+                onClick={() => move(i, -1)}
               />
               <IconButton
                 icon="chevronDown"
                 label={`Move ${getExercise(s.exerciseId)?.name} down`}
-                size="sm"
                 disabled={i === slots.length - 1}
-                onClick={() => {
-                  const ids = slots.map((x) => x.id)
-                  ;[ids[i + 1], ids[i]] = [ids[i]!, ids[i + 1]!]
-                  void reorderSlots(ctx(), session.id, ids)
-                }}
+                onClick={() => move(i, 1)}
               />
             </li>
           ))}
@@ -276,15 +260,17 @@ export function SessionMenu({
         <div className="grid grid-cols-2 gap-2 pb-2">
           {SKIP_REASONS.map((r) => (
             <Button
-              key={r.value}
+              key={r}
               variant="secondary"
               onClick={async () => {
-                await skipSlot(ctx(), activeSlot.id, r.value)
-                toast({ message: 'Skipped. It stays in the log with your reason.' })
-                close()
+                const skip = async () => {
+                  await skipSlot(ctx(), activeSlot.id, r)
+                  return () => setActiveSlot(ctx(), session.id, activeSlot.id)
+                }
+                if (await attempt(skip, 'Skipped. It stays in the log with your reason.')) close()
               }}
             >
-              {r.label}
+              {SKIP_REASON[r]}
             </Button>
           ))}
         </div>
@@ -320,7 +306,7 @@ export function SessionMenu({
               maxLength={2000}
             />
           </Field>
-          <Field label="Note for next session (optional)" htmlFor="end-next">
+          <Field label="Note for next time (optional)" htmlFor="end-next">
             <TextArea
               id="end-next"
               value={nextNote}

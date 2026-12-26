@@ -1,12 +1,14 @@
 import {
   useId,
   type InputHTMLAttributes,
+  type KeyboardEvent,
   type ReactNode,
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
 } from 'react'
 import { cx } from './cx'
 import { Icon, type IconName } from './Icon'
+import { selectAll } from './selectAll'
 
 export function Card({
   children,
@@ -55,7 +57,7 @@ export function PageHeader({
   back?: ReactNode
 }) {
   return (
-    <header className="safe-top pb-2 pt-4">
+    <header className="safe-top pb-2">
       {back}
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
@@ -68,7 +70,7 @@ export function PageHeader({
   )
 }
 
-type Tone = 'info' | 'good' | 'warn' | 'bad' | 'neutral' | 'accent'
+export type Tone = 'info' | 'good' | 'warn' | 'bad' | 'neutral' | 'accent'
 const TONE_BG: Record<Tone, string> = {
   info: 'bg-info-soft text-info',
   good: 'bg-good-soft text-good',
@@ -274,15 +276,18 @@ export function Field({
   error,
   children,
   htmlFor,
+  name,
 }: {
   label: ReactNode
   hint?: ReactNode
   error?: ReactNode
   children: ReactNode
   htmlFor?: string
+  /** What `useAsk` finds the field by. */
+  name?: string
 }) {
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="flex flex-col gap-1.5" data-field={name}>
       <label htmlFor={htmlFor} className="text-[14px] font-semibold text-text">
         {label}
       </label>
@@ -302,7 +307,8 @@ const inputBase =
   'min-h-12 w-full rounded-2xl border border-line bg-surface px-3.5 text-[16px] text-text placeholder:text-text-3 focus:border-info focus:outline-none focus:ring-2 focus:ring-info/30'
 
 export function TextInput({ className, ...rest }: InputHTMLAttributes<HTMLInputElement>) {
-  return <input className={cx(inputBase, className)} {...rest} />
+  const isNumber = rest.inputMode === 'decimal' || rest.inputMode === 'numeric'
+  return <input className={cx(inputBase, className)} onFocus={isNumber ? selectAll : undefined} {...rest} />
 }
 
 export function TextArea({ className, ...rest }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
@@ -352,7 +358,7 @@ export function Toggle({
         disabled={disabled}
         onClick={() => onChange(!checked)}
         className={cx(
-          'relative h-8 w-[52px] shrink-0 rounded-full transition-colors disabled:opacity-40',
+          'reach h-8 w-[52px] shrink-0 rounded-full transition-colors disabled:opacity-40',
           checked ? 'bg-good' : 'bg-surface-3',
         )}
       >
@@ -373,6 +379,21 @@ export interface SegmentOption<T extends string> {
   description?: string
 }
 
+/** On a radio button: arrow keys move the choice within its group, as native radios do. */
+export function radioKeys(e: KeyboardEvent<HTMLButtonElement>) {
+  const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0
+  const all = [...(e.currentTarget.closest('[role="radiogroup"]')?.querySelectorAll<HTMLButtonElement>('[role="radio"]') ?? [])]
+  const next = all[(all.indexOf(e.currentTarget) + step + all.length) % all.length]
+  if (!step || !next) return
+  e.preventDefault()
+  next.focus()
+  next.click()
+}
+
+/** One tab stop per group: the chosen radio, or the first while nothing is chosen. */
+export const radioTab = (checked: boolean, anyChecked: boolean, first: boolean) => (checked || (!anyChecked && first) ? 0 : -1)
+
+/** One of a few choices. A word is never cut in two: labels wrap between words, and a bar that is still too long gets a second row. */
 export function Segmented<T extends string>({
   value,
   onChange,
@@ -390,9 +411,9 @@ export function Segmented<T extends string>({
     <div
       role="radiogroup"
       aria-label={label}
-      className="flex w-full gap-1 rounded-2xl bg-surface-2 p-1"
+      className="flex w-full flex-wrap gap-1 rounded-2xl bg-surface-2 p-1"
     >
-      {options.map((o) => {
+      {options.map((o, i) => {
         const active = o.value === value
         return (
           <button
@@ -400,10 +421,13 @@ export function Segmented<T extends string>({
             type="button"
             role="radio"
             aria-checked={active}
+            tabIndex={radioTab(active, options.some((x) => x.value === value), i === 0)}
+            onKeyDown={radioKeys}
             onClick={() => onChange(o.value)}
             className={cx(
-              'min-w-0 flex-1 rounded-xl px-1.5 py-1 font-semibold leading-tight break-words transition-colors [overflow-wrap:anywhere]',
-              size === 'sm' ? 'min-h-9 text-[13px]' : 'min-h-11 text-[15px]',
+              'min-w-min max-w-full flex-1 rounded-xl py-1 font-semibold leading-tight break-words transition-colors',
+              options.length > 3 ? 'px-1' : 'px-1.5',
+              size === 'sm' ? 'reach min-h-9 text-[13px]' : options.length > 3 ? 'min-h-11 text-[14px]' : 'min-h-11 text-[15px]',
               active ? 'bg-surface text-text shadow-sm' : 'text-text-2 hover:text-text',
             )}
           >
