@@ -28,6 +28,9 @@ test('read a sheet offline, review, correct and save once to history', async ({
   await expect(page.getByLabel('Start time')).toHaveValue('15:40')
   await expect(page.getByLabel('Minutes')).toHaveValue('45')
   await expect(page.getByRole('combobox', { name: 'Units' })).toHaveValue('lb')
+  const weight = page.getByLabel('Body weight (lb)')
+  await expect(weight).toHaveValue('172.5')
+  await weight.fill('173.5')
   const set = (n: number) => page.getByRole('group', { name: 'Set ' + n, exact: true })
   await expect(set(1).getByLabel('Exercise')).toHaveValue('bench-press')
   await expect(set(1).getByLabel('Set type')).toHaveValue('warmup')
@@ -49,6 +52,8 @@ test('read a sheet offline, review, correct and save once to history', async ({
   await expect(page.getByText(/215 lb/).first()).toBeVisible()
   await page.goto('/train/history')
   await expect(page.getByRole('button', { name: /Offline sheet/ })).toHaveCount(1)
+  await page.goto('/progress/body')
+  await expect(page.getByRole('listitem').filter({ hasText: '173.5 lb' })).toHaveCount(1)
   expect(sent).toEqual([])
 })
 

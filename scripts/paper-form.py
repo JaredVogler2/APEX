@@ -1,4 +1,4 @@
-"""Refresh the printable log with python scripts/paper-form.py (ReportLab, Node 22.12+
+"""Refresh the printable log and packet with python scripts/paper-form.py (ReportLab, Node 22.12+
 and Liberation Sans installed in a system font directory or LIBERATION_DIR).
 
 form.json is the scanner's geometry in points from the top left of the page.
@@ -12,6 +12,7 @@ from pathlib import Path
 from reportlab import rl_config
 from reportlab.lib.colors import HexColor
 from reportlab.lib.pagesizes import letter
+from reportlab.lib.utils import simpleSplit
 from reportlab.pdfgen.canvas import Canvas
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
@@ -29,11 +30,15 @@ for style in ("Regular", "Bold"):
     pdfmetrics.registerFont(TTFont(style, str(file)))
 # Use binary Flate streams. ASCII85 encoding produces random email-like strings.
 rl_config.useA85 = 0
-pdf = Canvas(str(ROOT / "public/apex-workout.pdf"), pagesize=letter, invariant=True)
-pdf.setTitle("APEX | Workout log and exercise codes")
-pdf.setCreator("APEX")
-pdf.setSubject("Printable set log for the APEX Paper workout scanner")
-pdf.setAuthor("APEX by jaredvogler.com")
+
+
+def document(path, title):
+    canvas = Canvas(str(ROOT / path), pagesize=letter, invariant=True)
+    canvas.setTitle(title)
+    canvas.setCreator("APEX")
+    canvas.setSubject("Printable set log for the APEX Paper workout scanner")
+    canvas.setAuthor("APEX by jaredvogler.com")
+    return canvas
 
 
 def text(x, y, label, size=9, bold=False, color=INK, align="left"):
@@ -83,15 +88,15 @@ def cells(fields, y):
             pdf.rect(x - w / 2, H - y - h / 2, w, h, stroke=1, fill=0)
 
 
-def workout():
-    for x in (34, 578):
-        for y in (34, 758):
-            box(x - 8, y - 8, 16, 16, "#000000")
-    box(30.5, 51.5, 7, 7, "#000000")  # Orientation mark
-
-    heading(56, "Workout log")
-    text(288, 40, "Workout name", 9, True, MUTED)
-    line(357, 42, 556, BOX)
+def fields(row_count):
+    text(273, 28, "Workout name", 9, True, MUTED)
+    line(273, 47, 402, BOX)
+    text(469, 32, "Body weight", 9, True, INK, "right")
+    text(469, 43, "Optional", 8, False, MUTED, "right")
+    body = FORM["body"]
+    cells({"whole": body["whole"], "tenths": body["tenths"]}, body["y"])
+    pdf.setFillColor(HexColor(INK))
+    pdf.circle((body["whole"][-1] + body["tenths"][0]) / 2, H - body["y"] - 7, 1.4, stroke=0, fill=1)
     text(55, 65, "Date   YYYY / MM / DD", 9, True)
     text(219, 65, "Start   24-hour", 9, True)
     text(325, 65, "Minutes   5–240", 9, True)
@@ -117,7 +122,7 @@ def workout():
         if hint:
             text(x, 156, hint, 8, False, MUTED, "center")
 
-    for i in range(FORM["rowCount"]):
+    for i in range(row_count):
         y = FORM["firstY"] + i * FORM["step"]
         text(39, y + 3, str(i + 1), 9, True, BLUE if i % 5 == 0 else MUTED, "center")
         cells(FORM["rows"], y)
@@ -127,6 +132,15 @@ def workout():
         if i % 5 == 4:
             line(30, y + 12.5, 582, LINE, 0.5)
 
+
+def workout():
+    for x in (34, 578):
+        for y in (34, 758):
+            box(x - 8, y - 8, 16, 16, "#000000")
+    box(30.5, 51.5, 7, 7, "#000000")  # Orientation mark
+    box(574.5, 51.5, 7, 7, "#000000")  # v2 adds the optional body weight field
+    heading(56, "Workout log")
+    fields(FORM["rowCount"])
     text(34, 707, "Workout notes", 9, True)
     line(104, 709, 578, BOX)
     line(54, 732, 558, BOX)
@@ -155,7 +169,8 @@ def exercise_codes():
     }
     heading(32, "Exercise codes")
     text(580, 39, "REFERENCE   /   02", 9, True, MUTED, "right")
-    text(32, 60, "Keep this page for your next workout. Print extra copies of page 1 and photograph only the filled log.", 10)
+    text(32, 55, "Keep this page for reference. Print one blank log per workout and photograph only the completed log.", 10)
+    text(32, 67, "To track body weight, enter it in the same units as your lifts (lb or kg). Leave it blank if you skipped the weigh-in.", 10)
     for col, x in enumerate((32, 314)):
         box(x, 73, 266, 17, LIGHT)
         for offset, label in [(2, "Code"), (30, "Exercise"), (185, "Load"), (234, "Count")]:
@@ -206,10 +221,96 @@ def exercise_codes():
             assert offset <= 266, note
 
     text(32, 762, "APEX  by jaredvogler.com", 9, True, MUTED)
-    text(580, 762, "Paper workout   /   v1", 9, False, MUTED, "right")
+    text(580, 762, "Paper workout   /   v2", 9, False, MUTED, "right")
     pdf.showPage()
 
 
+def example():
+    """A synthetic five-set example for the packet. Only blank logs have scan markers."""
+    heading(32, "How to log a workout")
+    text(580, 40, "GUIDE    /    01", 9, True, MUTED, "right")
+    text(32, 64, "Keep pages 1 and 2 for reference. Use one of the ten blank logs on pages 3–12 for each workout.", 11)
+    line(32, 78, 580, BLUE, 1)
+    text(32, 102, "Bench press   /   5 sets of 5", 15, True, BLUE)
+    text(580, 101, "EXAMPLE", 9, True, MUTED, "right")
+
+    def digits(xs, y, value):
+        for x, digit in zip(xs, str(value).rjust(len(xs))):
+            if digit != " ":
+                text(x, y + 5, digit, 16, False, BLUE, "center")
+
+    pdf.saveState()
+    pdf.translate(0, -100)
+    fields(5)
+    text(276, 44, "Workout 03/12/2026", 12, True, BLUE)
+    digits(FORM["body"]["whole"], FORM["body"]["y"], 172)
+    digits(FORM["body"]["tenths"], FORM["body"]["y"], 5)
+    for key, value in (("date", "20260312"), ("time", "1830"), ("minutes", "25")):
+        digits(FORM["header"][key], FORM["headerY"], value)
+    text(FORM["header"]["lb"][0], FORM["headerY"] + 4, "X", 11, True, BLUE, "center")
+    digits(FORM["rows"]["code"], FORM["firstY"], "02")
+    for i, load in enumerate([105, 105, 135, 115, 115]):
+        y = FORM["firstY"] + i * FORM["step"]
+        digits(FORM["rows"]["load"], y, load)
+        digits(FORM["rows"]["count"], y, 5)
+        text(93, y + 3, "Bench press", 9.4, True, BLUE)
+        text(212, y + 3, "Rest 3 min" if i < 4 else "Finish", 9.4, False, BLUE, "right")
+    pdf.restoreState()
+
+    box(32, 399, 548, 46, "#edf3ff")
+    text(44, 417, "25 reps total", 11.5, True, BLUE)
+    text(177, 417, "4 breaks × 3 minutes = 12 minutes of rest", 11.5, True)
+    text(44, 434, "These numbers are examples. Write your own start time, total minutes, body weight and loads.", 10, False, MUTED)
+
+    def paragraph(x, y, title, message):
+        text(x, y, title, 11, True, BLUE)
+        lines = simpleSplit(message, "Regular", 10.1, 258)
+        assert len(lines) <= 3, title
+        for i, part in enumerate(lines):
+            text(x, y + 14 + i * 12, part, 10.1)
+
+    paragraph(32, 471, "Workout name and date",
+              "Name the entire session anything you like. Write the date separately as YYYY / MM / DD. "
+              "APEX uses those boxes to place the workout in History.")
+    paragraph(32, 536, "Start, minutes and units",
+              "Use a 24-hour clock. For 6:30 pm, write 18:30. Include warm-ups and rest in total minutes. "
+              "Mark lb or kg once for the whole sheet.")
+    paragraph(32, 601, "Body weight (optional)",
+              "Record your own weight at the top. For 172.5 lb, write 172 before the dot and 5 after it. "
+              "Leave all four boxes empty to skip the weigh-in.")
+    paragraph(316, 471, "One line per set",
+              "Enter 5 on each of five lines. Code 02 means bench press. A blank code repeats it. "
+              "Use 00 to pick an exercise later. The load is the weight lifted on that set.")
+    paragraph(316, 536, "Reps in reserve (RIR) and pain",
+              "If you did 5 reps and had 2 good reps left, write 2 for RIR. Rate pain from 0 (none) to 10 "
+              "(worst imaginable). Leave either blank if you didn’t track it.")
+    paragraph(316, 601, "Warm-up, left and right",
+              "Mark an X for a warm-up. For a one-sided lift, use a separate line for each side and mark "
+              "Left or Right. Leave both blank when both sides work together.")
+    line(32, 659, 580, BLUE, 1)
+    text(32, 681, "Save your workout in APEX", 13.5, True, BLUE)
+    steps = [
+        "Lay the completed sheet flat. In Train › Paper workout, take or choose a photo showing all four corners.",
+        "Check the date, body weight and every set. Type the workout name and any notes, including rest times.",
+        "Confirm and save. Find your workout in History and your weigh-in under Progress › Body weight.",
+    ]
+    for i, instruction in enumerate(steps):
+        text(32, 700 + 16 * i, str(i + 1), 10.4, True, BLUE)
+        text(48, 700 + 16 * i, instruction, 10.4)
+        assert pdf.stringWidth(instruction, "Regular", 10.4) < 532
+    text(32, 762, "APEX  by jaredvogler.com", 9, True, MUTED)
+    text(580, 762, "Print single-sided   /   US Letter", 9, False, MUTED, "right")
+    pdf.showPage()
+
+
+pdf = document("public/apex-workout.pdf", "APEX | Workout log and exercise codes")
 workout()
 exercise_codes()
+pdf.save()
+
+pdf = document("docs/apex-workout-packet.pdf", "APEX | Paper workout packet")
+example()
+exercise_codes()
+for _ in range(10):
+    workout()
 pdf.save()

@@ -8,6 +8,8 @@ ADR 0010), then `npm run verify` and `npm run e2e`.
 
 - **Train → Paper workout** and **History → Import paper workout** open the same local scanner.
   The two-page PDF includes 21 set rows, 87 exercise codes and column instructions.
+  A v2 sheet has optional body weight boxes. Review can also add weight to older sheets.
+  Saved weigh-ins appear under **Progress → Body weight**.
   No account, AI key, new runtime package or feature flag is needed.
 - See [ADR 0033](adr/0033-paper-workouts.md) for the data flow, code stability and limits.
   Handwritten numbers and X marks can be misread. Review all readings and enter free text

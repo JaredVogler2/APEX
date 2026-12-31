@@ -99,6 +99,9 @@ the local start date and time in the importing device's zone. The recorded durat
 one-millisecond spacing ending at the session end. They are ordering placeholders. Individual
 rest, pace within the workout, calorie estimates and lift verification cannot be derived from
 these timestamps. A timed hold entered from the sheet has `durationMeasured: false`.
+An optional confirmed body weight creates or reuses a `bodyMetrics` reading and sets
+`bodyMassKg` on each imported set. The weigh-in and workout have separate deletion histories.
+Leaving the field blank keeps `bodyMassKg` null and does not create a reading.
 
 ### `slots` (planned exercises within a session)
 `sessionId`, `order`, `exerciseId`, `equipmentId?`, `role` (`main`/`secondary`/`accessory`/

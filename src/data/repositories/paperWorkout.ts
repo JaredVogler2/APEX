@@ -8,7 +8,14 @@ import { toKg, type MassUnit } from '../../domain/units/mass'
 import { RepoError } from '../errors'
 import type { Equipment, SessionRecord, SetLog, SetType, Side, Slot } from '../records'
 import { baseMeta, tx, validate, writeAudit, type RepoCtx } from '../repo'
-import { MassUnitSchema, SessionSchema, SetLogSchema, SlotSchema } from '../schema'
+import {
+  BodyMetricSchema,
+  MassUnitSchema,
+  SessionSchema,
+  SetLogSchema,
+  SlotSchema,
+} from '../schema'
+import { addBodyMass } from './body'
 
 export interface PaperSet {
   exerciseId: string
@@ -34,6 +41,7 @@ export interface PaperWorkout {
   time: string
   minutes: number
   unit: MassUnit
+  bodyWeight?: number | null
   title: string
   notes?: string
   sets: PaperSet[]
@@ -73,6 +81,31 @@ function startTime(date: string, time: string, tz: string): number {
     if (wallTime(candidate) === wanted) return candidate
   }
   throw new RepoError('validation', 'That start time does not exist in this time zone.')
+}
+
+/** Weigh-ins have their own history. Re-importing a deleted workout can reuse a prior reading. */
+async function saveWeighIn(ctx: RepoCtx, session: SessionRecord, value: number, unit: MassUnit) {
+  const { startedAt, localDate } = session
+  const kg = validate(BodyMetricSchema.shape.valueKg, toKg(value, unit), 'body weight')
+  const existing = await ctx.db.bodyMetrics
+    .where('localDate')
+    .equals(localDate)
+    .or('measuredAt')
+    .between(startedAt, startedAt + 60_000)
+    .filter((m) => m.deletedAt === null)
+    .toArray()
+  let duplicate = false
+  for (const m of existing) {
+    // Same-day tolerance used by the CSV and Apple Health imports (planImport).
+    if (Math.abs(m.valueKg - kg) < 0.05) duplicate = true
+    else if (m.measuredAt >= startedAt && m.measuredAt < startedAt + 60_000)
+      throw new RepoError(
+        'conflict',
+        'A different weight is logged at this time. Check your weigh-ins or leave body weight blank.',
+      )
+  }
+  if (!duplicate) await addBodyMass(ctx, { entered: { value, unit }, measuredAt: startedAt })
+  return kg
 }
 
 export async function importPaperWorkout(
@@ -121,7 +154,8 @@ export async function importPaperWorkout(
     'workout',
   )
 
-  return tx(ctx, [db.sessions, db.slots, db.sets, db.exercises, db.equipment], async () => {
+  const tables = [db.sessions, db.slots, db.sets, db.exercises, db.equipment, db.bodyMetrics]
+  return tx(ctx, tables, async () => {
     // Serialize retries and imports in other tabs. A sheet records time to the nearest minute.
     const matches = await db.sessions
       .where('startedAt')
@@ -133,6 +167,8 @@ export async function importPaperWorkout(
         'A workout already starts at that time. Check your history before importing again.',
       )
 
+    const bodyMassKg =
+      input.bodyWeight == null ? null : await saveWeighIn(ctx, session, input.bodyWeight, unit)
     const slots: Slot[] = []
     const logs: SetLog[] = []
     for (const [order, row] of sets.entries()) {
@@ -220,7 +256,7 @@ export async function importPaperWorkout(
             loadKg: assisted ? null : kg,
             entered: assisted || row.load === null ? null : { value: row.load, unit },
             assistanceKg: assisted ? kg : null,
-            bodyMassKg: null,
+            bodyMassKg,
             bandLabel: loadConvention === 'band' ? row.bandLabel?.trim() || null : null,
             reps: row.reps,
             failedReps:

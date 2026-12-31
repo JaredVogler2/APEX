@@ -123,8 +123,8 @@ export default function PaperWorkoutScreen() {
               </Banner>
             )}
             <p className="text-sm text-text-2">
-              Works offline. The photo stays on this device and is discarded after review. Only the
-              workout you confirm is saved.
+              Works offline. The photo stays on this device and is discarded after review.
+              APEX saves the workout and optional weigh-in once you confirm them.
             </p>
           </Card>
           <SectionTitle>Before the gym</SectionTitle>
@@ -220,12 +220,18 @@ function Review({ photo, discard }: { photo: Photo; discard: () => void }) {
         date: value('date'),
         time: value('time'),
         minutes: Number(value('minutes')),
+        bodyWeight: value('bodyWeight') ? Number(value('bodyWeight')) : null,
         unit,
         title: value('title'),
         notes: value('notes'),
         sets,
       })
-      toast({ message: 'Workout saved to History.', tone: 'good' })
+      toast({
+        message: value('bodyWeight')
+          ? 'Workout saved. Find your weight in Progress.'
+          : 'Workout saved to History.',
+        tone: 'good',
+      })
       navigate({ name: 'session-review', id: session.id }, { replace: true })
     } catch (e) {
       setError(toRepoError(e).userMessage)
@@ -341,6 +347,23 @@ function Review({ photo, discard }: { photo: Photo; discard: () => void }) {
               </label>
             </div>
             <label className="block">
+              Body weight{unit ? ' (' + unit + ')' : ''} · optional
+              <TextInput
+                className="mt-1"
+                type="number"
+                name="bodyWeight"
+                step="any"
+                inputMode="decimal"
+                placeholder="Leave blank to skip"
+                aria-describedby="weigh-in-info"
+                defaultValue={header?.bodyWeight}
+              />
+            </label>
+            <p className="text-sm text-text-2" id="weigh-in-info">
+              APEX logs your weight at the workout start time or uses a matching weigh-in from
+              that day. Manage it separately in Progress → Body weight.
+            </p>
+            <label className="block">
               Workout notes
               <TextArea className="mt-1" name="notes" maxLength={4000} placeholder="Optional" />
             </label>
@@ -386,7 +409,7 @@ function Review({ photo, discard }: { photo: Photo; discard: () => void }) {
                 onChange={(e) => setConfirmed(e.target.checked)}
                 required
               />
-              I checked the date, units, exercises and every set.
+              I checked the date, units, body weight and every set.
             </label>
             {error && (
               <Banner tone="bad" role="alert">

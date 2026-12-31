@@ -41,6 +41,16 @@ function line(page: GrayImage, y: number) {
 
 function readHeader(page: GrayImage) {
   const { digits, mark, uncertain } = line(page, form.headerY)
+  // The small upper-right mark distinguishes v2 from older logs, where the
+  // workout name occupied this area. Never classify the old title as a weight.
+  let bodyWeight = ''
+  if (cell(page, 578, 55, true)) {
+    const body = line(page, form.body.y)
+    const whole = body.digits('body weight', form.body.whole)
+    const fraction = body.digits('body weight', form.body.tenths)
+    bodyWeight = fraction ? (whole || '0') + '.' + fraction : whole
+    if (body.uncertain.length) uncertain.push('body weight')
+  }
   const f = form.header
   const date = digits('date', f.date).replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3')
   const time = digits('time', f.time).replace(/^(\d{2})(\d{2})$/, '$1:$2')
@@ -50,6 +60,7 @@ function readHeader(page: GrayImage) {
     date: isLocalDate(date) ? date : '',
     time: /^([01]\d|2[0-3]):[0-5]\d$/.test(time) ? time : '',
     minutes: digits('minutes', f.minutes),
+    bodyWeight,
     unit: lb === kg ? '' : lb ? 'lb' : 'kg',
     uncertain,
   }

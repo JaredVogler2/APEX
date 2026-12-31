@@ -3,6 +3,7 @@ import { getExercise } from '../../domain/catalog/catalog'
 import { estimateLoggedEnergy } from '../../domain/energy/workout'
 import { fixedClock, testCtx, testDb } from '../../test/fixtures'
 import { applyImport, buildExport, previewImport } from '../exportImport'
+import { addBodyMass, deleteBodyMass, listBodyMass } from './body'
 import { addEquipment, removeEquipment } from './equipment'
 import { deleteCustomExercise, saveCustomExercise, type CustomExerciseInput } from './exercises'
 import { importPaperWorkout, type PaperSet, type PaperWorkout } from './paperWorkout'
@@ -61,6 +62,7 @@ describe('paper workout import', () => {
       ],
     })
     expect(await getActiveSession(db)).toEqual(active)
+    expect(await db.bodyMetrics.count()).toBe(0)
     const bundle = (await sessionBundle(db, saved.id))!
     expect(bundle.session).toMatchObject({
       title: sheet.title,
@@ -88,6 +90,7 @@ describe('paper workout import', () => {
       source: 'import',
       localDate: sheet.date,
       verification: 'none',
+      bodyMassKg: null,
       standard: { pause: 'paused', gear: 'raw' },
       restBeforeSec: null,
       planned: null,
@@ -157,9 +160,10 @@ describe('paper workout import', () => {
   it('serializes duplicate saves, and allows a fresh import after deleting the old one', async () => {
     const db = testDb()
     const ctx = testCtx(db)
+    const weighed = { ...sheet, bodyWeight: 175.5 }
     const results = await Promise.allSettled([
-      importPaperWorkout(ctx, sheet),
-      importPaperWorkout(ctx, sheet),
+      importPaperWorkout(ctx, weighed),
+      importPaperWorkout(ctx, weighed),
     ])
     expect(results.filter((r) => r.status === 'rejected')).toMatchObject([
       { reason: { code: 'conflict' } },
@@ -168,7 +172,78 @@ describe('paper workout import', () => {
     expect(await db.sets.count()).toBe(1)
     const original = (await db.sessions.toArray())[0]!
     await deleteSession(ctx, original.id)
-    expect((await importPaperWorkout(ctx, sheet)).id).not.toBe(original.id)
+    expect((await importPaperWorkout(ctx, weighed)).id).not.toBe(original.id)
+    expect(await db.bodyMetrics.count()).toBe(1)
+  })
+
+  it('tracks body weight at workout start and snapshots it on each reviewed set', async () => {
+    const db = testDb()
+    const saved = await importPaperWorkout(testCtx(db), {
+      ...sheet,
+      bodyWeight: 178.5,
+      sets: [bench, { ...bench, exerciseId: 'pull-up', load: 0 }],
+    })
+    const [weight] = await listBodyMass(db)
+    expect(weight).toMatchObject({
+      measuredAt: saved.startedAt,
+      localDate: sheet.date,
+      tz: saved.tz,
+      source: 'import',
+      entered: { value: 178.5, unit: 'lb' },
+    })
+    expect(weight!.valueKg).toBeCloseTo(178.5 * 0.45359237, 7)
+    const bundle = (await sessionBundle(db, saved.id))!
+    expect(bundle.sets.map((s) => s.bodyMassKg)).toEqual([weight!.valueKg, weight!.valueKg])
+  })
+
+  it('reuses a same-day weigh-in in different units without overwriting it', async () => {
+    const db = testDb()
+    const ctx = testCtx(db)
+    const existing = await addBodyMass(ctx, {
+      measuredAt: Date.UTC(2026, 6, 12, 12),
+      entered: { value: 200, unit: 'lb' },
+    })
+    const saved = await importPaperWorkout(ctx, { ...sheet, unit: 'kg', bodyWeight: 90.7 })
+    expect(await listBodyMass(db)).toEqual([existing])
+    expect((await sessionBundle(db, saved.id))!.sets[0]!.bodyMassKg).toBe(90.7)
+  })
+
+  it('protects different weights recorded in the same minute and ignores deleted weigh-ins', async () => {
+    const db = testDb('demo')
+    const ctx = testCtx(db)
+    const earlier = await addBodyMass(ctx, {
+      measuredAt: Date.UTC(2026, 6, 12, 23, 30, 45),
+      entered: { value: 85, unit: 'kg' },
+    })
+    const weighed = { ...sheet, unit: 'kg' as const, bodyWeight: 83.5 }
+    await expect(importPaperWorkout(ctx, weighed)).rejects.toMatchObject({ code: 'conflict' })
+    expect(await listBodyMass(db)).toEqual([earlier])
+    expect(await db.sessions.count()).toBe(0)
+    await deleteBodyMass(ctx, earlier.id)
+    const saved = await importPaperWorkout(ctx, weighed)
+    expect(await listBodyMass(db)).toMatchObject([
+      { source: 'demo', valueKg: 83.5, measuredAt: saved.startedAt },
+    ])
+  })
+
+  it('rejects out-of-range body weights and rolls back the weigh-in if a later row fails', async () => {
+    const db = testDb()
+    const ctx = testCtx(db)
+    for (const bodyWeight of [0, 40, 900]) {
+      await expect(importPaperWorkout(ctx, { ...sheet, bodyWeight })).rejects.toMatchObject({
+        code: 'validation',
+      })
+    }
+    await expect(
+      importPaperWorkout(ctx, {
+        ...sheet,
+        bodyWeight: 200,
+        sets: [bench, { ...bench, reps: 999 }],
+      }),
+    ).rejects.toMatchObject({ code: 'validation' })
+    expect(await db.sessions.count()).toBe(0)
+    expect(await db.bodyMetrics.count()).toBe(0)
+    expect(await db.auditEvents.count()).toBe(0)
   })
 
   it('keeps loads on different machines separate even if one is no longer available', async () => {

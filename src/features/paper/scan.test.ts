@@ -29,6 +29,19 @@ describe('paper sheet reader', () => {
     expect(result?.header).toMatchObject({ date: '', time: '', minutes: '', unit: '' })
   })
 
+  it('reads optional weight only on v2 logs, even when an old title covers the boxes', () => {
+    const { image, mark } = landscape()
+    mark(34, 55, 6, 6)
+    for (const x of [...form.body.whole, ...form.body.tenths]) mark(x, form.body.y, 2, 12)
+    expect(scan(image)?.header.bodyWeight).toBe('')
+    mark(578, 55, 6, 6)
+    expect(scan(image)?.header.bodyWeight).toBe('111.1')
+    const blank = landscape()
+    blank.mark(34, 55, 6, 6)
+    blank.mark(578, 55, 6, 6)
+    expect(scan(blank.image)?.header.bodyWeight).toBe('')
+  })
+
   it('keeps the printed row number and flags ambiguous boxes instead of guessing a side or unit', () => {
     const { image, mark } = landscape()
     mark(34, 55, 6, 6)

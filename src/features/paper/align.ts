@@ -131,7 +131,7 @@ function locate(image: GrayImage, candidates: Marker[]) {
           if (!matches(b, c, spanY) || !matches(d, c, spanX) || distance(a, c) < distance(a, d))
             continue
           const map = projection(a, b, c, d)
-          // Only the upper left corner has a small orientation mark 21 points below it.
+          // Both versions have a mark below the upper left corner and none above the lower right.
           const sample = (x: number, y: number) => {
             const p = map(x, y)
             return pixels[Math.round(p.x) + width * Math.round(p.y)]!

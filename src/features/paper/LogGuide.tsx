@@ -3,6 +3,10 @@ const fields = [
     'Workout details',
     'Use YYYY/MM/DD and a 24-hour start time (6:30 pm is 18:30). Include warm-ups and rests in your total minutes. Mark one unit, lb or kg, for the whole page. The name and notes are optional.',
   ],
+  [
+    'Body weight',
+    'Optional. Use the same lb or kg as your lifts. For 172.5, write 172 before the dot and 5 after it. Leave this field blank to skip the weigh-in.',
+  ],
   ['#', 'Use one numbered line per set, including warm-ups.'],
   [
     'Code',
