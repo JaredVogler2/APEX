@@ -51,7 +51,7 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return
   const url = new URL(req.url)
   if (url.origin !== self.location.origin) return
-  if (req.mode === 'navigate') {
+  if (req.mode === 'navigate' && url.pathname !== '/apex-workout.pdf') {
     event.respondWith(
       (async () => {
         const cache = await caches.open(CACHE)

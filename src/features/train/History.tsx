@@ -59,6 +59,9 @@ export function History() {
         title="History"
         back={<BackButton label="Train" onClick={() => back({ name: 'train' })} />}
       />
+      <Button block icon="camera" className="mb-3" onClick={() => navigate({ name: 'paper' })}>
+        Import paper workout
+      </Button>
       <section aria-label="Last 8 weeks" className="card p-4">
         <div
           className="grid grid-cols-7 gap-1.5 text-center text-[11px] font-semibold text-text-3"

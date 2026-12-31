@@ -261,6 +261,8 @@ export const SessionSchema = z.object({
   ...eventTime,
   status: z.enum(['in-progress', 'completed', 'abandoned']),
   kind: z.enum(['freeform', 'repeat', 'template', 'generated']),
+  /** A paper log has a session duration and row order, but no measured per-set timestamps. */
+  paper: z.literal(true).optional(),
   title: ShortText,
   programId: IdSchema.nullable(),
   /** Day of the weekly plan (for example "A"), so the plan can continue from it. */

@@ -42,6 +42,7 @@ Status legend: ✅ implemented + tested · 🟡 partial (see note) · ⏳ planne
 | S03.4 | 03 | Screen reader and one-hand flow | session.spec (axe + keyboard); controls in bottom panel | ✅ (physical screen-reader pass outstanding) |
 | S03.5 | 03 | Edge cases and edit/undo tested | sessions.test | ✅ |
 | S03.6 | 03 | 50-minute default includes all overhead | timeModel.test, state.test | 🟡 planner fixtures in stage 07 |
+| S03.7 | 03 | Print a log, read a photo offline, correct and confirm sets, save once | paper.spec, paperWorkout.test, scan.test, digits.test | ✅ |
 | S04.1 | 04 | Hand-calculated golden fixtures | e1rm.test, analytics.test, body.test, robust.test | ✅ |
 | S04.2 | 04 | Property tests (units, invariance, duplicates) | analytics.test, prs.test, robust.test, body.test, sessions.test (idempotency) | ✅ |
 | S04.3 | 04 | Real vs estimated separation | goals (estimates never achievements), progress.spec | ✅ |

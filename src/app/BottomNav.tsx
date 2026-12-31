@@ -17,6 +17,7 @@ export function tabForRoute(route: Route): Tab | null {
     case 'home':
       return 'home'
     case 'train':
+    case 'paper':
     case 'history':
     case 'plan':
     case 'session-review':
