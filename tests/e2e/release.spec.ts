@@ -1,4 +1,7 @@
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { expect, test, type Page, type Request } from '@playwright/test'
+import { offlineReady } from './helpers'
 
 // Stage 12 release gates: creator attribution, a full-tour network capture and service-worker
 // cache inspection. Runs against the production build with production headers.
@@ -136,21 +139,24 @@ test.describe('release gates', () => {
     await page.getByRole('button', { name: 'Bench', exact: true }).click()
     await page.getByTestId('log-set').click()
     await expect(page.getByRole('region', { name: 'Rest timer' })).toBeVisible()
-    await page
-      .waitForFunction(
-        () =>
-          navigator.serviceWorker?.controller !== null || caches.keys().then((k) => k.length > 0),
-        null,
-        { timeout: 15_000 },
-      )
-      .catch(() => undefined)
+    await offlineReady(page)
     const report = await page.evaluate(async () => {
       const out: { url: string; type: string | null; hasTraining: boolean }[] = []
+      const logs: { type: string | null; digest: string }[] = []
       for (const name of await caches.keys()) {
         const cache = await caches.open(name)
         for (const req of await cache.keys()) {
           const res = await cache.match(req)
           const type = res?.headers.get('content-type') ?? null
+          // Only the shipped blank log belongs here. A text search cannot inspect a PDF.
+          if (res && req.url === location.origin + '/apex-workout.pdf') {
+            const hash = await crypto.subtle.digest('SHA-256', await res.arrayBuffer())
+            const digest = Array.from(new Uint8Array(hash), (b) =>
+              b.toString(16).padStart(2, '0'),
+            ).join('')
+            logs.push({ type, digest })
+            continue
+          }
           // Scripts are immutable build output (checked by path below); other text responses
           // (HTML, JSON, manifest) must not contain athlete data.
           const script = !!type && /javascript/.test(type)
@@ -162,8 +168,12 @@ test.describe('release gates', () => {
           })
         }
       }
-      return { origin: location.origin, entries: out }
+      return { origin: location.origin, entries: out, logs }
     })
+    const digest = createHash('sha256')
+      .update(readFileSync('public/apex-workout.pdf'))
+      .digest('hex')
+    expect(report.logs).toEqual([{ type: 'application/pdf', digest }])
     expect(report.entries.length).toBeGreaterThan(0)
     for (const e of report.entries) {
       expect(new URL(e.url).origin, e.url).toBe(report.origin)
