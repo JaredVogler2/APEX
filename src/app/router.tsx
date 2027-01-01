@@ -18,6 +18,7 @@ export type Route =
   | { name: 'session'; id: string }
   | { name: 'session-review'; id: string }
   | { name: 'weekly-review' }
+  | { name: 'paper' }
   | { name: 'history' }
   | { name: 'plan' }
   | { name: 'plan-changes' }
@@ -78,6 +79,7 @@ export function parseRoute(pathname: string): Route {
       return { name: 'onboarding' }
     case 'train':
       if (b === undefined) return { name: 'train' }
+      if (b === 'paper' && c === undefined) return { name: 'paper' }
       if (b === 'history') return { name: 'history' }
       if (b === 'plan' && c === undefined) return { name: 'plan' }
       if (b === 'plan' && c === 'changes') return { name: 'plan-changes' }
@@ -140,6 +142,8 @@ export function href(route: Route): string {
       return '/onboarding'
     case 'train':
       return '/train'
+    case 'paper':
+      return '/train/paper'
     case 'history':
       return '/train/history'
     case 'plan':

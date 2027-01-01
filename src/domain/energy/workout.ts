@@ -153,6 +153,7 @@ export function estimateReferenceEnergy(exercise: CatalogExercise, bodyKg: numbe
 
 interface LoggedSession {
   id: string
+  paper?: boolean
   deletedAt: number | null
   status: 'in-progress' | 'completed' | 'abandoned'
   startedAt: number
@@ -202,6 +203,7 @@ export function estimateLoggedEnergy(
 ): WorkoutEnergy | null {
   if (
     !validMass(bodyKg) ||
+    session.paper ||
     session.deletedAt !== null ||
     session.status !== 'completed' ||
     session.endedAt === null

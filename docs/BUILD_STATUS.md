@@ -4,6 +4,22 @@ Resume instructions for a fresh session: read `CLAUDE.md`, this file, then the n
 prompt in `prompts/`. Run `npx -y npm@11.6.2 ci` (npm 10 cannot install this lockfile — see
 ADR 0010), then `npm run verify` and `npm run e2e`.
 
+## Paper workouts
+
+- **Train → Paper workout** and **History → Import paper workout** open the same local scanner.
+  The two-page PDF includes 21 set rows, 87 exercise codes and column instructions.
+  A v2 sheet has optional body weight boxes. Review can also add weight to older sheets.
+  Saved weigh-ins appear under **Progress → Body weight**.
+  No account, AI key, new runtime package or feature flag is needed.
+- See [ADR 0033](adr/0033-paper-workouts.md) for the data flow, code stability and limits.
+  Handwritten numbers and X marks can be misread. Review all readings and enter free text
+  manually. Paper workouts record session duration without estimating per-set times.
+- Verified the generated PDF by rendering both pages. Tested synthetic paper photos including
+  rotation and perspective changes, digit classification, transactional storage, duplicate
+  blocking and restoration from backup. Chromium mobile and desktop checks covered offline
+  scanning, editing, confirmation, History and unreadable-image recovery. A physical print
+  and camera trial with the athlete's own handwriting is still useful.
+
 ## Usability and coaching overhaul (started 2026-12-25)
 
 Nine recommendations from a full product review, built in stages. Each stage is tested and committed

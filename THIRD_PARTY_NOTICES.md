@@ -55,3 +55,13 @@ React and React DOM (MIT), Dexie and dexie-react-hooks (Apache-2.0), Zod (MIT), 
 ## MakeHuman MPFB base mesh and rig
 
 The original APEX exercise stills use the MPFB base mesh and game-engine rig as rendering inputs. The assets are distributed under [CC0 1.0 Universal](https://github.com/makehumancommunity/mpfb2/blob/d9648f3257a0b9712281d466245f30d656250154/LICENSE.ASSETS.md). The base mesh credits Data Collection AB, Joel Palmius, and Jonas Hauquier. The app ships the rendered illustrations.
+
+## Paper workout digit reader
+
+The offline model in `src/features/paper/digits.weights.ts` was trained on the
+[MNIST database of handwritten digits](https://yann.lecun.com/exdb/mnist/)
+by Yann LeCun, Corinna Cortes and Christopher J. C. Burges, obtained from
+[the Keras MNIST mirror](https://storage.googleapis.com/tensorflow/tf-keras-datasets/mnist.npz).
+The training script also renders digits using [DejaVu Sans](https://dejavu-fonts.github.io/).
+The app ships quantized model weights. See `scripts/paper-digits.py` for the data
+checksum, preprocessing, training and evaluation steps.

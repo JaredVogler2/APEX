@@ -93,6 +93,16 @@ deadline so reloads, background throttling and screen lock cannot drift it — `
 `endReason?`, `notes?`, `nextSessionNote?`, `readinessId?`, `pace?` (how long this athlete's workouts take
 against the time model, when it was planned; 0.5–2.5; absent means 1).
 
+A completed freeform session with `paper: true` comes from a reviewed paper log. It uses
+the local start date and time in the importing device's zone. The recorded duration fills
+`timeBudgetMin` and determines the end time. Set completion times preserve row order with
+one-millisecond spacing ending at the session end. They are ordering placeholders. Individual
+rest, pace within the workout, calorie estimates and lift verification cannot be derived from
+these timestamps. A timed hold entered from the sheet has `durationMeasured: false`.
+An optional confirmed body weight creates or reuses a `bodyMetrics` reading and sets
+`bodyMassKg` on each imported set. The weigh-in and workout have separate deletion histories.
+Leaving the field blank keeps `bodyMassKg` null and does not create a reading.
+
 ### `slots` (planned exercises within a session)
 `sessionId`, `order`, `exerciseId`, `equipmentId?`, `role` (`main`/`secondary`/`accessory`/
 `resilience`), `prescription` (`sets[]` of `{setType, targetReps?, targetRepsMax?, targetLoadKg?,

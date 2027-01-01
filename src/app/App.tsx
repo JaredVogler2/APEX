@@ -56,6 +56,7 @@ const ExerciseDetail = lazy(() =>
 const TrainScreen = lazy(() =>
   import('../features/train/TrainScreen').then((m) => ({ default: m.TrainScreen })),
 )
+const PaperWorkoutScreen = lazy(() => import('../features/paper/PaperWorkoutScreen'))
 const History = lazy(() =>
   import('../features/train/History').then((m) => ({ default: m.History })),
 )
@@ -124,6 +125,8 @@ function Screen({ route }: { route: Route }): ReactNode {
       return <Onboarding />
     case 'train':
       return <TrainScreen />
+    case 'paper':
+      return <PaperWorkoutScreen />
     case 'history':
       return <History />
     case 'session':

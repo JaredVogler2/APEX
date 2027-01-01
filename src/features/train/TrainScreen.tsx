@@ -167,6 +167,12 @@ export function TrainScreen() {
               }
               trailing={busy === 'quick' ? <Spinner /> : undefined}
             />
+            <Row
+              to={{ name: 'paper' }}
+              icon="camera"
+              title="Paper workout"
+              subtitle="Print a log or import a photo"
+            />
             {last ? (
               <ListRow
                 icon="repeat"

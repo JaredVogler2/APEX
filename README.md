@@ -37,6 +37,26 @@ Optional features are available in **Settings → Labs**.
 - **Labs (optional, off by default)**: Strength lab (N-of-1 experiments), typed/spoken set entry,
   body-weight import from a CSV or Apple Health export.
 
+## Log a workout on paper
+
+1. [Download the APEX workout log](public/apex-workout.pdf) or open **Train → Paper workout**.
+   Print page 1 for each workout. Keep page 2 as an exercise reference.
+   The [12-page packet](docs/apex-workout-packet.pdf) includes a worked example, the same
+   codes and ten blank logs for single-sided printing.
+2. Fill in the date, 24-hour local start time, minutes and unit. Use dark ink and one digit per
+   box. Enter one set per line. For 135 lb leave the tenths box empty. For 52.5 kg write 52
+   before the dot and 5 after it. Mark warm-ups and sides with X. Use 00 for a custom exercise.
+   For an optional weigh-in, write your body weight at the top in the same units as your lifts.
+3. In **Train → Paper workout**, take a photo or choose one later. Include all four corners.
+   APEX reads the boxes on your device, even offline after the app has cached once.
+4. Compare every set with the photo, including rows without warnings. Check or clear the
+   body weight, correct mistakes and type any notes or names. Confirm and save. The session
+   appears in **History** and your weigh-in in **Progress → Body weight**.
+   Leaving the screen discards the photo and draft.
+
+If the scanner cannot align the sheet you can still type from the photo. The same option
+works for a regular notebook. Only APEX log boxes support automatic recognition.
+
 ## Local development
 Requirements: Node 22+, and npm 11.6.2 for installs (the lockfile needs it — see ADR 0010).
 

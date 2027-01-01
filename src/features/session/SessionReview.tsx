@@ -156,7 +156,9 @@ export function SessionReview({ id }: { id: string }) {
     session.endedAt,
   )
   const reviewSets = sets.map(toReview)
-  const dur = durationBreakdown(session.startedAt, session.endedAt, active, reviewSets)
+  const dur = session.paper
+    ? null
+    : durationBreakdown(session.startedAt, session.endedAt, active, reviewSets)
   const work = workSummary(reviewSets)
   const energyBySlot = new Map(
     (energy?.exercises ?? []).flatMap((exercise) =>
@@ -194,7 +196,7 @@ export function SessionReview({ id }: { id: string }) {
         <Stat
           label="Time"
           value={formatMinutes(active)}
-          sub={`budget ${session.timeBudgetMin} min`}
+          sub={session.paper ? 'paper log' : `budget ${session.timeBudgetMin} min`}
           tone={active > session.timeBudgetMin * 60 + 120 ? 'warn' : undefined}
         />
         <Stat label="Work sets" value={work.workSets} sub={`${work.hardSets} hard`} />
@@ -280,37 +282,46 @@ export function SessionReview({ id }: { id: string }) {
         </>
       ) : null}
 
-      <SectionTitle>Where the time went</SectionTitle>
-      <Card className="space-y-1.5 text-[15px]">
-        {dur.untilFirstSetSec !== null ? (
-          <Line
-            label="Until first set logged"
-            value={formatMinutes(dur.untilFirstSetSec)}
-            hint="warm-up, setup, first set"
-          />
-        ) : null}
-        {dur.blocks.map((b, i) => (
-          <Line
-            key={i}
-            label={getExercise(b.exerciseId)?.name ?? 'Exercise'}
-            value={formatMinutes(b.spanSec)}
-            hint={`${b.sets} set${b.sets === 1 ? '' : 's'}, first to last`}
-          />
-        ))}
-        {dur.blocks.length > 1 ? (
-          <Line
-            label="Between exercises"
-            value={formatMinutes(dur.transitionsSec)}
-            hint="rest + setup"
-          />
-        ) : null}
-        {dur.afterLastSetSec !== null && dur.afterLastSetSec > 30 ? (
-          <Line label="After last set" value={formatMinutes(dur.afterLastSetSec)} />
-        ) : null}
-        <p className="pt-1 text-[12px] text-text-3">
-          Measured from when sets were logged; individual set and rest lengths aren't inferred.
+      {dur ? (
+        <>
+          <SectionTitle>Where the time went</SectionTitle>
+          <Card className="space-y-1.5 text-[15px]">
+            {dur.untilFirstSetSec !== null ? (
+              <Line
+                label="Until first set logged"
+                value={formatMinutes(dur.untilFirstSetSec)}
+                hint="warm-up, setup, first set"
+              />
+            ) : null}
+            {dur.blocks.map((b, i) => (
+              <Line
+                key={i}
+                label={getExercise(b.exerciseId)?.name ?? 'Exercise'}
+                value={formatMinutes(b.spanSec)}
+                hint={`${b.sets} set${b.sets === 1 ? '' : 's'}, first to last`}
+              />
+            ))}
+            {dur.blocks.length > 1 ? (
+              <Line
+                label="Between exercises"
+                value={formatMinutes(dur.transitionsSec)}
+                hint="rest + setup"
+              />
+            ) : null}
+            {dur.afterLastSetSec !== null && dur.afterLastSetSec > 30 ? (
+              <Line label="After last set" value={formatMinutes(dur.afterLastSetSec)} />
+            ) : null}
+            <p className="pt-1 text-[12px] text-text-3">
+              Measured from when sets were logged; individual set and rest lengths aren't inferred.
+            </p>
+          </Card>
+        </>
+      ) : (
+        <p className="mt-3 px-1 text-sm text-text-2">
+          The paper log records total workout time. APEX needs individual set times to show
+          rest intervals and estimate calories.
         </p>
-      </Card>
+      )}
 
       <SectionTitle>Exercises</SectionTitle>
       <div className="space-y-3">
